@@ -41,7 +41,18 @@ export interface Item {
   temper: number; sharp: number; cond?: boolean; named?: string; dust: number; crafted?: boolean;
   /** Реликт: есть вторая надпись; ins — выбранная (0/1). */
   alt?: boolean; ins?: number;
+  /** Условное (эпическое) свойство; у старых вещей без поля — «pierce». */
+  epic?: string;
 }
+
+export const EPICS: Record<string, [string, string]> = {
+  pierce: ['Сквозной шаг', 'После 2 клеток пути первая стрела пробивает одну цель (перерыв 4 с).'],
+  regen: ['Корневой вдох', 'После 2 клеток пути остановка лечит 4 здоровья (перерыв 4 с).'],
+  toll: ['Звонкая стойка', 'После 2 клеток пути первая стрела с остановки +25% урона (перерыв 4 с).'],
+};
+const MAT_EPIC: Record<string, string> = { horns: 'pierce', leaves: 'regen', tongues: 'toll' };
+export const TRAILS: [string, string][] = [['#ece6da', 'Кость'], ['#f2b544', 'Янтарь'], ['#7fb3d9', 'Лазурь'], ['#6fbf73', 'Изумруд'], ['#e07a5f', 'Киноварь']];
+export interface RunSave { h: number; node: number; cleared: boolean; perks: string[]; hp: number; max: number; flask: number; roll: Roll | null; total: Reward }
 
 export type School = 'mark' | 'echo' | 'watch';
 export const SCHOOL_IDS: School[] = ['mark', 'echo', 'watch'];
@@ -82,6 +93,7 @@ export interface Profile {
   horizon: number; bookRank?: number; branch?: string | null; notches?: number;
   pity: number; legendTarget: boolean; sharpFails: Record<string, number>;
   takePotion: boolean; flaskLeft: boolean; shake: boolean; sound: boolean;
+  run?: RunSave | null; lastEnc?: string; trail: string; cosmetics: string[];
   tongues: number; pityBronze: number; books: Record<School, Book>; school: School;
   contract: string | null; cProg: { biomes: string[]; school: string }; records: number; patterns: string[];
   flags: { gift: boolean; forge: boolean; firstBook: boolean; seenBull: boolean; seenMother?: boolean; seenBell?: boolean };
@@ -98,7 +110,7 @@ const rnd = Math.random;
 const pick = <T,>(a: T[]) => a[Math.floor(rnd() * a.length)];
 
 function mkItem(p: Profile, base: string, q: number, props: PropKey[] = []): Item {
-  return { id: `i${p.nextId++}`, base, q, props, temper: 0, sharp: 0, dust: 0, cond: q >= 3 || undefined };
+  return { id: `i${p.nextId++}`, base, q, props, temper: 0, sharp: 0, dust: 0, cond: q >= 3 || undefined, epic: q >= 3 ? pick(Object.keys(EPICS)) : undefined };
 }
 
 export function newProfile(): Profile {
@@ -107,7 +119,7 @@ export function newProfile(): Profile {
     coins: 0, ore: 0, dust: 0, scrolls: 0, seals: 0, potions: 0, horns: 0, leaves: 0, pages: 0, maxHorizon: 1, pityArchive: 0,
     items: [], equip: { weapon: null, armor: null, boots: null, ring: null, amulet: null }, nextId: 1,
     horizon: 1, pity: 0, legendTarget: true, sharpFails: {},
-    takePotion: false, flaskLeft: false, shake: true, sound: true, tongues: 0, pityBronze: 0,
+    takePotion: false, flaskLeft: false, shake: true, sound: true, trail: '#ece6da', cosmetics: [], run: null, tongues: 0, pityBronze: 0,
     books: { mark: { rank: 0, branch: null, notches: 0 }, echo: { rank: 0, branch: null, notches: 0 }, watch: { rank: 0, branch: null, notches: 0 } },
     school: 'mark', contract: null, cProg: { biomes: [], school: 'mark' }, records: 0, patterns: [],
     flags: { gift: false, forge: false, firstBook: false, seenBull: false },
@@ -190,12 +202,12 @@ export function findItem(p: Profile, id: string | null) { return id ? p.items.fi
 
 export interface HeroStats {
   maxHp: number; armor: number; dmg: number; period: number; arrowSpeed: number; range: number;
-  crit: number; moveMul: number; pierceMove: boolean; named: string[]; weapon: string;
+  crit: number; moveMul: number; pierceMove: boolean; named: string[]; epics: string[]; weapon: string;
 }
 
 export function heroStats(p: Profile): HeroStats {
   let hp = 120 + p.attr.vit * 4, armor = 0, crit = 0.05, range = 9, as = 0, ms = 0;
-  let dmgBonus = p.attr.str * 0.02, pierceMove = false; const named: string[] = [];
+  let dmgBonus = p.attr.str * 0.02, pierceMove = false; const named: string[] = []; const epics: string[] = [];
   let w = baseOf('bow');
   for (const s of SLOTS) {
     const it = findItem(p, p.equip[s]); if (!it) continue;
@@ -208,13 +220,13 @@ export function heroStats(p: Profile): HeroStats {
       if (pr === 'hp') hp += 4; if (pr === 'armor') armor += 2; if (pr === 'crit') crit += 0.02;
       if (pr === 'range') range += 0.3; if (pr === 'arrowSpeed') as++; if (pr === 'moveSpeed') ms++;
     }
-    if (it.cond) pierceMove = true;
+    if (it.cond) { const ep = it.epic ?? 'pierce'; epics.push(ep); if (ep === 'pierce') pierceMove = true; }
     if (it.named && NAMED_FX[it.named]) named.push(NAMED_FX[it.named][it.alt ? it.ins ?? 0 : 0][0]);
   }
   return {
     maxHp: hp, armor, dmg: w.dmg! * (1 + dmgBonus), period: w.period! * (1 - p.attr.dex * 0.01),
     arrowSpeed: w.speed! * (1 + as * 0.02), range, crit: Math.min(0.3, crit), moveMul: Math.min(1.15, 1 + ms * 0.02),
-    pierceMove, named, weapon: w.id,
+    pierceMove, named, epics, weapon: w.id,
   };
 }
 
@@ -258,7 +270,7 @@ export function mergeReward(a: Reward, b: Reward): Reward {
 /** Что видно на полу после смерти конкретного врага. */
 export interface DropVis { coins: number; ore: number; xp: number; item?: number; extra?: 'scroll' | 'page' | 'mat' | 'potion' }
 export interface Roll {
-  r: Reward; vis: DropVis[]; biome: Biome; kind: 'fight' | 'elite' | 'boss';
+  enc: string; r: Reward; vis: DropVis[]; biome: Biome; kind: 'fight' | 'elite' | 'boss';
   eff: { gift?: boolean; forge?: boolean; firstBook?: boolean; learn?: School; pity?: 'hit' | 'miss' };
 }
 
@@ -305,12 +317,14 @@ export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: nu
     }
     vis.push({ coins: 70, ore: 6, xp: r.xp, item: top, extra: 'mat' });
   }
-  return { r, vis, biome, kind, eff };
+  return { enc: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`, r, vis, biome, kind, eff };
 }
 
 /** Одной операцией фиксирует награду комнаты в профиле. */
 export function commitRoom(p: Profile, roll: Roll): Reward {
   const { r, eff } = roll;
+  // Уникальный номер встречи: повторная загрузка не выдаёт награду ещё раз.
+  if (p.lastEnc === roll.enc) return emptyReward(); p.lastEnc = roll.enc;
   if (eff.gift) p.flags.gift = true; if (eff.forge) p.flags.forge = true;
   if (eff.firstBook) p.flags.firstBook = true; if (eff.learn && p.books[eff.learn].rank === 0) p.books[eff.learn].rank = 1;
   if (eff.pity) {
@@ -347,7 +361,7 @@ export function craftPattern(p: Profile, base: string, prop: PropKey, mat: Mat =
 export function craftEpic(p: Profile, id: string, mat: Mat = 'horns'): Err {
   const it = findItem(p, id); if (!it || it.q !== 2) return 'Нужна редкая вещь';
   const e = pay(p, { coins: 250, dust: 15, [mat]: 3 }); if (e) return e;
-  it.q = 3; it.cond = true; it.dust += 15; it.crafted = true; return null;
+  it.q = 3; it.cond = true; it.epic = MAT_EPIC[mat]; it.dust += 15; it.crafted = true; return null;
 }
 /** Реликтовая надпись: вторая переключаемая надпись именной легенды. */
 export function craftRelic(p: Profile, id: string): Err {
@@ -358,6 +372,12 @@ export function craftRelic(p: Profile, id: string): Err {
 }
 export function setInscription(p: Profile, id: string, ins: number): Err {
   const it = findItem(p, id); if (!it?.alt) return 'Нет второй надписи'; it.ins = ins; return null;
+}
+/** Оформление атласа: цвет следа стрелы, 600 монет + 20 пыли, только после 12-го горизонта. */
+export function buyTrail(p: Profile, c: string): Err {
+  if (p.cosmetics.includes(c) || c === TRAILS[0][0]) { p.trail = c; return null; }
+  if (p.maxHorizon <= 12) return 'Откроется в атласе (после 12-го горизонта)';
+  const e = pay(p, { coins: 600, dust: 20 }); if (e) return e; p.cosmetics.push(c); p.trail = c; return null;
 }
 export function craftPotion(p: Profile): Err { const e = pay(p, { coins: 20, ore: 1 }); if (e) return e; p.potions++; return null; }
 export function craftScroll(p: Profile): Err { const e = pay(p, { coins: 35, dust: 2 }); if (e) return e; p.scrolls++; return null; }

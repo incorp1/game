@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Engine, H, W, ROWS, setRows, PERKS, ATTACK_NAMES, LESSONS, makeRoom, NODE_KINDS, loadSprites, type Hud, type RoomSpec } from './engine';
 import { sfx, unlockAudio } from './sfx';
-import { rollRoom, commitRoom, biomeOf, BIOMES, MAX_OPEN_HORIZON, lawsOf, LAWS, contractEvent, schoolPower, SCHOOLS, type Roll, heroStats, mergeReward, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward } from './model';
+import { rollRoom, commitRoom, biomeOf, BIOMES, MAX_OPEN_HORIZON, lawsOf, LAWS, contractEvent, schoolPower, SCHOOLS, type Roll, heroStats, mergeReward, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward, type RunSave } from './model';
 
 type Overlay =
   | { k: 'none' } | { k: 'perk'; opts: typeof PERKS } | { k: 'rest' }
@@ -9,17 +9,18 @@ type Overlay =
 
 const NODE_LABEL: Record<string, string> = { fight: 'Стычка', elite: 'Элита', rest: 'Привал', boss: 'Хранитель' };
 
-export default function Run({ profile, training, onExit }: { profile: Profile; training: boolean; onExit: (p: Profile) => void }) {
+export default function Run({ profile, training, resume, onExit }: { profile: Profile; training: boolean; resume?: RunSave | null; onExit: (p: Profile) => void }) {
   const cv = useRef<HTMLCanvasElement>(null);
   const eng = useRef<Engine | null>(null);
-  const [node, setNode] = useState(training ? 9 : 1);
+  const [node, setNode] = useState(training ? 9 : resume?.node ?? 1);
   const [hud, setHud] = useState<Hud>({ hp: 1, max: 1, shield: 0, flask: 1, flaskCd: 0, alive: 0 });
   const [ov, setOv] = useState<Overlay>({ k: 'none' });
-  const [total, setTotal] = useState<Reward>(emptyReward());
+  const [total, setTotal] = useState<Reward>(resume?.total ?? emptyReward());
+  const totalRef = useRef(total); totalRef.current = total;
   const [roomGain, setRoomGain] = useState<Reward | null>(null);
   const [stickUi, setStickUi] = useState<{ x: number; y: number; dx: number; dy: number } | null>(null);
   const nodeRef = useRef(node);
-  const taken = useRef(new Set<string>());
+  const taken = useRef(new Set<string>(resume?.perks ?? []));
   const p = profile;
   const roll = useRef<Roll | null>(null);
   const biome = biomeOf(p.horizon); const B = BIOMES[biome]; const laws = lawsOf(p.horizon);
@@ -29,9 +30,16 @@ export default function Run({ profile, training, onExit }: { profile: Profile; t
     setRows(h / (w / 12)); return ROWS;
   });
   void rows;
-  const startRoom = (spec: RoomSpec) => {
+  /** Снимок на границе комнаты: приёмы, здоровье и предопределённый дроп. */
+  const snap = (n: number, cleared: boolean, t: Reward = totalRef.current) => {
+    if (training) return; const e = eng.current!;
+    p.run = { h: p.horizon, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, flask: e.flask, roll: cleared ? null : roll.current, total: t };
+    saveProfile(p);
+  };
+  const startRoom = (spec: RoomSpec, saved?: Roll | null) => {
     const kills = spec.waves.reduce((n, w) => n + w.length, 0);
-    roll.current = training ? null : rollRoom(p, spec.kind, kills, spec.node, biome);
+    roll.current = training ? null : saved ?? rollRoom(p, spec.kind, kills, spec.node, biome);
+    snap(spec.node, false);
     eng.current!.setDrops(roll.current?.vis ?? []);
     eng.current!.startRoom(spec);
   };
@@ -44,7 +52,7 @@ export default function Run({ profile, training, onExit }: { profile: Profile; t
   };
   const advance = (n: number) => {
     const next = n + 1;
-    if (next === 6) { setNode(6); nodeRef.current = 6; setOv({ k: 'rest' }); return; }
+    if (next === 6) { setNode(6); nodeRef.current = 6; setOv({ k: 'rest' }); snap(6, false); return; }
     setNode(next); nodeRef.current = next; setOv({ k: 'none' }); setRoomGain(null);
     startRoom(makeRoom(next, p.horizon));
   };
@@ -66,23 +74,33 @@ export default function Run({ profile, training, onExit }: { profile: Profile; t
           const cb = contractEvent(p, { boss: biome, seenBefore, flaskUsed: e.flaskUsed }); if (cb) r.notes.push(cb);
           if (p.horizon === p.maxHorizon && p.maxHorizon < MAX_OPEN_HORIZON) { p.maxHorizon++; p.horizon = p.maxHorizon; }
         }
-        saveProfile(p); // награда комнаты фиксируется сразу
-        setTotal((t) => mergeReward(t, r)); setRoomGain(r);
+        const nt = mergeReward(totalRef.current, r); totalRef.current = nt;
+        if (kind === 'boss') p.run = null; else snap(n, true, nt); // награда и снимок — одной записью
+        saveProfile(p);
+        setTotal(nt); setRoomGain(r);
         if (kind === 'boss') setOv({ k: 'end', win: true }); else nextOverlay(n);
       },
       onDeath: (src) => {
-        p.lastLesson = src; if (nodeRef.current === 9) p.flags[B.seen] = true; saveProfile(p);
+        p.lastLesson = src; if (nodeRef.current === 9) p.flags[B.seen] = true; if (!training) p.run = null; saveProfile(p);
         setOv({ k: 'end', win: false, src });
       },
     }, p.shake);
     const book = p.books[p.school];
     e.school = p.school; e.schoolPow = book.rank > 0 ? schoolPower(p, p.school) : 0; e.branch = book.branch; e.sound = p.sound;
     e.markDmg = p.school === 'mark' ? e.schoolPow : 0;
-    e.flask = 1 + (p.takePotion && !training && p.potions > 0 ? 1 : 0);
-    if (e.flask === 2) { p.potions--; saveProfile(p); }
-    loadSprites(); eng.current = e;
-    if (!training) p.stats.runs++;
-    startRoom(makeRoom(training ? 9 : 1, p.horizon));
+    e.trail = p.trail; loadSprites(); eng.current = e;
+    if (resume && !training) {
+      for (const id of resume.perks) e.addPerk(id);
+      e.hero.max = resume.max; e.hero.hp = resume.hp; e.flask = resume.flask;
+      if (resume.cleared) { setTimeout(() => nextOverlay(resume.node), 0); }
+      else if (resume.node === 6) setOv({ k: 'rest' });
+      else startRoom(makeRoom(resume.node, p.horizon), resume.roll);
+    } else {
+      e.flask = 1 + (p.takePotion && !training && p.potions > 0 ? 1 : 0);
+      if (e.flask === 2) { p.potions--; saveProfile(p); }
+      if (!training) p.stats.runs++;
+      startRoom(makeRoom(training ? 9 : 1, p.horizon));
+    }
     const vis = () => { if (document.hidden) setOv((o) => (o.k === 'none' ? { k: 'pause' } : o)); };
     document.addEventListener('visibilitychange', vis);
     return () => { e.destroy(); document.removeEventListener('visibilitychange', vis); };
@@ -164,7 +182,7 @@ export default function Run({ profile, training, onExit }: { profile: Profile; t
               <h2 className="font-display text-xl">Пауза</h2>
               <p className="mt-1 text-sm text-[#a59d92]">Время остановлено.</p>
               <button className="btn-primary mt-4 w-full" onClick={() => setOv({ k: 'none' })}>Продолжить</button>
-              <button className="btn-sec mt-2 w-full" onClick={() => setOv({ k: 'end', win: false, src: '' })}>Покинуть вылазку</button>
+              <button className="btn-sec mt-2 w-full" onClick={() => { if (!training) { p.run = null; saveProfile(p); } setOv({ k: 'end', win: false, src: '' }); }}>Покинуть вылазку</button>
             </>)}
             {ov.k === 'rest' && (<>
               <h2 className="font-display text-xl">Привал</h2>

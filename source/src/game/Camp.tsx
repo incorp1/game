@@ -6,6 +6,9 @@ import {
   saveProfile, importProfile, newProfile, biomeOf, BIOMES, type Profile, type Item, type PropKey, type Err, type Slot,
 } from './model';
 import { ENAMES, LESSONS, ATTACK_NAMES } from './engine';
+import { useEffect } from 'react';
+import { subscribePwa, applyUpdate, type PwaState } from './pwa';
+import { EPICS, TRAILS, buyTrail } from './model';
 
 type Tab = 'run' | 'gear' | 'forge' | 'school' | 'hero' | 'bestiary';
 const TABS: [Tab, string][] = [['run', 'Поход'], ['gear', 'Сумка'], ['forge', 'Кузня'], ['school', 'Школа'], ['hero', 'Герой'], ['bestiary', 'Звери']];
@@ -29,7 +32,10 @@ const Card = ({ children, className = '' }: { children: React.ReactNode; classNa
 const Title = ({ children, right }: { children: React.ReactNode; right?: React.ReactNode }) =>
   <div className="mb-1.5 flex items-center justify-between"><h2 className="font-display text-[15px]">{children}</h2>{right && <span className="text-[11px] text-[#a59d92]">{right}</span>}</div>;
 
-export default function Camp({ profile, onStart }: { profile: Profile; onStart: (training: boolean) => void }) {
+type Start = (training: boolean, resume?: boolean) => void;
+export default function Camp({ profile, onStart }: { profile: Profile; onStart: Start }) {
+  const [pwa, setPwa] = useState<PwaState>({ offline: false, update: false });
+  useEffect(() => subscribePwa(setPwa), []);
   const [tab, setTab] = useState<Tab>('run');
   const [, force] = useState(0);
   const [msg, setMsg] = useState('');
@@ -43,7 +49,7 @@ export default function Camp({ profile, onStart }: { profile: Profile; onStart: 
       <header className="flex items-center gap-2 px-3 pb-1.5 pt-2">
         <div className="min-w-0 flex-1">
           <div className="font-display truncate text-[13px] text-[#f2b544]">Колодец погасших маяков</div>
-          <div className="text-[10.5px] text-[#a59d92]">Ур. {p.level} · побед {p.stats.wins}</div>
+          <div className="text-[10.5px] text-[#a59d92]">Ур. {p.level} · побед {p.stats.wins}{pwa.offline && <span className="ml-1 text-[#6fbf73]">· ✓ офлайн</span>}</div>
         </div>
         <div className="flex items-center gap-0.5 text-[11.5px] font-semibold">
           {([['coin', p.coins], ['ore', p.ore], ['dust', p.dust], ['scroll', p.scrolls]] as [string, number][]).map(([k, v]) => (
@@ -60,6 +66,9 @@ export default function Camp({ profile, onStart }: { profile: Profile; onStart: 
             <p className="mt-1 text-[11px] leading-snug text-[#a59d92]">Где взять: {RES_INFO[tip][2]}</p>
           </div>
         </div>
+      )}
+      {pwa.update && (
+        <button onClick={applyUpdate} className="mx-2.5 mb-1.5 rounded-md bg-[#f2b544] px-3 py-2 text-[12.5px] font-semibold text-[#121014]">Доступна новая версия — обновить (прогресс сохранится)</button>
       )}
       <main className="flex-1 space-y-2 overflow-y-auto px-2.5 pb-3">
         {tab === 'run' && <RunTab p={p} onStart={onStart} act={act} />}
@@ -83,7 +92,7 @@ export default function Camp({ profile, onStart }: { profile: Profile; onStart: 
   );
 }
 
-function RunTab({ p, onStart, act }: { p: Profile; onStart: (t: boolean) => void; act: Act }) {
+function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
   const st = heroStats(p); const b = biomeOf(p.horizon); const B = BIOMES[b];
   const pity = p[B.pity]; const mat = p[B.mat]; const book = p.books[p.school]; const laws = lawsOf(p.horizon);
   return (<>
@@ -99,7 +108,8 @@ function RunTab({ p, onStart, act }: { p: Profile; onStart: (t: boolean) => void
             className={`h-8 min-w-8 rounded-md text-[12px] font-semibold ${h === p.horizon ? 'bg-[#f2b544] text-[#121014]' : { salt: 'bg-[#2a2420] text-[#d9cbb8]', archive: 'bg-[#1f2a20] text-[#a9c99a]', bronze: 'bg-[#2e2416] text-[#e0b070]' }[biomeOf(h)]}`}>{h}</button>
         ))}
       </div>
-      <button className="btn-primary mt-3 w-full text-[15px]" onClick={() => onStart(false)}>Спуститься</button>
+      {p.run && p.run.h === p.horizon && <button className="btn-primary mt-3 w-full text-[15px]" onClick={() => onStart(false, true)}>Продолжить вылазку · узел {p.run.node}/9</button>}
+      <button className={`${p.run ? 'btn-sec' : 'btn-primary'} mt-${p.run ? 1.5 : 3} w-full text-[15px]`} onClick={() => act(() => { p.run = null; onStart(false); return null; })}>{p.run ? 'Новая вылазка' : 'Спуститься'}</button>
     </div>
     <Card>
       <div className="flex items-center justify-between">
@@ -157,7 +167,7 @@ function ItemDetails({ it, p }: { it: Item; p: Profile }) {
         <div className="text-[10.5px] text-[#6f675f]">{SLOT_NAMES[b.slot]} · {Q_NAMES[it.q]}{it.temper ? ` · закалка ${it.temper}/5` : ''}{isEquipped(p, it.id) ? ' · надето' : ''}</div>
         <div className="text-[#a59d92]">{b.desc}</div>
         {it.props.map((k) => <div key={k}>• {PROPS[k]}</div>)}
-        {it.cond && <div className="text-[#b27ad9]">• После 2 клеток пути первая стрела пробивает цель</div>}
+        {it.cond && <div className="text-[#b27ad9]">• «{EPICS[it.epic ?? 'pierce'][0]}»: {EPICS[it.epic ?? 'pierce'][1]}</div>}
         {it.named && NAMED_FX[it.named] && (it.alt ? NAMED_FX[it.named] : NAMED_FX[it.named].slice(0, 1)).map(([, n, d], i) => (
           <div key={n} className={`${!it.alt || (it.ins ?? 0) === i ? 'text-[#f2b544]' : 'text-[#6f675f]'}`}>• «{n}»: {d}</div>))}
         {it.alt && <div className="mt-1 flex gap-1">{NAMED_FX[it.named!].map(([, n], i) => (
@@ -404,6 +414,14 @@ function HeroTab({ p, act }: { p: Profile; act: Act }) {
       </div>
     </Card>
     <Card>
+      <Title right={p.maxHorizon > 12 ? '600 мон. + 20 пыли' : 'в атласе'}>Оформление: след стрелы</Title>
+      <div className="flex gap-1.5">{TRAILS.map(([c, n]) => (
+        <button key={c} aria-label={n} onClick={() => act(() => buyTrail(p, c), `След «${n}»`)}
+          className={`flex h-11 flex-1 flex-col items-center justify-center rounded-md bg-[#27232b] text-[9.5px] ${p.trail === c ? 'ring-2 ring-[#f2b544]' : ''}`}>
+          <span className="h-1 w-6 rounded" style={{ background: c }} />{n}{c !== TRAILS[0][0] && !p.cosmetics.includes(c) ? ' 🔒' : ''}</button>
+      ))}</div>
+    </Card>
+    <Card>
       <Title>Настройки</Title>
       {([['shake', 'Тряска экрана'], ['flaskLeft', 'Фляга слева'], ['sound', 'Звук']] as const).map(([k, n]) => (
         <label key={k} className="flex items-center justify-between py-1 text-[12.5px]">{n}<input type="checkbox" checked={p[k]} onChange={(e) => act(() => { p[k] = e.target.checked; return null; })} /></label>
@@ -412,16 +430,25 @@ function HeroTab({ p, act }: { p: Profile; act: Act }) {
     <Card>
       <Title>Резервная копия</Title>
       <div className="grid grid-cols-2 gap-1.5">
-        <button className="btn-sec !min-h-[38px] text-[12px]" onClick={() => { navigator.clipboard?.writeText(JSON.stringify(p)); setText(JSON.stringify(p)); }}>Экспорт</button>
+        <button className="btn-sec !min-h-[38px] text-[12px]" onClick={() => {
+          const s = JSON.stringify(p); setText(s); navigator.clipboard?.writeText(s).catch(() => undefined);
+          const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([s], { type: 'application/json' }));
+          a.download = `mayaki-${new Date().toISOString().slice(0, 10)}.json`; a.click();
+        }}>Экспорт в файл</button>
         <button className="btn-sec !min-h-[38px] text-[12px]" onClick={() => act(() => { const n = importProfile(text); if (!n) return 'Ошибочный импорт: профиль не изменён'; Object.assign(p, n); return null; }, 'Импортировано')}>Импорт</button>
       </div>
+      <label className="btn-sec mt-1.5 flex !min-h-[38px] w-full cursor-pointer items-center justify-center text-[12px]">Импорт из файла
+        <input type="file" accept=".json,application/json,text/plain" className="hidden" onChange={(e) => {
+          const f = e.target.files?.[0]; if (!f) return;
+          void f.text().then((t) => act(() => { const n = importProfile(t); if (!n) return 'Ошибочный импорт: профиль не изменён'; Object.assign(p, n); return null; }, 'Импортировано'));
+        }} /></label>
       <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder="Сохранение для импорта" className="mt-1.5 h-14 w-full rounded-md bg-[#27232b] p-1.5 text-[10px]" />
       <button className="mt-1 w-full py-1.5 text-[11.5px] text-[#d9543f]" onClick={() => { if (confirm('Начать заново? Прогресс будет удалён.')) act(() => { Object.assign(p, newProfile()); return null; }, 'Новый стрелок'); }}>Начать заново</button>
     </Card>
   </>);
 }
 
-function BestiaryTab({ p, onStart }: { p: Profile; onStart: (t: boolean) => void }) {
+function BestiaryTab({ p, onStart }: { p: Profile; onStart: Start }) {
   const bosses = [
     { k: 'bull', n: 'Шахтный Бык · 960', seen: p.flags.seenBull, h: 1, text: [LESSONS.bullCharge, LESSONS.bullStomp] },
     { k: 'mother', n: 'Мать Страниц · 880', seen: !!p.flags.seenMother, h: 5, text: [LESSONS.motherFan, LESSONS.motherRoot] },
