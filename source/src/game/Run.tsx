@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Engine, H, W, PERKS, ATTACK_NAMES, LESSONS, makeRoom, NODE_KINDS, loadSprites, type Hud, type RoomSpec } from './engine';
-import { rollRoom, commitRoom, biomeOf, BIOMES, MAX_OPEN_HORIZON, type Roll, heroStats, markDamage, mergeReward, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward } from './model';
+import { Engine, H, W, ROWS, setRows, PERKS, ATTACK_NAMES, LESSONS, makeRoom, NODE_KINDS, loadSprites, type Hud, type RoomSpec } from './engine';
+import { sfx, unlockAudio } from './sfx';
+import { rollRoom, commitRoom, biomeOf, BIOMES, MAX_OPEN_HORIZON, lawsOf, LAWS, contractEvent, schoolPower, SCHOOLS, type Roll, heroStats, mergeReward, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward } from './model';
 
 type Overlay =
   | { k: 'none' } | { k: 'perk'; opts: typeof PERKS } | { k: 'rest' }
@@ -21,7 +22,13 @@ export default function Run({ profile, training, onExit }: { profile: Profile; t
   const taken = useRef(new Set<string>());
   const p = profile;
   const roll = useRef<Roll | null>(null);
-  const biome = biomeOf(p.horizon);
+  const biome = biomeOf(p.horizon); const B = BIOMES[biome]; const laws = lawsOf(p.horizon);
+  // Поле занимает всю высоту под HUD: ширина 12 клеток, высота 16–22 клетки по пропорциям экрана.
+  const [rows] = useState(() => {
+    const w = Math.min(window.innerWidth, 480), h = window.innerHeight - 58;
+    setRows(h / (w / 12)); return ROWS;
+  });
+  void rows;
   const startRoom = (spec: RoomSpec) => {
     const kills = spec.waves.reduce((n, w) => n + w.length, 0);
     roll.current = training ? null : rollRoom(p, spec.kind, kills, spec.node, biome);
@@ -52,9 +59,11 @@ export default function Run({ profile, training, onExit }: { profile: Profile; t
         void kills;
         const kind = NODE_KINDS[n - 1] as 'fight' | 'elite' | 'boss';
         const r = commitRoom(p, roll.current!);
+        const cn = contractEvent(p, { wallKills: e.wallKills }); if (cn) r.notes.push(cn);
         if (kind === 'boss') {
-          p.stats.wins++;
-          if (biome === 'salt') p.flags.seenBull = true; else p.flags.seenMother = true;
+          p.stats.wins++; if (p.sound) sfx('win');
+          const seenBefore = !!p.flags[B.seen]; p.flags[B.seen] = true;
+          const cb = contractEvent(p, { boss: biome, seenBefore, flaskUsed: e.flaskUsed }); if (cb) r.notes.push(cb);
           if (p.horizon === p.maxHorizon && p.maxHorizon < MAX_OPEN_HORIZON) { p.maxHorizon++; p.horizon = p.maxHorizon; }
         }
         saveProfile(p); // награда комнаты фиксируется сразу
@@ -62,11 +71,13 @@ export default function Run({ profile, training, onExit }: { profile: Profile; t
         if (kind === 'boss') setOv({ k: 'end', win: true }); else nextOverlay(n);
       },
       onDeath: (src) => {
-        p.lastLesson = src; if (nodeRef.current === 9) { if (biome === 'salt') p.flags.seenBull = true; else p.flags.seenMother = true; } saveProfile(p);
+        p.lastLesson = src; if (nodeRef.current === 9) p.flags[B.seen] = true; saveProfile(p);
         setOv({ k: 'end', win: false, src });
       },
     }, p.shake);
-    e.markDmg = p.bookRank > 0 ? markDamage(p) : 0; e.branch = p.branch;
+    const book = p.books[p.school];
+    e.school = p.school; e.schoolPow = book.rank > 0 ? schoolPower(p, p.school) : 0; e.branch = book.branch; e.sound = p.sound;
+    e.markDmg = p.school === 'mark' ? e.schoolPow : 0;
     e.flask = 1 + (p.takePotion && !training && p.potions > 0 ? 1 : 0);
     if (e.flask === 2) { p.potions--; saveProfile(p); }
     loadSprites(); eng.current = e;
@@ -86,6 +97,7 @@ export default function Run({ profile, training, onExit }: { profile: Profile; t
     return { x: ev.clientX - r.left, y: ev.clientY - r.top, s: W / c.width };
   };
   const down = (ev: React.PointerEvent) => {
+    unlockAudio();
     if (ov.k !== 'none' || (ev.target as HTMLElement).closest('button')) return;
     try { root.current!.setPointerCapture(ev.pointerId); } catch { /* iOS */ }
     const w = toWorld(ev); eng.current?.pointerDown(ev.pointerId, w.x * w.s, w.y * w.s); setStickUi({ x: w.x, y: w.y, dx: 0, dy: 0 });
@@ -119,11 +131,11 @@ export default function Run({ profile, training, onExit }: { profile: Profile; t
           </div>
           <div className="mt-1 flex justify-between text-[11px] text-[#a59d92]">
             <span>{training ? 'Тренировка' : `Узел ${node}/9 · ${NODE_LABEL[kind]}`}</span>
-            <span>{BIOMES[biome].name} · {p.horizon}</span>
+            <span>{B.name} · {p.horizon}{laws.length ? ` · ${laws.map((l) => LAWS[l].name).join(', ')}` : ''}</span>
           </div>
         </div>
       </div>
-      <div className="flex gap-0.5 px-2 pb-1">
+      <div className="flex gap-0.5 px-2 pb-0.5">
         {NODE_KINDS.map((k, i) => (
           <div key={i} className="h-1.5 flex-1 rounded" style={{ background: i + 1 < node ? '#f2b544' : i + 1 === node ? '#ece6da' : k === 'boss' ? '#a8573f' : '#3a3440' }} />
         ))}
@@ -131,14 +143,14 @@ export default function Run({ profile, training, onExit }: { profile: Profile; t
       {hud.boss && (
         <div className="mx-2 mb-1 h-2 overflow-hidden rounded bg-[#27232b]"><div className="h-full bg-[#a8573f]" style={{ width: `${(hud.boss.hp / hud.boss.max) * 100}%` }} /></div>
       )}
-      <div className="relative mx-auto w-full" style={{ maxWidth: 'min(100%, calc((100dvh - 96px) * 0.75))' }}>
+      <div className="relative mx-auto w-full" style={{ maxWidth: `min(100%, calc((100dvh - 58px) * ${W / H}))` }}>
         <canvas ref={cv} className="block w-full" style={{ aspectRatio: `${W}/${H}` }} />
         <button aria-label="Фляга" onClick={() => eng.current?.useFlask()} disabled={hud.flask <= 0 || hud.flaskCd > 0}
           className={`absolute bottom-2 ${p.flaskLeft ? 'left-2' : 'right-2'} h-12 w-12 rounded-full border-2 border-[#6fbf73] bg-[#1d1a20]/85 text-sm font-semibold text-[#6fbf73] disabled:opacity-40`}>
           🧪{hud.flask}
         </button>
       </div>
-      <div className="flex flex-1 items-center justify-center px-4 text-[11px] text-[#6f675f]">Тяни палец где угодно. Стой — стреляешь.</div>
+      {node === 1 && !training && p.stats.runs <= 1 && <div className="pointer-events-none absolute inset-x-0 bottom-3 text-center text-[11px] text-[#a59d92]">Тяни палец где угодно. Стой — стреляешь.</div>}
         {stickUi && (
           <div className="pointer-events-none absolute z-10 h-[70px] w-[70px] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#ece6da]/30" style={{ left: stickUi.x, top: stickUi.y }}>
             <div className="absolute left-1/2 top-1/2 h-7 w-7 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#f2b544]/60" style={{ transform: `translate(calc(-50% + ${stickUi.dx}px), calc(-50% + ${stickUi.dy}px))` }} />
@@ -192,8 +204,9 @@ export default function Run({ profile, training, onExit }: { profile: Profile; t
                 ))}</div>
               )}
               {ov.win && !training && (
-                <p className="mt-3 text-sm text-[#ece6da]">{biome === 'salt' ? `Рогов: ${p.horns}` : `Живых страниц: ${p.leaves}`} из 2 для именной выкройки. {p.legendTarget && `${BIOMES[biome].legend}: ${biome === 'salt' ? p.pity : p.pityArchive}/12 побед без трофея.`}</p>
+                <p className="mt-3 text-sm text-[#ece6da]">{B.matName}: {p[B.mat]} (выкройка — 2, клеймо — 3). {p.legendTarget && `${B.legend}: ${p[B.pity]}/12 побед без трофея; осталось не более ${12 - p[B.pity]}.`}</p>
               )}
+              {!training && <p className="mt-1 text-xs text-[#a59d92]">Школа: {SCHOOLS[p.school].name}{p.books[p.school].rank ? `, ранг ${p.books[p.school].rank}` : ' (не изучена)'}</p>}
               {total.notes.map((n, i) => <p key={i} className="mt-1 text-xs text-[#f2b544]">✦ {n}</p>)}
               <button className="btn-primary mt-4 w-full" onClick={() => { saveProfile(p); onExit(p); }}>В лагерь</button>
             </>)}
@@ -207,7 +220,7 @@ export default function Run({ profile, training, onExit }: { profile: Profile; t
 function GainLine({ r, title = 'Комната зачищена' }: { r: Reward; title?: string }) {
   const parts = [
     r.coins && `${r.coins} мон.`, r.ore && `${r.ore} руды`, r.scrolls && `${r.scrolls} свит.`, r.pages && `${r.pages} стр.`,
-    r.horns && `${r.horns} рог`, r.leaves && `${r.leaves} жив. стр.`, r.potions && `${r.potions} настойка`, r.xp && `${r.xp} опыта`, r.items.length && `${r.items.length} вещ.`,
+    r.horns && `${r.horns} рог`, r.leaves && `${r.leaves} жив. стр.`, r.tongues && `${r.tongues} бронз. язык`, r.potions && `${r.potions} настойка`, r.xp && `${r.xp} опыта`, r.items.length && `${r.items.length} вещ.`,
   ].filter(Boolean);
   return <div className="text-xs text-[#a59d92]"><span className="text-[#ece6da]">{title}:</span> {parts.join(' · ') || '—'}</div>;
 }

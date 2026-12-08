@@ -39,7 +39,38 @@ export const baseOf = (id: string) => BASES.find((b) => b.id === id)!;
 export interface Item {
   id: string; base: string; q: number; props: PropKey[];
   temper: number; sharp: number; cond?: boolean; named?: string; dust: number; crafted?: boolean;
+  /** Реликт: есть вторая надпись; ins — выбранная (0/1). */
+  alt?: boolean; ins?: number;
 }
+
+export type School = 'mark' | 'echo' | 'watch';
+export const SCHOOL_IDS: School[] = ['mark', 'echo', 'watch'];
+export interface Book { rank: number; branch: string | null; notches: number }
+export const SCHOOLS: Record<School, { name: string; desc: (v: number) => string; notch: string; branches: [string, string, string][] }> = {
+  mark: {
+    name: 'Метка', notch: '+2 урона метки', desc: (v) => `Каждое 4-е прямое попадание в ту же цель: +${v} урона.`,
+    branches: [['hunt', 'Охота', 'Метка за 3 попадания; промах рвёт цепь.'], ['trail', 'След', 'После смерти метка переходит на врага в 3 клетках.']],
+  },
+  echo: {
+    name: 'Отзвук', notch: '+2 п.п. искры', desc: (v) => `Раз в 3 с попадание посылает искру к другой цели в 3 клетках: ${v}% урона стрелы.`,
+    branches: [['arc', 'Дуга', 'Искра бьёт ещё одну цель за половину урона.'], ['fork', 'Камертон', 'Нет другой цели — искра бьёт основную через 0,6 с. Для боссов.']],
+  },
+  watch: {
+    name: 'Дозор', notch: '+2 прочности щита', desc: (v) => `После 2 клеток движения остановка даёт щит ${v} на 1 с (перерыв 5 с).`,
+    branches: [['bulwark', 'Оплот', 'Щит на 50% прочнее, но движение его снимает.'], ['step', 'Дозорный шаг', 'Щит держится 2 с, даже при отходе.']],
+  },
+};
+export function schoolPower(p: Profile, s: School) {
+  const b = p.books[s]; const r = Math.max(0, b.rank - 1);
+  return s === 'mark' ? 12 + 3 * r + 2 * b.notches : s === 'echo' ? 25 + 3 * r + 2 * b.notches : 10 + 2 * r + 2 * b.notches;
+}
+
+export const CONTRACTS = [
+  { id: 'noFlask', name: 'Без фляги', desc: 'Победи знакомого хранителя, ни разу не открыв флягу.' },
+  { id: 'wall', name: 'Стена и спина', desc: 'Убей Смотрителя, пока он оглушён после удара о стену.' },
+  { id: 'twoBiomes', name: 'Одна книга', desc: 'Победи хранителей двух разных биомов с одной активной школой.' },
+];
+const PATTERNS = ['Соляная насечка', 'Корневой узор', 'Бронзовая гравировка', 'Знак мастера', 'Звёздная резьба', 'Печать маяка'];
 
 export interface Profile {
   v: 1;
@@ -48,10 +79,12 @@ export interface Profile {
   coins: number; ore: number; dust: number; scrolls: number; seals: number; potions: number; horns: number; leaves: number; pages: number;
   maxHorizon: number; pityArchive: number;
   items: Item[]; equip: Record<Slot, string | null>; nextId: number;
-  horizon: number; bookRank: number; branch: 'hunt' | 'trail' | null; notches: number;
+  horizon: number; bookRank?: number; branch?: string | null; notches?: number;
   pity: number; legendTarget: boolean; sharpFails: Record<string, number>;
-  takePotion: boolean; flaskLeft: boolean; shake: boolean;
-  flags: { gift: boolean; forge: boolean; firstBook: boolean; seenBull: boolean; seenMother?: boolean };
+  takePotion: boolean; flaskLeft: boolean; shake: boolean; sound: boolean;
+  tongues: number; pityBronze: number; books: Record<School, Book>; school: School;
+  contract: string | null; cProg: { biomes: string[]; school: string }; records: number; patterns: string[];
+  flags: { gift: boolean; forge: boolean; firstBook: boolean; seenBull: boolean; seenMother?: boolean; seenBell?: boolean };
   stats: { runs: number; wins: number; bossKills: number };
   lastLesson: string;
 }
@@ -60,7 +93,6 @@ export const MAX_LEVEL = 30;
 export const xpNeed = (l: number) => 80 + 20 * l;
 export const hpMul = (h: number) => 1 + 0.12 * Math.min(h - 1, 11);
 export const dmgMulH = (h: number) => 1 + 0.045 * Math.min(h - 1, 11);
-export const markDamage = (p: Profile) => 12 + 3 * Math.max(0, p.bookRank - 1) + 2 * p.notches;
 
 const rnd = Math.random;
 const pick = <T,>(a: T[]) => a[Math.floor(rnd() * a.length)];
@@ -74,8 +106,10 @@ export function newProfile(): Profile {
     v: 1, level: 1, xp: 0, mastery: 0, attr: { str: 0, vit: 0, dex: 0 }, respecs: 0,
     coins: 0, ore: 0, dust: 0, scrolls: 0, seals: 0, potions: 0, horns: 0, leaves: 0, pages: 0, maxHorizon: 1, pityArchive: 0,
     items: [], equip: { weapon: null, armor: null, boots: null, ring: null, amulet: null }, nextId: 1,
-    horizon: 1, bookRank: 0, branch: null, notches: 0, pity: 0, legendTarget: true, sharpFails: {},
-    takePotion: false, flaskLeft: false, shake: true,
+    horizon: 1, pity: 0, legendTarget: true, sharpFails: {},
+    takePotion: false, flaskLeft: false, shake: true, sound: true, tongues: 0, pityBronze: 0,
+    books: { mark: { rank: 0, branch: null, notches: 0 }, echo: { rank: 0, branch: null, notches: 0 }, watch: { rank: 0, branch: null, notches: 0 } },
+    school: 'mark', contract: null, cProg: { biomes: [], school: 'mark' }, records: 0, patterns: [],
     flags: { gift: false, forge: false, firstBook: false, seenBull: false },
     stats: { runs: 0, wins: 0, bossKills: 0 }, lastLesson: '',
   };
@@ -92,7 +126,16 @@ export function loadProfile(): Profile {
   } catch { /* повреждённое сохранение — новый профиль */ }
   return newProfile();
 }
-function migrate(p: Profile): Profile { p.maxHorizon = Math.max(p.maxHorizon || 1, p.horizon); p.flags = { ...newProfile().flags, ...p.flags }; return p; }
+function migrate(p: Profile): Profile {
+  const d = newProfile();
+  p.maxHorizon = Math.max(p.maxHorizon || 1, p.horizon); p.flags = { ...d.flags, ...p.flags };
+  if (!p.books || !p.books.mark) {
+    p.books = d.books; p.books.mark = { rank: p.bookRank ?? 0, branch: p.branch ?? null, notches: p.notches ?? 0 };
+  }
+  for (const s of SCHOOL_IDS) p.books[s] = { ...d.books[s], ...p.books[s] };
+  delete p.bookRank; delete p.branch; delete p.notches;
+  return p;
+}
 export function saveProfile(p: Profile) {
   try { localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* нет места */ }
 }
@@ -104,26 +147,55 @@ export function importProfile(text: string): Profile | null {
   } catch { return null; }
 }
 
-export type Biome = 'salt' | 'archive';
-export const biomeOf = (h: number): Biome => (h <= 4 ? 'salt' : 'archive');
-export const BIOMES: Record<Biome, { name: string; boss: string; mat: 'horns' | 'leaves'; matName: string; legend: string }> = {
-  salt: { name: 'Соляные штольни', boss: 'Шахтный Бык', mat: 'horns', matName: 'соляной рог', legend: 'Рог-оберег' },
-  archive: { name: 'Корневой архив', boss: 'Мать Страниц', mat: 'leaves', matName: 'живая страница', legend: 'Кольцо переплёта' },
+export type Biome = 'salt' | 'archive' | 'bronze';
+export type Mat = 'horns' | 'leaves' | 'tongues';
+const BIOME_ORDER: Biome[] = ['salt', 'archive', 'bronze'];
+/** Три биома по четыре горизонта; после 12-го атлас повторяет биомы по кругу. */
+export const biomeOf = (h: number): Biome => BIOME_ORDER[Math.floor((h - 1) / 4) % 3];
+export const isAtlas = (h: number) => h > 12;
+export interface BiomeInfo {
+  name: string; boss: string; mat: Mat; matName: string; matIcon: string; legend: string; legendSlot: Slot; named: string;
+  pity: 'pity' | 'pityArchive' | 'pityBronze'; seen: 'seenBull' | 'seenMother' | 'seenBell'; train: number;
+}
+export const BIOMES: Record<Biome, BiomeInfo> = {
+  salt: { name: 'Соляные штольни', boss: 'Шахтный Бык', mat: 'horns', matName: 'соляной рог', matIcon: 'horn', legend: 'Рог-оберег', legendSlot: 'amulet', named: 'Соляной заряд', pity: 'pity', seen: 'seenBull', train: 1 },
+  archive: { name: 'Корневой архив', boss: 'Мать Страниц', mat: 'leaves', matName: 'живая страница', matIcon: 'livepage', legend: 'Кольцо переплёта', legendSlot: 'ring', named: 'Живой переплёт', pity: 'pityArchive', seen: 'seenMother', train: 5 },
+  bronze: { name: 'Бронзовая звонница', boss: 'Звонарь', mat: 'tongues', matName: 'бронзовый язык', matIcon: 'tongue', legend: 'Глухая медь', legendSlot: 'weapon', named: 'Глухая медь', pity: 'pityBronze', seen: 'seenBell', train: 9 },
 };
-export const MAX_OPEN_HORIZON = 8;
-const NAMED: Record<string, string> = { 'Соляной заряд': 'Рог-оберег', 'Живой переплёт': 'Кольцо переплёта' };
+export const MAT_ICON: Record<Mat, string> = { horns: 'horn', leaves: 'livepage', tongues: 'tongue' };
+export const MAT_NAME: Record<Mat, string> = { horns: 'Рога', leaves: 'Жив. стр.', tongues: 'Языки' };
+export const MAX_OPEN_HORIZON = 99;
+
+export type Law = 'bell' | 'draft';
+export const LAWS: Record<Law, { name: string; desc: string }> = {
+  bell: { name: 'Закон колокола', desc: 'Место следующей волны видно на 2 с раньше, но враги входят ближе к середине зала.' },
+  draft: { name: 'Сквозняк', desc: 'В средней полосе ветер сносит вправо только вражеские снаряды с жёлтой лентой.' },
+};
+/** Горизонты 1–3 без закона, затем по одному на тройку; после 24-го — два совместимых. */
+export function lawsOf(h: number): Law[] {
+  if (h < 4) return []; if (h > 24) return ['bell', 'draft'];
+  return [Math.floor((h - 1) / 3) % 2 ? 'bell' : 'draft'];
+}
+
+/** Именные свойства: [основная надпись, реликтовая надпись]. */
+export const NAMED_FX: Record<string, [string, string, string][]> = {
+  'Соляной заряд': [['critShield', 'Соляной заряд', 'Крит даёт щит 6 на 2 с (раз в 4 с).'], ['critReload', 'Соляная отдача', 'Крит мгновенно перезаряжает выстрел (раз в 3 с).']],
+  'Живой переплёт': [['killHeal', 'Живой переплёт', 'Каждое убийство лечит на 3.'], ['killShield', 'Тугой переплёт', 'Каждое убийство даёт щит 6 на 1,5 с.']],
+  'Глухая медь': [['bellDmg', 'Глухая медь', 'Искра Отзвука (без школы — каждая 5-я стрела) заряжает следующую стрелу: +20% урона.'], ['bellShield', 'Обратный звон', 'Искра Отзвука (без школы — каждая 5-я стрела) даёт стрелку щит 6 на 2 с.']],
+};
+const NAMED: Record<string, string> = { 'Соляной заряд': 'Рог-оберег', 'Живой переплёт': 'Кольцо переплёта', 'Глухая медь': 'Лук «Глухая медь»' };
 export function itemName(it: Item) { return it.named ? NAMED[it.named] ?? it.named : baseOf(it.base).name; }
 export function isEquipped(p: Profile, id: string) { return Object.values(p.equip).includes(id); }
 export function findItem(p: Profile, id: string | null) { return id ? p.items.find((i) => i.id === id) : undefined; }
 
 export interface HeroStats {
   maxHp: number; armor: number; dmg: number; period: number; arrowSpeed: number; range: number;
-  crit: number; moveMul: number; pierceMove: boolean; saltCharge: boolean; leafHeal: boolean; weapon: string;
+  crit: number; moveMul: number; pierceMove: boolean; named: string[]; weapon: string;
 }
 
 export function heroStats(p: Profile): HeroStats {
   let hp = 120 + p.attr.vit * 4, armor = 0, crit = 0.05, range = 9, as = 0, ms = 0;
-  let dmgBonus = p.attr.str * 0.02, pierceMove = false, saltCharge = false, leafHeal = false;
+  let dmgBonus = p.attr.str * 0.02, pierceMove = false; const named: string[] = [];
   let w = baseOf('bow');
   for (const s of SLOTS) {
     const it = findItem(p, p.equip[s]); if (!it) continue;
@@ -136,12 +208,13 @@ export function heroStats(p: Profile): HeroStats {
       if (pr === 'hp') hp += 4; if (pr === 'armor') armor += 2; if (pr === 'crit') crit += 0.02;
       if (pr === 'range') range += 0.3; if (pr === 'arrowSpeed') as++; if (pr === 'moveSpeed') ms++;
     }
-    if (it.cond) pierceMove = true; if (it.named === 'Соляной заряд') saltCharge = true; if (it.named === 'Живой переплёт') leafHeal = true;
+    if (it.cond) pierceMove = true;
+    if (it.named && NAMED_FX[it.named]) named.push(NAMED_FX[it.named][it.alt ? it.ins ?? 0 : 0][0]);
   }
   return {
     maxHp: hp, armor, dmg: w.dmg! * (1 + dmgBonus), period: w.period! * (1 - p.attr.dex * 0.01),
     arrowSpeed: w.speed! * (1 + as * 0.02), range, crit: Math.min(0.3, crit), moveMul: Math.min(1.15, 1 + ms * 0.02),
-    pierceMove, saltCharge, leafHeal, weapon: w.id,
+    pierceMove, named, weapon: w.id,
   };
 }
 
@@ -170,14 +243,14 @@ export function genItem(p: Profile, row: keyof typeof QROWS): Item {
 }
 
 export interface Reward {
-  coins: number; ore: number; scrolls: number; pages: number; horns: number; leaves: number; potions: number;
+  coins: number; ore: number; scrolls: number; pages: number; horns: number; leaves: number; tongues: number; potions: number;
   xp: number; items: Item[]; notes: string[];
 }
-export const emptyReward = (): Reward => ({ coins: 0, ore: 0, scrolls: 0, pages: 0, horns: 0, leaves: 0, potions: 0, xp: 0, items: [], notes: [] });
+export const emptyReward = (): Reward => ({ coins: 0, ore: 0, scrolls: 0, pages: 0, horns: 0, leaves: 0, tongues: 0, potions: 0, xp: 0, items: [], notes: [] });
 export function mergeReward(a: Reward, b: Reward): Reward {
   return {
     coins: a.coins + b.coins, ore: a.ore + b.ore, scrolls: a.scrolls + b.scrolls, pages: a.pages + b.pages,
-    horns: a.horns + b.horns, leaves: a.leaves + b.leaves, potions: a.potions + b.potions, xp: a.xp + b.xp,
+    horns: a.horns + b.horns, leaves: a.leaves + b.leaves, tongues: a.tongues + b.tongues, potions: a.potions + b.potions, xp: a.xp + b.xp,
     items: [...a.items, ...b.items], notes: [...a.notes, ...b.notes],
   };
 }
@@ -186,7 +259,7 @@ export function mergeReward(a: Reward, b: Reward): Reward {
 export interface DropVis { coins: number; ore: number; xp: number; item?: number; extra?: 'scroll' | 'page' | 'mat' | 'potion' }
 export interface Roll {
   r: Reward; vis: DropVis[]; biome: Biome; kind: 'fight' | 'elite' | 'boss';
-  eff: { gift?: boolean; forge?: boolean; firstBook?: boolean; learn?: boolean; pity?: 'hit' | 'miss' };
+  eff: { gift?: boolean; forge?: boolean; firstBook?: boolean; learn?: School; pity?: 'hit' | 'miss' };
 }
 
 /** Предопределяет добычу комнаты на её границе (повторная попытка не перебрасывает). */
@@ -218,16 +291,18 @@ export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: nu
     const it = genItem(p, 'boss'); r.items.push(it);
     let top = it.q;
     if (p.legendTarget) {
-      const pity = biome === 'salt' ? p.pity : p.pityArchive;
-      if (pity >= 11 || rnd() < 0.08) {
-        const lg = biome === 'salt' ? mkItem(p, 'amulet', 4, rollProps('amulet', 2)) : mkItem(p, 'ring', 4, rollProps('ring', 2));
-        lg.named = biome === 'salt' ? 'Соляной заряд' : 'Живой переплёт';
-        r.items.push(lg); eff.pity = 'hit'; top = 4; r.notes.push(`Именной трофей: ${B.legend}!`);
+      if (p[B.pity] >= 11 || rnd() < 0.08) {
+        const lg = mkItem(p, B.legendSlot === 'weapon' ? 'bow' : B.legendSlot, 4, rollProps(B.legendSlot, 2));
+        lg.named = B.named; r.items.push(lg); eff.pity = 'hit'; top = 4; r.notes.push(`Именной трофей: ${B.legend}!`);
       } else eff.pity = 'miss';
     }
-    const book = !p.flags.firstBook || rnd() < 0.1;
-    if (!p.flags.firstBook) { eff.firstBook = true; r.notes.push('Первый хранитель: книга школы «Метка»'); }
-    if (book) { if (p.bookRank === 0) eff.learn = true; else { r.pages += 3; r.notes.push('Повторная книга → 3 страницы'); } }
+    let learn: School | null = null;
+    if (!p.flags.firstBook) { eff.firstBook = true; learn = p.school; }
+    else if (rnd() < 0.1) learn = pick(SCHOOL_IDS);
+    if (learn) {
+      if (p.books[learn].rank === 0) { eff.learn = learn; r.notes.push(`Книга школы «${SCHOOLS[learn].name}» изучена`); }
+      else { r.pages += 3; r.notes.push(`Повторная книга «${SCHOOLS[learn].name}» → 3 страницы`); }
+    }
     vis.push({ coins: 70, ore: 6, xp: r.xp, item: top, extra: 'mat' });
   }
   return { r, vis, biome, kind, eff };
@@ -237,27 +312,27 @@ export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: nu
 export function commitRoom(p: Profile, roll: Roll): Reward {
   const { r, eff } = roll;
   if (eff.gift) p.flags.gift = true; if (eff.forge) p.flags.forge = true;
-  if (eff.firstBook) p.flags.firstBook = true; if (eff.learn && p.bookRank === 0) p.bookRank = 1;
+  if (eff.firstBook) p.flags.firstBook = true; if (eff.learn && p.books[eff.learn].rank === 0) p.books[eff.learn].rank = 1;
   if (eff.pity) {
-    const k = roll.biome === 'salt' ? 'pity' : 'pityArchive';
+    const k = BIOMES[roll.biome].pity;
     p[k] = eff.pity === 'hit' ? 0 : p[k] + 1;
   }
   if (roll.kind === 'boss') p.stats.bossKills++;
-  p.coins += r.coins; p.ore += r.ore; p.scrolls += r.scrolls; p.pages += r.pages; p.horns += r.horns; p.leaves += r.leaves; p.potions += r.potions;
+  p.coins += r.coins; p.ore += r.ore; p.scrolls += r.scrolls; p.pages += r.pages; p.horns += r.horns; p.leaves += r.leaves; p.tongues += r.tongues; p.potions += r.potions;
   p.items.push(...r.items); addXp(p, r.xp);
   return r;
 }
 
 // ——— Мастерская ———
 export type Err = string | null;
-type Cost = { coins?: number; ore?: number; dust?: number; horns?: number; leaves?: number; pages?: number; scrolls?: number };
+type Cost = { coins?: number; ore?: number; dust?: number; horns?: number; leaves?: number; tongues?: number; pages?: number; scrolls?: number };
 const pay = (p: Profile, c: Cost): Err => {
   const lack: string[] = [];
   if ((c.coins ?? 0) > p.coins) lack.push('монет'); if ((c.ore ?? 0) > p.ore) lack.push('руды');
-  if ((c.dust ?? 0) > p.dust) lack.push('пыли'); if ((c.horns ?? 0) > p.horns) lack.push('рогов'); if ((c.leaves ?? 0) > p.leaves) lack.push('живых страниц');
+  if ((c.dust ?? 0) > p.dust) lack.push('пыли'); if ((c.horns ?? 0) > p.horns) lack.push('рогов'); if ((c.leaves ?? 0) > p.leaves) lack.push('живых страниц'); if ((c.tongues ?? 0) > p.tongues) lack.push('бронзовых языков');
   if ((c.pages ?? 0) > p.pages) lack.push('страниц'); if ((c.scrolls ?? 0) > p.scrolls) lack.push('свитков');
   if (lack.length) return `Не хватает: ${lack.join(', ')}`;
-  p.coins -= c.coins ?? 0; p.ore -= c.ore ?? 0; p.dust -= c.dust ?? 0; p.horns -= c.horns ?? 0; p.leaves -= c.leaves ?? 0; p.pages -= c.pages ?? 0; p.scrolls -= c.scrolls ?? 0;
+  p.coins -= c.coins ?? 0; p.ore -= c.ore ?? 0; p.dust -= c.dust ?? 0; p.horns -= c.horns ?? 0; p.leaves -= c.leaves ?? 0; p.tongues -= c.tongues ?? 0; p.pages -= c.pages ?? 0; p.scrolls -= c.scrolls ?? 0;
   return null;
 };
 
@@ -265,14 +340,24 @@ export function craftBlank(p: Profile, base: string): Err {
   const e = pay(p, { coins: 40, ore: 4 }); if (e) return e;
   const it = mkItem(p, base, 0); it.crafted = true; p.items.push(it); return null;
 }
-export function craftPattern(p: Profile, base: string, prop: PropKey, mat: 'horns' | 'leaves' = 'horns'): Err {
+export function craftPattern(p: Profile, base: string, prop: PropKey, mat: Mat = 'horns'): Err {
   const e = pay(p, { coins: 140, ore: 12, [mat]: 2 }); if (e) return e;
   const it = mkItem(p, base, 2, rollProps(baseOf(base).slot, 2, [prop])); it.crafted = true; p.items.push(it); return null;
 }
-export function craftEpic(p: Profile, id: string, mat: 'horns' | 'leaves' = 'horns'): Err {
+export function craftEpic(p: Profile, id: string, mat: Mat = 'horns'): Err {
   const it = findItem(p, id); if (!it || it.q !== 2) return 'Нужна редкая вещь';
   const e = pay(p, { coins: 250, dust: 15, [mat]: 3 }); if (e) return e;
   it.q = 3; it.cond = true; it.dust += 15; it.crafted = true; return null;
+}
+/** Реликтовая надпись: вторая переключаемая надпись именной легенды. */
+export function craftRelic(p: Profile, id: string): Err {
+  const it = findItem(p, id); if (!it || it.q !== 4 || !it.named) return 'Нужна именная легенда';
+  const b = Object.values(BIOMES).find((x) => x.named === it.named)!;
+  const e = pay(p, { coins: 900, dust: 45, [b.mat]: 8 }); if (e) return e;
+  it.q = 5; it.alt = true; it.ins = 0; it.dust += 45; it.crafted = true; return null;
+}
+export function setInscription(p: Profile, id: string, ins: number): Err {
+  const it = findItem(p, id); if (!it?.alt) return 'Нет второй надписи'; it.ins = ins; return null;
 }
 export function craftPotion(p: Profile): Err { const e = pay(p, { coins: 20, ore: 1 }); if (e) return e; p.potions++; return null; }
 export function craftScroll(p: Profile): Err { const e = pay(p, { coins: 35, dust: 2 }); if (e) return e; p.scrolls++; return null; }
@@ -320,23 +405,42 @@ export function sharpen(p: Profile, id: string, useSeal: boolean): { err: Err; o
   return { err: null, ok: false, msg: `Неудача. Ступень +${it.sharp} сохранена` };
 }
 
-// ——— Школа «Метка» ———
-export function bookUpgradeCost(p: Profile) { const r = p.bookRank + 1; return { pages: r, coins: 40 * r }; }
-export function bookUpgrade(p: Profile): Err {
-  if (p.bookRank === 0) return 'Книга не изучена'; if (p.bookRank >= 5) return 'Ранг 5 достигнут';
-  const e = pay(p, bookUpgradeCost(p)); if (e) return e; p.bookRank++; return null;
+// ——— Школы ———
+export function bookUpgradeCost(p: Profile, s: School) { const r = p.books[s].rank + 1; return { pages: r, coins: 40 * r }; }
+export function bookUpgrade(p: Profile, s: School): Err {
+  const b = p.books[s]; if (b.rank === 0) return 'Книга не изучена'; if (b.rank >= 5) return 'Ранг 5 достигнут';
+  const e = pay(p, bookUpgradeCost(p, s)); if (e) return e; b.rank++; return null;
 }
-export function bookBind(p: Profile): Err {
+export function bookBind(p: Profile, s: School): Err {
   const e = pay(p, { pages: 6, coins: 180 }); if (e) return e;
-  if (p.bookRank === 0) p.bookRank = 1; else p.pages += 3; return null;
+  if (p.books[s].rank === 0) p.books[s].rank = 1; else p.pages += 3; return null;
 }
-export function setBranch(p: Profile, b: 'hunt' | 'trail'): Err {
-  if (p.bookRank < 3) return 'Развилка на ранге 3'; if (p.branch === b) return null;
-  if (p.branch) { const e = pay(p, { pages: 3 }); if (e) return e; }
-  p.branch = b; return null;
+export function setBranch(p: Profile, s: School, br: string): Err {
+  const b = p.books[s]; if (b.rank < 3) return 'Развилка на ранге 3'; if (b.branch === br) return null;
+  if (b.branch) { const e = pay(p, { pages: 3 }); if (e) return e; }
+  b.branch = br; return null;
 }
 export const NOTCH = [{ pages: 2, coins: 80 }, { pages: 4, coins: 160 }, { pages: 6, coins: 240 }];
-export function notch(p: Profile): Err {
-  if (p.bookRank < 5) return 'Насечки после ранга 5'; if (p.notches >= 3) return 'Все насечки сделаны';
-  const e = pay(p, NOTCH[p.notches]); if (e) return e; p.notches++; return null;
+export function notch(p: Profile, s: School): Err {
+  const b = p.books[s]; if (b.rank < 5) return 'Насечки после ранга 5'; if (b.notches >= 3) return 'Все насечки сделаны';
+  const e = pay(p, NOTCH[b.notches]); if (e) return e; b.notches++; return null;
+}
+
+// ——— Контракты без срока ———
+export function contractEvent(p: Profile, ev: { boss?: Biome; seenBefore?: boolean; flaskUsed?: boolean; wallKills?: number }): string | null {
+  const c = p.contract; if (!c) return null;
+  let done = false;
+  if (c === 'noFlask' && ev.boss && ev.seenBefore && !ev.flaskUsed) done = true;
+  if (c === 'wall' && (ev.wallKills ?? 0) > 0) done = true;
+  if (c === 'twoBiomes' && ev.boss) {
+    if (p.cProg.school !== p.school) p.cProg = { biomes: [], school: p.school };
+    if (!p.cProg.biomes.includes(ev.boss)) p.cProg.biomes.push(ev.boss);
+    done = p.cProg.biomes.length >= 2;
+  }
+  if (!done) return null;
+  const name = CONTRACTS.find((x) => x.id === c)!.name;
+  p.records++; const pat = PATTERNS[(p.records - 1) % PATTERNS.length];
+  if (!p.patterns.includes(pat)) p.patterns.push(pat);
+  p.contract = null; p.cProg = { biomes: [], school: p.school };
+  return `Контракт «${name}» выполнен: запись мастера №${p.records}, рисунок «${pat}»`;
 }
