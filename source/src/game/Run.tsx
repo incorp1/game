@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Engine, H, W, PERKS, ATTACK_NAMES, LESSONS, makeRoom, NODE_KINDS, type Hud } from './engine';
-import { grantRoom, heroStats, markDamage, mergeReward, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward } from './model';
+import { Engine, H, W, PERKS, ATTACK_NAMES, LESSONS, makeRoom, NODE_KINDS, loadSprites, type Hud, type RoomSpec } from './engine';
+import { rollRoom, commitRoom, biomeOf, BIOMES, MAX_OPEN_HORIZON, type Roll, heroStats, markDamage, mergeReward, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward } from './model';
 
 type Overlay =
   | { k: 'none' } | { k: 'perk'; opts: typeof PERKS } | { k: 'rest' }
@@ -20,6 +20,14 @@ export default function Run({ profile, training, onExit }: { profile: Profile; t
   const nodeRef = useRef(node);
   const taken = useRef(new Set<string>());
   const p = profile;
+  const roll = useRef<Roll | null>(null);
+  const biome = biomeOf(p.horizon);
+  const startRoom = (spec: RoomSpec) => {
+    const kills = spec.waves.reduce((n, w) => n + w.length, 0);
+    roll.current = training ? null : rollRoom(p, spec.kind, kills, spec.node, biome);
+    eng.current!.setDrops(roll.current?.vis ?? []);
+    eng.current!.startRoom(spec);
+  };
 
   const nextOverlay = (n: number) => {
     if ([2, 3, 5].includes(n) && !training) {
@@ -31,7 +39,7 @@ export default function Run({ profile, training, onExit }: { profile: Profile; t
     const next = n + 1;
     if (next === 6) { setNode(6); nodeRef.current = 6; setOv({ k: 'rest' }); return; }
     setNode(next); nodeRef.current = next; setOv({ k: 'none' }); setRoomGain(null);
-    eng.current!.startRoom(makeRoom(next, p.horizon));
+    startRoom(makeRoom(next, p.horizon));
   };
 
   useEffect(() => {
@@ -41,24 +49,29 @@ export default function Run({ profile, training, onExit }: { profile: Profile; t
       onClear: (kills) => {
         const n = nodeRef.current;
         if (training) { setOv({ k: 'end', win: true }); return; }
+        void kills;
         const kind = NODE_KINDS[n - 1] as 'fight' | 'elite' | 'boss';
-        const r = grantRoom(p, kind, kills, n);
-        if (kind === 'boss') { p.stats.wins++; if (p.horizon < 12) p.horizon++; p.flags.seenBull = true; }
+        const r = commitRoom(p, roll.current!);
+        if (kind === 'boss') {
+          p.stats.wins++;
+          if (biome === 'salt') p.flags.seenBull = true; else p.flags.seenMother = true;
+          if (p.horizon === p.maxHorizon && p.maxHorizon < MAX_OPEN_HORIZON) { p.maxHorizon++; p.horizon = p.maxHorizon; }
+        }
         saveProfile(p); // награда комнаты фиксируется сразу
         setTotal((t) => mergeReward(t, r)); setRoomGain(r);
         if (kind === 'boss') setOv({ k: 'end', win: true }); else nextOverlay(n);
       },
       onDeath: (src) => {
-        p.lastLesson = src; if (nodeRef.current === 9) p.flags.seenBull = true; saveProfile(p);
+        p.lastLesson = src; if (nodeRef.current === 9) { if (biome === 'salt') p.flags.seenBull = true; else p.flags.seenMother = true; } saveProfile(p);
         setOv({ k: 'end', win: false, src });
       },
     }, p.shake);
     e.markDmg = p.bookRank > 0 ? markDamage(p) : 0; e.branch = p.branch;
     e.flask = 1 + (p.takePotion && !training && p.potions > 0 ? 1 : 0);
     if (e.flask === 2) { p.potions--; saveProfile(p); }
-    eng.current = e;
+    loadSprites(); eng.current = e;
     if (!training) p.stats.runs++;
-    e.startRoom(makeRoom(training ? 9 : 1, p.horizon));
+    startRoom(makeRoom(training ? 9 : 1, p.horizon));
     const vis = () => { if (document.hidden) setOv((o) => (o.k === 'none' ? { k: 'pause' } : o)); };
     document.addEventListener('visibilitychange', vis);
     return () => { e.destroy(); document.removeEventListener('visibilitychange', vis); };
@@ -100,7 +113,7 @@ export default function Run({ profile, training, onExit }: { profile: Profile; t
           </div>
           <div className="mt-1 flex justify-between text-[11px] text-[#a59d92]">
             <span>{training ? 'Тренировка' : `Узел ${node}/9 · ${NODE_LABEL[kind]}`}</span>
-            <span>Горизонт {p.horizon}</span>
+            <span>{BIOMES[biome].name} · {p.horizon}</span>
           </div>
         </div>
       </div>
@@ -120,7 +133,6 @@ export default function Run({ profile, training, onExit }: { profile: Profile; t
             <div className="absolute left-1/2 top-1/2 h-7 w-7 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#f2b544]/60" style={{ transform: `translate(calc(-50% + ${stickUi.dx}px), calc(-50% + ${stickUi.dy}px))` }} />
           </div>
         )}
-        {roomGain && ov.k === 'none' && null}
       </div>
       <div className={`flex flex-1 items-center px-4 ${p.flaskLeft ? 'justify-start' : 'justify-end'}`}>
         <span className="mr-auto text-xs text-[#6f675f]">{p.flaskLeft ? '' : 'Веди пальцем по полю. Стой — стреляешь.'}</span>
@@ -161,9 +173,9 @@ export default function Run({ profile, training, onExit }: { profile: Profile; t
             </>)}
             {ov.k === 'end' && (<>
               <h2 className="font-display text-2xl" style={{ color: ov.win ? '#f2b544' : '#d9543f' }}>
-                {training ? (ov.win ? 'Бык повержен' : 'Тренировка окончена') : ov.win ? 'Маяк зажжён' : 'Свет погас'}
+                {training ? (ov.win ? `${BIOMES[biome].boss} повержен(а)` : 'Тренировка окончена') : ov.win ? 'Маяк зажжён' : 'Свет погас'}
               </h2>
-              {!training && <p className="mt-1 text-sm text-[#a59d92]">{ov.win ? `Открыт горизонт ${p.horizon}.` : `Пройдено узлов: ${node - 1} из 9. Награды зачищенных комнат уже в лагере.`}</p>}
+              {!training && <p className="mt-1 text-sm text-[#a59d92]">{ov.win ? `Маяк горизонта зажжён. Следующий: ${p.maxHorizon}.` : `Пройдено узлов: ${node - 1} из 9. Награды зачищенных комнат уже в лагере.`}</p>}
               {!ov.win && ov.src && LESSONS[ov.src] && (
                 <div className="mt-3 rounded border border-[#d9543f]/50 bg-[#d9543f]/10 p-2 text-sm">
                   <b>{ATTACK_NAMES[ov.src]}:</b> {LESSONS[ov.src]}
@@ -177,7 +189,7 @@ export default function Run({ profile, training, onExit }: { profile: Profile; t
                 ))}</div>
               )}
               {ov.win && !training && (
-                <p className="mt-3 text-sm text-[#ece6da]">Рогов: <b className="text-[#f2b544]">{p.horns}</b> из 2 для именной выкройки. {p.legendTarget && `Рог-оберег: ${p.pity}/12 побед без трофея.`}</p>
+                <p className="mt-3 text-sm text-[#ece6da]">{biome === 'salt' ? `Рогов: ${p.horns}` : `Живых страниц: ${p.leaves}`} из 2 для именной выкройки. {p.legendTarget && `${BIOMES[biome].legend}: ${biome === 'salt' ? p.pity : p.pityArchive}/12 побед без трофея.`}</p>
               )}
               {total.notes.map((n, i) => <p key={i} className="mt-1 text-xs text-[#f2b544]">✦ {n}</p>)}
               <button className="btn-primary mt-4 w-full" onClick={() => { saveProfile(p); onExit(p); }}>В лагерь</button>
@@ -192,7 +204,7 @@ export default function Run({ profile, training, onExit }: { profile: Profile; t
 function GainLine({ r, title = 'Комната зачищена' }: { r: Reward; title?: string }) {
   const parts = [
     r.coins && `${r.coins} мон.`, r.ore && `${r.ore} руды`, r.scrolls && `${r.scrolls} свит.`, r.pages && `${r.pages} стр.`,
-    r.horns && `${r.horns} рог`, r.potions && `${r.potions} настойка`, r.xp && `${r.xp} опыта`, r.items.length && `${r.items.length} вещ.`,
+    r.horns && `${r.horns} рог`, r.leaves && `${r.leaves} жив. стр.`, r.potions && `${r.potions} настойка`, r.xp && `${r.xp} опыта`, r.items.length && `${r.items.length} вещ.`,
   ].filter(Boolean);
   return <div className="text-xs text-[#a59d92]"><span className="text-[#ece6da]">{title}:</span> {parts.join(' · ') || '—'}</div>;
 }
