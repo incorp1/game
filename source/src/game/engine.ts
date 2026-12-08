@@ -55,7 +55,7 @@ interface Hazard { kind: 'arc' | 'circle' | 'ring'; x: number; y: number; r: num
 interface Fx { x: number; y: number; t: number; text: string; color: string }
 
 export const PERKS = [
-  { id: 'split', name: 'Раздвоение', desc: 'Две расходящиеся стрелы по 60% урона. Вблизи обе могут попасть.' },
+  { id: 'split', name: 'Раздвоение', desc: 'Две параллельные стрелы летят точно в цель, по 65% урона каждая (130% при попадании обеими). Боковой разнос помогает задеть соседа.' },
   { id: 'pierce', name: 'Просвет', desc: 'Одно пробитие: второй враг получает 65% урона.' },
   { id: 'sole', name: 'Мягкая подошва', desc: 'Первая остановка после 2 клеток пути даёт щит 8 на 1 с (раз в 4 с).' },
   { id: 'ember', name: 'Уголь', desc: 'Попадание поджигает: 9 урона за 3 с. Повтор обновляет, не складывает.' },
@@ -264,7 +264,11 @@ export class Engine {
       x: h.x, y: h.y, vx: Math.cos(a) * st.arrowSpeed, vy: Math.sin(a) * st.arrowSpeed, dist: 0,
       dmg: base * mul, crit, pierce, hit: new Set(), target: t.id, ranged: 0,
     });
-    if (this.perks.has('split')) { this.arrows.push(mk(ang - 0.14, 0.6), mk(ang + 0.14, 0.6)); this.arrows[this.arrows.length - 1].ranged = 1; }
+    if (this.perks.has('split')) {
+      const px = -Math.sin(ang) * 0.2, py = Math.cos(ang) * 0.2;
+      const a1 = mk(ang, 0.65), a2 = mk(ang, 0.65); a1.x += px; a1.y += py; a2.x -= px; a2.y -= py; a2.ranged = 1;
+      this.arrows.push(a1, a2);
+    }
     else this.arrows.push(mk(ang, 1));
   }
 

@@ -9,6 +9,12 @@ import { ENAMES, LESSONS, ATTACK_NAMES } from './engine';
 
 type Tab = 'run' | 'gear' | 'forge' | 'school' | 'hero' | 'bestiary';
 const TABS: [Tab, string][] = [['run', 'Поход'], ['gear', 'Сумка'], ['forge', 'Кузня'], ['school', 'Школа'], ['hero', 'Герой'], ['bestiary', 'Звери']];
+const RES_INFO: Record<string, [string, string, string]> = {
+  coin: ['Монеты', 'Оплата любой работы: заточка, закалка, крафт, книги, перераздача атрибутов.', 'каждый враг 2, элита 15, хранитель 70.'],
+  ore: ['Руда', 'Основа вещей: заготовки, именные выкройки, закалка и настойки.', 'враг 20% на 1 шт., элита 2, хранитель 6.'],
+  dust: ['Пыль', 'Закрепляет свойства: эпическое клеймо, свитки заточки, печати сохранения.', 'разбор лишних вещей в Сумке (1/2/5/12/24 по редкости).'],
+  scroll: ['Свиток заточки', 'Одна попытка заточки любой вещи (+9/+10 — два свитка).', 'каждая элита 1, разовый дар в комнате 2, крафт в Кузне.'],
+};
 type Act = (fn: () => Err | string | null, ok?: string) => void;
 
 const Ico = ({ n, s = 16, className = '' }: { n: string; s?: number; className?: string }) =>
@@ -27,24 +33,34 @@ export default function Camp({ profile, onStart }: { profile: Profile; onStart: 
   const [tab, setTab] = useState<Tab>('run');
   const [, force] = useState(0);
   const [msg, setMsg] = useState('');
+  const [tip, setTip] = useState<string | null>(null);
   const p = profile;
   const act: Act = (fn, ok = 'Готово') => {
     const e = fn(); saveProfile(p); force((x) => x + 1); setMsg(e ?? ok); setTimeout(() => setMsg(''), 2000);
   };
   return (
-    <div className="flex h-full flex-col bg-[#121014] text-[#ece6da]">
+    <div className="relative flex h-full flex-col bg-[#121014] text-[#ece6da]">
       <header className="flex items-center gap-2 px-3 pb-1.5 pt-2">
         <div className="min-w-0 flex-1">
           <div className="font-display truncate text-[13px] text-[#f2b544]">Колодец погасших маяков</div>
           <div className="text-[10.5px] text-[#a59d92]">Ур. {p.level} · побед {p.stats.wins}</div>
         </div>
-        <div className="flex items-center gap-2 text-[11.5px] font-semibold">
-          <span className="flex items-center gap-0.5"><Ico n="coin" s={14} />{p.coins}</span>
-          <span className="flex items-center gap-0.5"><Ico n="ore" s={14} />{p.ore}</span>
-          <span className="flex items-center gap-0.5"><Ico n="dust" s={14} />{p.dust}</span>
-          <span className="flex items-center gap-0.5"><Ico n="scroll" s={14} />{p.scrolls}</span>
+        <div className="flex items-center gap-0.5 text-[11.5px] font-semibold">
+          {([['coin', p.coins], ['ore', p.ore], ['dust', p.dust], ['scroll', p.scrolls]] as [string, number][]).map(([k, v]) => (
+            <button key={k} aria-label={RES_INFO[k][0]} onClick={() => setTip(tip === k ? null : k)}
+              className={`flex min-h-[36px] items-center gap-0.5 rounded px-1 ${tip === k ? 'bg-[#27232b]' : ''}`}><Ico n={k} s={14} />{v}</button>
+          ))}
         </div>
       </header>
+      {tip && (
+        <div className="absolute inset-0 z-40" onClick={() => setTip(null)}>
+          <div className="absolute right-2 top-12 w-[250px] rounded-lg border border-[#f2b544]/40 bg-[#1d1a20] p-2.5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-1.5 font-semibold text-[#f2b544]"><Ico n={tip} s={18} />{RES_INFO[tip][0]}</div>
+            <p className="mt-1 text-[12px] leading-snug text-[#ece6da]">{RES_INFO[tip][1]}</p>
+            <p className="mt-1 text-[11px] leading-snug text-[#a59d92]">Где взять: {RES_INFO[tip][2]}</p>
+          </div>
+        </div>
+      )}
       <main className="flex-1 space-y-2 overflow-y-auto px-2.5 pb-3">
         {tab === 'run' && <RunTab p={p} onStart={onStart} act={act} />}
         {tab === 'gear' && <GearTab p={p} act={act} />}
@@ -98,6 +114,7 @@ function RunTab({ p, onStart, act }: { p: Profile; onStart: (t: boolean) => void
         ))}
       </div>
     </Card>
+    <DropTable b={b} />
     <Card>
       <Title>Цели</Title>
       <Goal icon={b === 'salt' ? 'horn' : 'livepage'} text={`Именная выкройка: ${B.matName}`} v={Math.min(mat, 2)} max={2} />
@@ -182,6 +199,7 @@ function GearTab({ p, act }: { p: Profile; act: Act }) {
     {it && (
       <div className="sticky bottom-0 z-10 rounded-xl border border-[#3a3440] bg-[#1d1a20]/95 p-2.5 shadow-2xl backdrop-blur">
         <ItemDetails it={it} p={p} />
+        <Compare p={p} it={it} />
         <div className="mt-2 grid grid-cols-2 gap-1.5">
           {isEquipped(p, it.id)
             ? <button className="btn-sec" onClick={() => act(() => { p.equip[baseOf(it.base).slot] = null; return null; }, 'Снято')}>Снять</button>
@@ -394,4 +412,57 @@ function BestiaryTab({ p, onStart }: { p: Profile; onStart: (t: boolean) => void
       ))}
     </div>
   </>);
+}
+
+function DropTable({ b }: { b: ReturnType<typeof biomeOf> }) {
+  const [open, setOpen] = useState(false); const B = BIOMES[b];
+  const rows: [string, string, string, string][] = [
+    ['Обычный враг', '×30 за поход', '2 монеты', '20% — 1 руда · 2% — вещь'],
+    ['Элита', '×2 (узел 3)', '15 монет, 2 руды, 1 свиток', '25% вещь · 25% страница · 10% настойка'],
+    [B.boss, 'узел 9', `70 монет, 6 руды, 1 ${B.matName}, 1 страница, 1 вещь`, `8% — ${B.legend} (гарантия на 12-й победе) · 10% книга`],
+  ];
+  return (
+    <Card>
+      <button className="flex w-full items-center justify-between" onClick={() => setOpen(!open)}>
+        <h2 className="font-display text-[15px]">Добыча главы «{B.name}»</h2><span className="text-[12px] text-[#a59d92]">{open ? 'скрыть' : 'показать'}</span>
+      </button>
+      {!open && <p className="mt-1 text-[11.5px] text-[#a59d92]">За полный поход: 160 монет, ~16 руды, 2 свитка, 1 {B.matName}, ~2 вещи.</p>}
+      {open && (<div className="mt-1.5 space-y-1.5 text-[11.5px]">
+        {rows.map(([n, cnt, g, ch]) => (
+          <div key={n} className="rounded bg-[#27232b] p-1.5">
+            <div className="flex justify-between font-semibold"><span>{n}</span><span className="text-[#6f675f]">{cnt}</span></div>
+            <div className="text-[#ece6da]">Всегда: {g}</div><div className="text-[#a59d92]">Шанс: {ch}</div>
+          </div>
+        ))}
+        <div className="rounded bg-[#27232b] p-1.5 text-[#a59d92]">Качество вещи: враг 70/25/4,8/0,2% · элита 35/45/18/2% · хранитель 0/60/35/5% (простая/добротная/<span style={{ color: Q_COLORS[2] }}>редкая</span>/<span style={{ color: Q_COLORS[3] }}>эпическая</span>).</div>
+        <p className="text-[#6f675f]">Итого за поход: 160 монет, ~16 руды, 2 свитка, ~1,5 страницы, 1 {B.matName}, ~2,1 вещи. Награда комнаты засчитывается только после её зачистки.</p>
+      </div>)}
+    </Card>
+  );
+}
+
+function statsOf(p: Profile, slot: Slot, id: string | null) {
+  const q = { ...p, equip: { ...p.equip, [slot]: id } } as Profile; return heroStats(q);
+}
+function Compare({ p, it }: { p: Profile; it: Item }) {
+  const slot = baseOf(it.base).slot; const cur = p.equip[slot];
+  if (cur === it.id) return null;
+  const a = statsOf(p, slot, cur), b = statsOf(p, slot, it.id);
+  const rows: [string, number, number, number][] = [
+    ['Урон', a.dmg, b.dmg, 0], ['Темп, с', a.period, b.period, 2], ['Урон/с', a.dmg / a.period, b.dmg / b.period, 1],
+    ['Здоровье', a.maxHp, b.maxHp, 0], ['Броня', a.armor, b.armor, 0], ['Крит %', a.crit * 100, b.crit * 100, 0],
+    ['Дальность', a.range, b.range, 1], ['Шаг %', a.moveMul * 100, b.moveMul * 100, 0],
+  ];
+  const diff = rows.filter(([, x, y]) => Math.abs(x - y) > 0.001);
+  const curIt = findItem(p, cur);
+  return (
+    <div className="mt-2 rounded-md bg-[#121014] p-1.5 text-[11.5px]">
+      <div className="mb-0.5 text-[#a59d92]">Сравнение с надетым: {curIt ? itemName(curIt) + (curIt.sharp ? ` +${curIt.sharp}` : '') : 'пусто'}</div>
+      {diff.length === 0 && <div className="text-[#6f675f]">Числа не меняются.</div>}
+      {diff.map(([n, x, y, d]) => {
+        const better = n === 'Темп, с' ? y < x : y > x;
+        return <div key={n} className="flex justify-between"><span>{n}</span><span>{x.toFixed(d)} → <b style={{ color: better ? '#6fbf73' : '#d9543f' }}>{y.toFixed(d)} ({y > x ? '+' : ''}{(y - x).toFixed(d)})</b></span></div>;
+      })}
+    </div>
+  );
 }

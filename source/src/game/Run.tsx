@@ -80,9 +80,14 @@ export default function Run({ profile, training, onExit }: { profile: Profile; t
 
   useEffect(() => { if (eng.current) eng.current.paused = ov.k !== 'none'; }, [ov]);
 
-  const toWorld = (ev: React.PointerEvent) => { const r = (ev.currentTarget as HTMLElement).getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top, s: W / r.width }; };
+  const root = useRef<HTMLDivElement>(null);
+  const toWorld = (ev: React.PointerEvent) => {
+    const r = root.current!.getBoundingClientRect(), c = cv.current!.getBoundingClientRect();
+    return { x: ev.clientX - r.left, y: ev.clientY - r.top, s: W / c.width };
+  };
   const down = (ev: React.PointerEvent) => {
-    (ev.currentTarget as HTMLElement).setPointerCapture(ev.pointerId);
+    if (ov.k !== 'none' || (ev.target as HTMLElement).closest('button')) return;
+    try { root.current!.setPointerCapture(ev.pointerId); } catch { /* iOS */ }
     const w = toWorld(ev); eng.current?.pointerDown(ev.pointerId, w.x * w.s, w.y * w.s); setStickUi({ x: w.x, y: w.y, dx: 0, dy: 0 });
   };
   const move = (ev: React.PointerEvent) => {
@@ -102,8 +107,9 @@ export default function Run({ profile, training, onExit }: { profile: Profile; t
   const kind = NODE_KINDS[node - 1];
 
   return (
-    <div className="flex h-full flex-col bg-[#121014] select-none" style={{ touchAction: 'none' }}>
-      <div className="flex items-center gap-2 px-2 py-1.5">
+    <div ref={root} className="relative flex h-full flex-col bg-[#121014] select-none" style={{ touchAction: 'none' }}
+      onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up}>
+      <div className="flex items-center gap-2 px-2 py-1">
         <button aria-label="Пауза" onClick={() => setOv({ k: 'pause' })} className="h-11 w-11 shrink-0 rounded-md border border-[#3a3440] bg-[#27232b] text-[#ece6da]">II</button>
         <div className="flex-1">
           <div className="relative h-4 overflow-hidden rounded bg-[#27232b]">
@@ -125,22 +131,19 @@ export default function Run({ profile, training, onExit }: { profile: Profile; t
       {hud.boss && (
         <div className="mx-2 mb-1 h-2 overflow-hidden rounded bg-[#27232b]"><div className="h-full bg-[#a8573f]" style={{ width: `${(hud.boss.hp / hud.boss.max) * 100}%` }} /></div>
       )}
-      <div className="relative mx-auto w-full" style={{ maxWidth: 'min(100%, calc((100dvh - 150px) * 0.75))' }}>
-        <canvas ref={cv} className="block w-full" style={{ aspectRatio: `${W}/${H}` }}
-          onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
-        {stickUi && (
-          <div className="pointer-events-none absolute h-[70px] w-[70px] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#ece6da]/30" style={{ left: stickUi.x, top: stickUi.y }}>
-            <div className="absolute left-1/2 top-1/2 h-7 w-7 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#f2b544]/60" style={{ transform: `translate(calc(-50% + ${stickUi.dx}px), calc(-50% + ${stickUi.dy}px))` }} />
-          </div>
-        )}
-      </div>
-      <div className={`flex flex-1 items-center px-4 ${p.flaskLeft ? 'justify-start' : 'justify-end'}`}>
-        <span className="mr-auto text-xs text-[#6f675f]">{p.flaskLeft ? '' : 'Веди пальцем по полю. Стой — стреляешь.'}</span>
+      <div className="relative mx-auto w-full" style={{ maxWidth: 'min(100%, calc((100dvh - 96px) * 0.75))' }}>
+        <canvas ref={cv} className="block w-full" style={{ aspectRatio: `${W}/${H}` }} />
         <button aria-label="Фляга" onClick={() => eng.current?.useFlask()} disabled={hud.flask <= 0 || hud.flaskCd > 0}
-          className="h-14 w-14 rounded-full border-2 border-[#6fbf73] bg-[#1d1a20] text-sm font-semibold text-[#6fbf73] disabled:opacity-40">
+          className={`absolute bottom-2 ${p.flaskLeft ? 'left-2' : 'right-2'} h-12 w-12 rounded-full border-2 border-[#6fbf73] bg-[#1d1a20]/85 text-sm font-semibold text-[#6fbf73] disabled:opacity-40`}>
           🧪{hud.flask}
         </button>
       </div>
+      <div className="flex flex-1 items-center justify-center px-4 text-[11px] text-[#6f675f]">Тяни палец где угодно. Стой — стреляешь.</div>
+        {stickUi && (
+          <div className="pointer-events-none absolute z-10 h-[70px] w-[70px] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#ece6da]/30" style={{ left: stickUi.x, top: stickUi.y }}>
+            <div className="absolute left-1/2 top-1/2 h-7 w-7 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#f2b544]/60" style={{ transform: `translate(calc(-50% + ${stickUi.dx}px), calc(-50% + ${stickUi.dy}px))` }} />
+          </div>
+        )}
 
       {ov.k !== 'none' && (
         <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/80 p-4">
