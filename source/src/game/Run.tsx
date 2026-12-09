@@ -8,7 +8,6 @@ type Overlay =
   | { k: 'none' } | { k: 'perk'; opts: typeof PERKS } | { k: 'rest' }
   | { k: 'checkpoint' } | { k: 'end'; win: boolean; src?: string } | { k: 'pause' };
 
-const AIM = { moving: 'Остановись для выстрела', ready: 'Выстрел готов', wait: 'Натяжение тетивы', cover: 'Цель за укрытием', range: 'Цель вне дальности' };
 
 const NODE_LABEL: Record<string, string> = { fight: 'Бой', elite: 'Элита', rest: 'Отдых', boss: 'Босс' };
 
@@ -177,30 +176,30 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   return (
     <div ref={root} className="relative flex h-full flex-col bg-[#121014] select-none" style={{ touchAction: 'none' }}
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up}>
-      <div className="flex items-center gap-2 px-2 py-1">
+      <div className="flex h-[52px] shrink-0 items-center gap-2 px-2 py-1">
         <button aria-label="Пауза" disabled={hud.hp <= 0 || ov.k !== 'none'} onClick={() => setOv({ k: 'pause' })} className="h-11 w-11 shrink-0 rounded-md border border-[#3a3440] bg-[#27232b] text-[#ece6da]">II</button>
-        <div className="flex-1">
+        <div className="min-w-0 flex-1">
           <div className="relative h-4 overflow-hidden rounded bg-[#27232b]">
             <div className="h-full bg-[#d9543f] transition-all" style={{ width: `${hpPct}%` }} />
             {hud.shield > 0 && <div className="absolute inset-y-0 right-0 bg-[#7fb3d9]/70" style={{ width: `${Math.min(100, (hud.shield / hud.max) * 100)}%` }} />}
             <span className="absolute inset-0 text-center text-[11px] font-semibold leading-4 text-[#ece6da]">{hud.hp} / {hud.max}</span>
           </div>
-          <div className="mt-1 flex justify-between text-[11px] text-[#a59d92]">
-            <span>{training ? 'Тренировка' : `${node}/9 · ${roomName || NODE_LABEL[kind]}`}</span>
-            <span>{route === 'standard' ? `Этаж ${horizon}` : ROUTES[route].name}{laws.length ? ` · ${laws.map((l) => LAWS[l].name).join(', ')}` : ''}</span>
+          <div className="mt-1 flex justify-between gap-2 text-[11px] text-[#a59d92]">
+            <span className="truncate">{training ? 'Тренировка' : `${node}/9 · ${roomName || NODE_LABEL[kind]}`}</span>
+            <span className="truncate text-right">{route === 'standard' ? `Этаж ${horizon}` : ROUTES[route].name}{laws.length ? ` · ${laws.map((l) => LAWS[l].name).join(', ')}` : ''}</span>
           </div>
         </div>
       </div>
-      <div className="flex gap-0.5 px-2 pb-0.5">
+      <div className="flex shrink-0 gap-0.5 px-2 pb-0.5">
         {NODE_KINDS.map((k, i) => (
           <div key={i} className="h-1.5 flex-1 rounded" style={{ background: i + 1 < node ? '#f2b544' : i + 1 === node ? '#ece6da' : k === 'boss' ? '#a8573f' : '#3a3440' }} />
         ))}
       </div>
-      {hud.boss && (
-        <div className="mx-2 mb-1 h-2 overflow-hidden rounded bg-[#27232b]"><div className="h-full bg-[#a8573f]" style={{ width: `${(hud.boss.hp / hud.boss.max) * 100}%` }} /></div>
-      )}
-      <div className="h-5 px-2 text-center text-[11px] leading-5 text-[#cbbdaf]" style={{ color: hud.aim === 'ready' ? '#f2b544' : undefined }}>{hud.aim ? AIM[hud.aim] : ''}</div>
-      <div className="relative mx-auto w-full" style={{ maxWidth: `min(100%, calc((100vh - 80px) * ${W / H}))` }}>
+      {/* Высота HUD не зависит от появления или гибели элиты и босса. */}
+      <div className="mx-2 mb-1 h-2 shrink-0 overflow-hidden rounded bg-[#27232b]" style={{ visibility: hud.boss ? 'visible' : 'hidden' }}>
+        {hud.boss && <div className="h-full bg-[#a8573f]" style={{ width: `${(hud.boss.hp / hud.boss.max) * 100}%` }} />}
+      </div>
+      <div className="relative mx-auto w-full shrink-0" style={{ maxWidth: `min(100%, calc((100vh - 80px) * ${W / H}))` }}>
         <canvas ref={cv} className="block w-full" style={{ aspectRatio: `${W}/${H}` }} />
         <button aria-label="Зелье" onClick={() => eng.current?.useFlask()} disabled={hud.flask <= 0 || hud.flaskCd > 0}
           className={`absolute bottom-2 ${p.flaskLeft ? 'left-2' : 'right-2'} h-12 w-12 rounded-full border-2 border-[#6fbf73] bg-[#1d1a20]/85 text-sm font-semibold text-[#6fbf73] disabled:opacity-40`}>

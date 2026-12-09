@@ -88,7 +88,7 @@ export const PERKS = [
   { id: 'swift', name: 'Лёгкий шаг', desc: '+8% скорости бега (общий предел +15%).' },
 ];
 
-export interface Hud { aim?: 'moving' | 'ready' | 'cover' | 'range' | 'wait'; hp: number; max: number; shield: number; flask: number; flaskCd: number; alive: number; boss?: { hp: number; max: number } }
+export interface Hud { hp: number; max: number; shield: number; flask: number; flaskCd: number; alive: number; boss?: { hp: number; max: number } }
 export interface Zap { x1: number; y1: number; x2: number; y2: number; t: number }
 export interface EngineCb { onClear: (kills: number) => void; onDeath: (src: string) => void; onHud: (h: Hud) => void }
 
@@ -147,7 +147,7 @@ export class Engine {
   private parts: { x: number; y: number; vx: number; vy: number; t: number; c: string }[] = [];
   bowStyle: BowStyle | null = null;
   private stanceReady = false; private focusId = -1; private focusTime = 0;
-  private aimState: Hud['aim']; private aimEnemy: Enemy | null = null; private deadTimer = 0;
+  private aimReady = false; private aimEnemy: Enemy | null = null; private deadTimer = 0;
   private roomRandom = Math.random;
   private safe: { x: number; t: number } | null = null; private stopBuff = false; trail = '#ece6da'; engr: { c: string; rune: string } | null = null; skin: Skin = skinOf('#ece6da');
   private stick = { on: false, id: -1, ox: 0, oy: 0, dx: 0, dy: 0 };
@@ -188,7 +188,7 @@ export class Engine {
   }
 
   startRoom(spec: RoomSpec) {
-    this.spec = spec; this.roomRandom = rng(spec.seed ?? 1); this.aimEnemy = null; this.aimState = undefined; this.stanceReady = false; this.focusId = -1; this.focusTime = 0; this.pillars = spec.pillars.map((p) => ({ ...p }));
+    this.spec = spec; this.roomRandom = rng(spec.seed ?? 1); this.aimEnemy = null; this.aimReady = false; this.shakeT = 0; this.stanceReady = false; this.focusId = -1; this.focusTime = 0; this.pillars = spec.pillars.map((p) => ({ ...p }));
     this.nova = []; this.enemies = []; this.arrows = []; this.shots = []; this.hazards = []; this.fx = [];
     this.waveIdx = 0; this.kills = 0; this.cleared = false; this.clearT = 0;
     this.biome = biomeOf(spec.horizon); this.drops = []; this.delayed = []; this.laws = lawsOf(spec.horizon); this.zaps = []; this.parts = []; this.safe = null; this.stopBuff = false;
@@ -270,7 +270,7 @@ export class Engine {
     const b = this.enemies.find((e) => isBoss(e.type) || e.elite);
     this.cb.onHud({
       hp: Math.max(0, Math.ceil(this.hero.hp)), max: this.hero.max, shield: this.hero.shield, flask: this.flask,
-      flaskCd: this.hero.flaskCd, aim: this.aimState, alive: this.enemies.length, boss: b ? { hp: Math.max(0, b.hp), max: b.max } : undefined,
+      flaskCd: this.hero.flaskCd, alive: this.enemies.length, boss: b ? { hp: Math.max(0, b.hp), max: b.max } : undefined,
     });
   }
 
@@ -331,8 +331,7 @@ export class Engine {
     this.focusTime = Math.max(0, this.focusTime - dt);
     const target = h.still > 0 ? this.pickTarget(alive) : null;
     this.aimEnemy = target;
-    this.aimState = !alive.length ? undefined : h.still === 0 ? 'moving' : target ? (h.cd <= 0 ? 'ready' : 'wait')
-      : alive.some((e) => dist(h.x, h.y, e.x, e.y) <= this.stats.range) ? 'cover' : 'range';
+    this.aimReady = target !== null && h.cd <= 0;
     if (h.still >= 0.12 && h.cd <= 0 && target) {
       this.fire(target); if (this.sound) sfx('shot'); h.cd = this.stats.period * (this.perks.has('string') ? 0.88 : 1);
     }
@@ -866,7 +865,7 @@ export class Engine {
     }
     const target = this.aimEnemy;
     if (target && this.enemies.includes(target)) {
-      g.strokeStyle = this.aimState === 'ready' ? '#f2b544' : '#ece6da';
+      g.strokeStyle = this.aimReady ? '#f2b544' : '#ece6da';
       g.lineWidth = 1.5; g.beginPath();
       g.arc(target.x * C, target.y * C, target.r * C + 5, 0, Math.PI * 2); g.stroke();
     }
