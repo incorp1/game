@@ -44,7 +44,7 @@ export default function Camp({ profile, onStart }: { profile: Profile; onStart: 
   const [tip, setTip] = useState<string | null>(null);
   const p = profile;
   const act: Act = (fn, ok = 'Готово') => {
-    const e = fn(); saveProfile(p); force((x) => x + 1); setMsg(e ?? ok); setTimeout(() => setMsg(''), 2000);
+    const e = fn(); saveProfile(p); force((x) => x + 1); setMsg(e ?? ok); clearTimeout((window as unknown as { _mt?: number })._mt); (window as unknown as { _mt?: number })._mt = window.setTimeout(() => setMsg(''), 1200);
   };
   return (
     <div className="relative flex h-full flex-col bg-[#121014] text-[#ece6da]">
@@ -80,7 +80,7 @@ export default function Camp({ profile, onStart }: { profile: Profile; onStart: 
         {tab === 'hero' && <HeroTab p={p} act={act} />}
         {tab === 'bestiary' && <BestiaryTab p={p} onStart={onStart} />}
       </main>
-      {msg && <div className="pointer-events-none absolute inset-x-6 bottom-20 z-30 rounded-md bg-[#27232b] px-3 py-2 text-center text-[13px] shadow-lg ring-1 ring-[#3a3440]">{msg}</div>}
+      {msg && <div className="pointer-events-none absolute left-1/2 top-12 z-50 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#27232b]/95 px-3 py-1 text-[11.5px] font-semibold shadow ring-1 ring-[#3a3440]">{msg}</div>}
       <nav className="grid grid-cols-6 border-t border-[#2a2530] bg-[#17141a] px-1">
         {TABS.map(([k, n]) => (
           <button key={k} aria-label={n} onClick={() => setTab(k)}
@@ -188,7 +188,7 @@ function GearTab({ p, act }: { p: Profile; act: Act }) {
   const st = heroStats(p);
   const bag = p.items.filter((i) => !isEquipped(p, i.id) && (filter === 'all' || baseOf(i.base).slot === filter)).sort((a, b) => b.q - a.q || b.sharp - a.sharp);
   const it = findItem(p, sel);
-  const cells = Math.max(20, Math.ceil(bag.length / 5) * 5);
+  const cells = Math.max(24, Math.ceil(bag.length / 6) * 6);
   return (<>
     <Card className="!p-2">
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
@@ -205,31 +205,39 @@ function GearTab({ p, act }: { p: Profile; act: Act }) {
         <div className="space-y-1.5">{(['ring', 'amulet'] as Slot[]).map((s) => <SlotCell key={s} label={SLOT_NAMES[s]} it={findItem(p, p.equip[s])} sel={sel === p.equip[s]} onClick={() => { setSel(p.equip[s]); setConfirm(false); }} />)}</div>
       </div>
     </Card>
-    <div className="flex gap-1 overflow-x-auto">
-      {(['all', ...SLOTS] as const).map((f) => (
-        <button key={f} onClick={() => setFilter(f)} className={`h-7 shrink-0 rounded-full px-2.5 text-[11px] font-semibold ${filter === f ? 'bg-[#ece6da] text-[#121014]' : 'bg-[#27232b] text-[#a59d92]'}`}>{f === 'all' ? 'Все' : SLOT_NAMES[f]}</button>
+    <div className="grid grid-cols-8 gap-1 rounded-lg bg-[#1d1a20] p-1">
+      {([['potion', p.potions, 'Зелья'], ['ore', p.ore, 'Руда'], ['dust', p.dust, 'Пыль'], ['scroll', p.scrolls, 'Свитки'], ['page', p.pages, 'Страницы'], ['horn', p.horns, 'Соляной рог'], ['livepage', p.leaves, 'Живая страница'], ['tongue', p.tongues, 'Бронзовый язык']] as [string, number, string][]).map(([k, v, n]) => (
+        <div key={k} title={n} aria-label={n} className="flex flex-col items-center rounded bg-[#27232b] py-0.5"><Ico n={k} s={20} /><span className="text-[10.5px] font-semibold leading-tight">{v}</span></div>
       ))}
     </div>
-    <div className="grid grid-cols-5 gap-1.5">
+    <div className="flex gap-1 overflow-x-auto">
+      {(['all', ...SLOTS] as const).map((f) => (
+        <button key={f} onClick={() => setFilter(f)} aria-label={f === 'all' ? 'Все' : SLOT_NAMES[f]} className={`flex h-9 min-w-9 flex-1 items-center justify-center rounded-md text-[11px] font-semibold ${filter === f ? 'bg-[#ece6da] text-[#121014]' : 'bg-[#27232b] text-[#a59d92]'}`}>{f === 'all' ? 'Все' : <span className={filter === f ? '' : 'opacity-70'}><ItemImg base={BASES.find((b) => b.slot === f)!.id} s={22} /></span>}</button>
+      ))}
+    </div>
+    <div className="grid grid-cols-6 gap-1">
       {Array.from({ length: cells }, (_, i) => bag[i]
         ? <SlotCell key={bag[i].id} it={bag[i]} sel={sel === bag[i].id} onClick={() => { setSel(bag[i].id); setConfirm(false); }} />
         : <div key={'e' + i} className="aspect-square rounded-md border-2 border-[#221e26] bg-[#18151b]" />)}
     </div>
     {it && (
-      <div className="sticky bottom-0 z-10 rounded-xl border border-[#3a3440] bg-[#1d1a20]/95 p-2.5 shadow-2xl backdrop-blur">
+      <div className="fixed inset-0 z-40 flex items-end bg-black/40" onClick={() => setSel(null)}>
+      <div className="relative w-full rounded-t-xl border-t border-[#3a3440] bg-[#1d1a20] p-2.5 pb-4 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <button aria-label="Закрыть" onClick={() => setSel(null)} className="absolute right-1 top-1 flex h-9 w-9 items-center justify-center text-[18px] text-[#6f675f]">×</button>
         <ItemDetails it={it} p={p} />
         <Compare p={p} it={it} />
         <div className="mt-2 grid grid-cols-2 gap-1.5">
           {isEquipped(p, it.id)
-            ? <button className="btn-sec" onClick={() => act(() => { p.equip[baseOf(it.base).slot] = null; return null; }, 'Снято')}>Снять</button>
-            : <button className="btn-primary" onClick={() => act(() => { p.equip[baseOf(it.base).slot] = it.id; return null; }, 'Надето')}>Надеть</button>}
+            ? <button className="btn-sec" onClick={() => { setSel(null); act(() => { p.equip[baseOf(it.base).slot] = null; return null; }, 'Снято'); }}>Снять</button>
+            : <button className="btn-primary" onClick={() => { setSel(null); act(() => { p.equip[baseOf(it.base).slot] = it.id; return null; }, '✓'); }}>Надеть</button>}
           {!isEquipped(p, it.id) && p.flags.forge
             ? <button className={`btn-sec ${confirm ? '!border-[#d9543f] !text-[#d9543f]' : ''}`} onClick={() => {
                 if (it.q >= 2 && !confirm) { setConfirm(true); return; }
                 const d = dustValue(it); setSel(null); setConfirm(false); act(() => disassemble(p, it.id), `+${d} пыли`);
               }}>{confirm ? 'Точно?' : <span className="inline-flex items-center gap-1">Разобрать <Ico n="dust" s={14} />{dustValue(it)}</span>}</button>
-            : <button className="btn-sec" onClick={() => setSel(null)}>Закрыть</button>}
+            : <span />}
         </div>
+      </div>
       </div>
     )}
   </>);
@@ -376,13 +384,12 @@ function ContractCard({ p, act }: { p: Profile; act: Act }) {
         {CONTRACTS.map((k) => (
           <button key={k.id} onClick={() => act(() => { p.contract = p.contract === k.id ? null : k.id; p.cProg = { biomes: [], school: p.school }; return null; }, p.contract === k.id ? 'Задание отменено' : 'Задание взято')}
             className={`w-full rounded-md p-1.5 text-left ${p.contract === k.id ? 'bg-[#f2b544]/15 ring-1 ring-[#f2b544]' : 'bg-[#27232b]'}`}>
-            <div className="text-[12px] font-semibold">{k.name}{p.contract === k.id && k.id === 'twoBiomes' ? ` · ${p.cProg.biomes.length}/2` : ''}</div>
-            <div className="text-[10.5px] leading-tight text-[#a59d92]">{k.desc}</div>
+            <div className="flex items-center gap-1.5 text-[12px] font-semibold"><Ico n={{ noPotion: 'potion', wall: 'tab-bestiary', twoBiomes: 'tab-school' }[k.id as string] ?? 'tab-run'} s={18} />{k.name}{p.contract === k.id && k.id === 'twoBiomes' ? ` · ${p.cProg.biomes.length}/2` : ''}</div>
+            {p.contract === k.id && <div className="pl-6 text-[10.5px] leading-tight text-[#a59d92]">{k.desc}</div>}
           </button>
         ))}
       </div>
       {p.patterns.length > 0 && <p className="mt-1.5 text-[11px] text-[#e0b070]">Значки: {p.patterns.join(', ')}</p>}
-      <p className="mt-1 text-[10.5px] text-[#6f675f]">Одно активное, смена бесплатно. Награда — значок.</p>
     </Card>
   );
 }
@@ -411,14 +418,6 @@ function HeroTab({ p, act }: { p: Profile; act: Act }) {
         if (p.respecs > 0) { if (p.coins < 120) return 'Не хватает монет'; p.coins -= 120; }
         p.respecs++; p.attr = { str: 0, vit: 0, dex: 0 }; return null;
       }, 'Сброшено')}>Сброс очков {p.respecs ? '· 120' : '· бесплатно'}</button>
-    </Card>
-    <Card>
-      <Title>Ресурсы</Title>
-      <div className="grid grid-cols-5 gap-1 text-center text-[11px]">
-        {[['potion', p.potions], ['horn', p.horns], ['livepage', p.leaves], ['tongue', p.tongues], ['page', p.pages]].map(([k, v]) => (
-          <div key={k as string} className="rounded bg-[#27232b] py-1"><Ico n={k as string} s={22} /><div className="font-semibold">{v}</div></div>
-        ))}
-      </div>
     </Card>
     <Card>
       <Title right={p.maxHorizon > 12 ? '600 мон. + 20 пыли' : 'в атласе'}>Скины стрел</Title>
@@ -496,14 +495,16 @@ function DropTable({ b }: { b: ReturnType<typeof biomeOf> }) {
   return (
     <Card>
       <button className="flex w-full items-center justify-between" onClick={() => setOpen(!open)}>
-        <h2 className="font-display text-[15px]">Дроп: «{B.name}»</h2><span className="text-[12px] text-[#a59d92]">{open ? 'скрыть' : 'показать'}</span>
+        <h2 className="font-display text-[15px]">Дроп: «{B.name}»</h2><span className="text-[14px] text-[#a59d92]">{open ? '▴' : '▾'}</span>
       </button>
-      {!open && <p className="mt-1 text-[11.5px] text-[#a59d92]">За забег: 160 монет, ~16 руды, 2 свитка, 1 {B.matName}, ~2 вещи.</p>}
+      {!open && <div className="mt-1 flex flex-wrap items-center gap-2.5 text-[12px] font-semibold">
+        {([['coin', '160'], ['ore', '~16'], ['scroll', '2'], ['page', '~1.5'], [B.matIcon, '1']] as [string, string][]).map(([k, v]) => <span key={k} className="inline-flex items-center gap-0.5"><Ico n={k} s={16} />{v}</span>)}
+        <span className="inline-flex items-center gap-0.5 text-[#5f9fd9]">◆~2</span></div>}
       {open && (<div className="mt-1.5 space-y-1.5 text-[11.5px]">
         {rows.map(([n, cnt, g, ch]) => (
           <div key={n} className="rounded bg-[#27232b] p-1.5">
             <div className="flex justify-between font-semibold"><span>{n}</span><span className="text-[#6f675f]">{cnt}</span></div>
-            <div className="text-[#ece6da]">Всегда: {g}</div><div className="text-[#a59d92]">Шанс: {ch}</div>
+            <div className="text-[#ece6da]">✓ {g}</div><div className="text-[#a59d92]">🎲 {ch}</div>
           </div>
         ))}
         <div className="rounded bg-[#27232b] p-1.5 text-[#a59d92]">Качество вещи: монстр 70/25/4,8/0,2% · элита 35/45/18/2% · босс 0/60/35/5% (обычная/хорошая/<span style={{ color: Q_COLORS[2] }}>редкая</span>/<span style={{ color: Q_COLORS[3] }}>эпическая</span>).</div>

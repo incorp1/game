@@ -190,6 +190,9 @@ export class Engine {
       this.hudT -= dt; if (this.hudT <= 0) { this.hudT = 0.1; this.emitHud(); }
     } catch (err) {
       console.error('frame', err);
+      const c = this.ctx;
+      for (let i = 0; i < 16; i++) c.restore();
+      c.globalAlpha = 1; c.setLineDash([]); c.lineWidth = 1; c.globalCompositeOperation = 'source-over';
       this.ctx.setTransform(1, 0, 0, 1, 0, 0); const dpr = this.canvas.width / W; this.ctx.scale(dpr, dpr);
       this.sanitize(true);
     }
@@ -759,17 +762,17 @@ export class Engine {
       g.fillStyle = (z.echo ? this.hatchV : this.hatch) ?? '#d9543f55';
       g.strokeStyle = z.echo ? '#b27ad9' : '#d9543f'; g.lineWidth = 1.5;
       g.beginPath();
-      if (z.kind === 'circle') g.arc(z.x * C, z.y * C, z.r * C, 0, Math.PI * 2);
-      else if (z.kind === 'arc') { g.moveTo(z.x * C, z.y * C); g.arc(z.x * C, z.y * C, z.r * C, z.dir - z.half, z.dir + z.half); g.closePath(); }
+      if (z.kind === 'circle') g.arc(z.x * C, z.y * C, Math.max(0, z.r * C), 0, Math.PI * 2);
+      else if (z.kind === 'arc') { g.moveTo(z.x * C, z.y * C); g.arc(z.x * C, z.y * C, Math.max(0, z.r * C), z.dir - z.half, z.dir + z.half); g.closePath(); }
       else if (z.kind === 'ring') {
         g.lineWidth = z.r * C * 2; g.strokeStyle = 'rgba(217,84,63,0.55)';
         const gapA = 1 / Math.max(z.R!, 1);
-        g.arc(z.x * C, z.y * C, z.R! * C, z.gap! + gapA, z.gap! + Math.PI * 2 - gapA); g.stroke(); g.lineWidth = 1.5; continue;
+        g.arc(z.x * C, z.y * C, Math.max(0, z.R! * C), z.gap! + gapA, z.gap! + Math.PI * 2 - gapA); g.stroke(); g.lineWidth = 1.5; continue;
       }
       g.fill(); g.stroke();
       if (z.t > 0) {
         g.fillStyle = 'rgba(217,84,63,0.25)'; g.beginPath();
-        g.arc(z.x * C, z.y * C, z.r * C * (1 - Math.max(0, z.t) / 1.3), 0, Math.PI * 2); g.fill();
+        const tot = z.echo ? 2.3 : 1.3; g.arc(z.x * C, z.y * C, Math.max(0, z.r * C * (1 - Math.min(z.t, tot) / tot)), 0, Math.PI * 2); g.fill();
       }
     }
     // враги
