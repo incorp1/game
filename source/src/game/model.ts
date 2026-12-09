@@ -51,7 +51,17 @@ export const EPICS: Record<string, [string, string]> = {
   toll: ['Звонкая стойка', 'После 2 клеток пути первая стрела с остановки +25% урона (перерыв 4 с).'],
 };
 const MAT_EPIC: Record<string, string> = { horns: 'pierce', leaves: 'regen', tongues: 'toll' };
-export const TRAILS: [string, string][] = [['#ece6da', 'Кость'], ['#f2b544', 'Янтарь'], ['#7fb3d9', 'Лазурь'], ['#6fbf73', 'Изумруд'], ['#e07a5f', 'Киноварь']];
+export const TRAILS: [string, string][] = [['#ece6da', 'Кость'], ['#f2b544', 'Янтарь'], ['#7fb3d9', 'Лазурь'], ['#6fbf73', 'Изумруд'], ['#e07a5f', 'Киноварь'], ['#c8a2ff', 'Звезда']];
+/** Скины стрел открываются подвигами (как трофеи в топовых играх); каждый открытый даёт +2 HP коллекции. */
+export const TRAIL_FEATS: Record<string, { icon: string; goal: string; need: number; cur: (p: Profile) => number }> = {
+  '#f2b544': { icon: 'tab-run', goal: 'Победы', need: 5, cur: (p) => p.stats.wins },
+  '#7fb3d9': { icon: 'tab-bestiary', goal: 'Убито монстров', need: 300, cur: (p) => p.stats.kills ?? 0 },
+  '#6fbf73': { icon: 'horn', goal: 'Разные хранители', need: 3, cur: (p) => [p.flags.seenBull, p.flags.seenMother, p.flags.seenBell].filter(Boolean).length },
+  '#e07a5f': { icon: 'scroll', goal: 'Вещь заточена до', need: 7, cur: (p) => Math.max(0, ...p.items.map((i) => i.sharp)) },
+  '#c8a2ff': { icon: 'tab-forge', goal: 'Этаж', need: 13, cur: (p) => p.maxHorizon },
+};
+export const trailOpen = (p: Profile, c: string) => c === TRAILS[0][0] || p.cosmetics.includes(c) || (TRAIL_FEATS[c] && TRAIL_FEATS[c].cur(p) >= TRAIL_FEATS[c].need);
+export const collectionHp = (p: Profile) => TRAILS.filter(([c]) => c !== TRAILS[0][0] && trailOpen(p, c)).length * 2;
 export interface RunSave { h: number; node: number; cleared: boolean; perks: string[]; hp: number; max: number; flask: number; roll: Roll | null; total: Reward }
 
 export type School = 'mark' | 'echo' | 'watch';
@@ -97,7 +107,7 @@ export interface Profile {
   tongues: number; pityBronze: number; books: Record<School, Book>; school: School;
   contract: string | null; cProg: { biomes: string[]; school: string }; records: number; patterns: string[];
   flags: { gift: boolean; forge: boolean; firstBook: boolean; seenBull: boolean; seenMother?: boolean; seenBell?: boolean };
-  stats: { runs: number; wins: number; bossKills: number };
+  stats: { runs: number; wins: number; bossKills: number; kills?: number };
   lastLesson: string;
 }
 
@@ -224,7 +234,7 @@ export function heroStats(p: Profile): HeroStats {
     if (it.named && NAMED_FX[it.named]) named.push(NAMED_FX[it.named][it.alt ? it.ins ?? 0 : 0][0]);
   }
   return {
-    maxHp: hp, armor, dmg: w.dmg! * (1 + dmgBonus), period: w.period! * (1 - p.attr.dex * 0.01),
+    maxHp: hp + collectionHp(p), armor, dmg: w.dmg! * (1 + dmgBonus), period: w.period! * (1 - p.attr.dex * 0.01),
     arrowSpeed: w.speed! * (1 + as * 0.02), range, crit: Math.min(0.3, crit), moveMul: Math.min(1.15, 1 + ms * 0.02),
     pierceMove, named, epics, weapon: w.id,
   };
@@ -375,9 +385,9 @@ export function setInscription(p: Profile, id: string, ins: number): Err {
 }
 /** Скины: цвет следа стрелы, 600 монет + 20 пыли, только после 12-го горизонта. */
 export function buyTrail(p: Profile, c: string): Err {
-  if (p.cosmetics.includes(c) || c === TRAILS[0][0]) { p.trail = c; return null; }
-  if (p.maxHorizon <= 12) return 'Откроется после 12-го этажа';
-  const e = pay(p, { coins: 600, dust: 20 }); if (e) return e; p.cosmetics.push(c); p.trail = c; return null;
+  if (!trailOpen(p, c)) return '🔒 Выполни подвиг';
+  if (!p.cosmetics.includes(c) && c !== TRAILS[0][0]) p.cosmetics.push(c);
+  p.trail = c; return null;
 }
 export function craftPotion(p: Profile): Err { const e = pay(p, { coins: 20, ore: 1 }); if (e) return e; p.potions++; return null; }
 export function craftScroll(p: Profile): Err { const e = pay(p, { coins: 35, dust: 2 }); if (e) return e; p.scrolls++; return null; }

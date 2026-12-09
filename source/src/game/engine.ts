@@ -418,7 +418,7 @@ export class Engine {
     if (e.shield > 0) { const ab = Math.min(e.shield, dmg); e.shield -= ab; dmg -= ab; }
     e.hp -= dmg; if (dmg > 0) { e.flash = 0.1; this.burst(e.x, e.y, crit ? '#f2b544' : '#ece6da', 3); } this.addFx(e.x, e.y - 0.6, `${Math.round(dmg)}`, crit ? '#f2b544' : '#ece6da');
     if (e.hp <= 0) {
-      this.kills++; if (this.sound) sfx('kill'); this.burst(e.x, e.y, '#d9543f', 8);
+      this.kills++; if (this.sound) sfx('kill'); this.burst(e.x, e.y, this.trail !== '#ece6da' ? this.trail : '#d9543f', 8);
       if (e.type === 'watcher' && e.st === 'stun') this.wallKills++;
       if (this.stats.named.includes('killShield')) this.giveShield(6, 1.5);
       if (this.branch === 'trail' && e.marks > 0) {
@@ -819,6 +819,8 @@ export class Engine {
     g.globalAlpha = 1;
     for (const a of this.arrows) {
       const ang = Math.atan2(a.vy, a.vx);
+      const fancy = this.trail !== '#ece6da';
+      if (fancy) { g.globalAlpha = 0.35; g.strokeStyle = this.trail; g.lineWidth = 5; g.beginPath(); g.moveTo(a.x * C, a.y * C); g.lineTo(a.x * C - Math.cos(ang) * 18, a.y * C - Math.sin(ang) * 18); g.stroke(); g.globalAlpha = 1; }
       g.strokeStyle = a.crit ? '#f2b544' : this.trail; g.lineWidth = 2; g.beginPath();
       g.moveTo(a.x * C, a.y * C); g.lineTo(a.x * C - Math.cos(ang) * 10, a.y * C - Math.sin(ang) * 10); g.stroke();
     }

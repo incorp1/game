@@ -64,7 +64,7 @@ export default function Run({ profile, training, resume, onExit }: { profile: Pr
       onClear: (kills) => {
         const n = nodeRef.current;
         if (training) { setOv({ k: 'end', win: true }); return; }
-        void kills;
+        p.stats.kills = (p.stats.kills ?? 0) + kills;
         const kind = NODE_KINDS[n - 1] as 'fight' | 'elite' | 'boss';
         const r = commitRoom(p, roll.current!);
         const cn = contractEvent(p, { wallKills: e.wallKills }); if (cn) r.notes.push(cn);

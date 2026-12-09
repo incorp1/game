@@ -8,7 +8,8 @@ import {
 import { ENAMES, LESSONS, ATTACK_NAMES } from './engine';
 import { useEffect } from 'react';
 import { subscribePwa, applyUpdate, type PwaState } from './pwa';
-import { EPICS, TRAILS, buyTrail } from './model';
+import { EPICS, TRAILS, buyTrail, TRAIL_FEATS, trailOpen, collectionHp } from './model';
+import { createContext, useContext } from 'react';
 
 type Tab = 'run' | 'gear' | 'forge' | 'school' | 'hero' | 'bestiary';
 const TABS: [Tab, string][] = [['run', 'Бой'], ['gear', 'Инвентарь'], ['forge', 'Кузница'], ['school', 'Навыки'], ['hero', 'Герой'], ['bestiary', 'Монстры']];
@@ -18,6 +19,11 @@ const RES_INFO: Record<string, [string, string, string]> = {
   coin: ['Монеты', 'Оплата заточки, улучшения, крафта, навыков и сброса очков.', 'монстр 2, элита 15, босс 70.'],
   ore: ['Руда', 'Нужна для крафта вещей, улучшения и зелий.', 'монстр 20% на 1 шт., элита 2, босс 6.'],
   dust: ['Пыль', 'Для крафта эпиков, свитков заточки и защиты от отката.', 'разбор лишних вещей в Сумке (1/2/5/12/24 по редкости).'],
+  potion: ['Зелье', 'Лечит 25% HP в бою (одно доп. зелье на забег).', 'элита 10%, крафт в Кузнице.'],
+  page: ['Страница', 'Изучение и ранги навыков.', 'элита 25%, босс 1.'],
+  horn: ['Соляной рог', 'Крафт редких/эпических вещей Штолен.', 'босс Шахтный Бык.'],
+  livepage: ['Живая страница', 'Крафт редких/эпических вещей Архива.', 'босс Мать Страниц.'],
+  tongue: ['Бронзовый язык', 'Крафт редких/эпических вещей Звонницы.', 'босс Звонарь.'],
   scroll: ['Свиток заточки', 'Одна попытка заточки любой вещи (+9/+10 — два свитка).', 'каждая элита 1, разовый дар в комнате 2, крафт в Кузне.'],
 };
 type Act = (fn: () => Err | string | null, ok?: string) => void;
@@ -26,8 +32,14 @@ const Ico = ({ n, s = 16, className = '' }: { n: string; s?: number; className?:
   <img src={`./assets/ui/${n}.png`} width={s} height={s} alt="" className={`inline-block shrink-0 [image-rendering:pixelated] ${className}`} />;
 const ItemImg = ({ base, s = 40 }: { base: string; s?: number }) =>
   <img src={`./assets/item/${base}.png`} width={s} height={s} alt="" className="[image-rendering:pixelated]" />;
+const TipCtx = createContext<(k: string) => void>(() => undefined);
+/** Иконка ресурса: тап показывает тот же тултип, что и в шапке. */
+const Res = ({ n, v, s = 16, className = '' }: { n: string; v?: React.ReactNode; s?: number; className?: string }) => {
+  const show = useContext(TipCtx);
+  return <span role="button" tabIndex={0} onClick={(e) => { if (RES_INFO[n]) { e.stopPropagation(); show(n); } }} className={`inline-flex items-center gap-0.5 ${className}`}><Ico n={n} s={s} />{v}</span>;
+};
 const Cost = ({ c }: { c: [string, number][] }) => (
-  <span className="inline-flex items-center gap-1.5">{c.filter(([, v]) => v).map(([k, v]) => <span key={k} className="inline-flex items-center gap-0.5"><Ico n={k} s={14} />{v}</span>)}</span>
+  <span className="inline-flex items-center gap-1.5">{c.filter(([, v]) => v).map(([k, v]) => <Res key={k} n={k} v={v} s={14} />)}</span>
 );
 const Card = ({ children, className = '' }: { children: React.ReactNode; className?: string }) =>
   <section className={`rounded-lg bg-[#1d1a20] p-2.5 ${className}`}>{children}</section>;
@@ -47,6 +59,7 @@ export default function Camp({ profile, onStart }: { profile: Profile; onStart: 
     const e = fn(); saveProfile(p); force((x) => x + 1); setMsg(e ?? ok); clearTimeout((window as unknown as { _mt?: number })._mt); (window as unknown as { _mt?: number })._mt = window.setTimeout(() => setMsg(''), 1200);
   };
   return (
+    <TipCtx.Provider value={setTip}>
     <div className="relative flex h-full flex-col bg-[#121014] text-[#ece6da]">
       <header className="flex items-center gap-2 px-3 pb-1.5 pt-2">
         <div className="min-w-0 flex-1">
@@ -61,7 +74,7 @@ export default function Camp({ profile, onStart }: { profile: Profile; onStart: 
         </div>
       </header>
       {tip && (
-        <div className="absolute inset-0 z-40" onClick={() => setTip(null)}>
+        <div className="fixed inset-0 z-[60]" onClick={() => setTip(null)}>
           <div className="absolute right-2 top-12 w-[250px] rounded-lg border border-[#f2b544]/40 bg-[#1d1a20] p-2.5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center gap-1.5 font-semibold text-[#f2b544]"><Ico n={tip} s={18} />{RES_INFO[tip][0]}</div>
             <p className="mt-1 text-[12px] leading-snug text-[#ece6da]">{RES_INFO[tip][1]}</p>
@@ -91,6 +104,7 @@ export default function Camp({ profile, onStart }: { profile: Profile; onStart: 
         ))}
       </nav>
     </div>
+    </TipCtx.Provider>
   );
 }
 
@@ -207,7 +221,7 @@ function GearTab({ p, act }: { p: Profile; act: Act }) {
     </Card>
     <div className="grid grid-cols-8 gap-1 rounded-lg bg-[#1d1a20] p-1">
       {([['potion', p.potions, 'Зелья'], ['ore', p.ore, 'Руда'], ['dust', p.dust, 'Пыль'], ['scroll', p.scrolls, 'Свитки'], ['page', p.pages, 'Страницы'], ['horn', p.horns, 'Соляной рог'], ['livepage', p.leaves, 'Живая страница'], ['tongue', p.tongues, 'Бронзовый язык']] as [string, number, string][]).map(([k, v, n]) => (
-        <div key={k} title={n} aria-label={n} className="flex flex-col items-center rounded bg-[#27232b] py-0.5"><Ico n={k} s={20} /><span className="text-[10.5px] font-semibold leading-tight">{v}</span></div>
+        <span key={k} aria-label={n} className="flex flex-col items-center rounded bg-[#27232b] py-0.5"><Res n={k} s={20} className="flex-col !gap-0" v={<span className="text-[10.5px] font-semibold leading-tight">{v}</span>} /></span>
       ))}
     </div>
     <div className="flex gap-1 overflow-x-auto">
@@ -274,25 +288,25 @@ function ForgeTab({ p, act }: { p: Profile; act: Act }) {
           <div className="mt-1 text-center text-[13px]"><span className="text-[#a59d92]">{SHARP_FX[baseOf(it.base).slot][0]} </span>
             <b>+{it.sharp * SHARP_FX[baseOf(it.base).slot][1]}{SHARP_FX[baseOf(it.base).slot][2]}</b> → <b className="text-[#6fbf73]">+{info.target * SHARP_FX[baseOf(it.base).slot][1]}{SHARP_FX[baseOf(it.base).slot][2]}</b></div>
           <div className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[12px]">
-            <span className="text-[#a59d92]">Шанс</span><b className="text-right">{Math.round(info.chance * 100)}%</b>
-            <span className="text-[#a59d92]">Цена</span><span className="text-right"><Cost c={[['coin', info.coins], ['scroll', info.scrolls]]} /></span>
-            <span className="text-[#a59d92]">При неудаче</span><span className="text-right">{info.rollback && !seal ? `откат до +${Math.max(8, it.sharp - 1)}` : 'ступень цела'}</span>
-            <span className="text-[#a59d92]">Гарантия</span><span className="text-right">{info.guaranteed ? 'эта попытка' : `через ${info.guaranteeIn}`}</span>
+            <span className="text-[#a59d92]">🎲</span><b className="text-right">{Math.round(info.chance * 100)}%</b>
+            <span className="text-[#a59d92]"><Ico n="coin" s={14} /></span><span className="text-right"><Cost c={[['coin', info.coins], ['scroll', info.scrolls]]} /></span>
+            <span className="text-[#a59d92]">✗</span><span className="text-right">{info.rollback && !seal ? <span className="text-[#d9543f]">↓ +{Math.max(8, it.sharp - 1)}</span> : <span className="text-[#6fbf73]">🛡 +{it.sharp}</span>}</span>
+            <span className="text-[#a59d92]">🔒 100%</span><span className="text-right">{info.guaranteed ? <b className="text-[#6fbf73]">✓</b> : `${info.guaranteeIn} ⟳`}</span>
           </div>
-          {info.rollback && <label className="mt-1.5 flex items-center gap-2 text-[12px]"><input type="checkbox" checked={seal} onChange={(e) => setSeal(e.target.checked)} /> Защита от отката ({p.seals})</label>}
+          {info.rollback && <label className="mt-1.5 flex items-center gap-2 text-[12px]"><input type="checkbox" checked={seal} onChange={(e) => setSeal(e.target.checked)} /> 🛡 <Ico n="dust" s={14} />{p.seals}</label>}
           <button className="btn-primary mt-2 w-full" onClick={() => act(() => { const r = sharpen(p, it.id, seal); setResult(r.msg ?? ''); return r.err ?? r.msg ?? null; })}>Точить</button>
           {result && <p className={`mt-1.5 text-center text-[13px] font-semibold ${result.startsWith('Успех') ? 'text-[#f2b544]' : 'text-[#d9543f]'}`}>{result}</p>}
         </>) : <p className="mt-2 text-center text-[#f2b544]">Максимальная заточка</p>}
       </Card>
     )}
-    {mode !== 'sharp' && !p.flags.forge && <Card><p className="text-[12px] text-[#a59d92]">🔒 Откроется после первой элиты.</p></Card>}
+    {mode !== 'sharp' && !p.flags.forge && <Card><p className="flex items-center justify-center gap-2 py-2 text-[13px] text-[#a59d92]">🔒 <img src="./assets/spr/watcher.png" alt="" className="h-7 w-7 [image-rendering:pixelated]" /> ×1</p></Card>}
     {mode === 'temper' && p.flags.forge && it && (
       <Card>
         <ItemDetails it={it} p={p} />
         <div className="mt-2 flex gap-1">{[1, 2, 3, 4, 5].map((k) => <div key={k} className={`h-1.5 flex-1 rounded ${k <= it.temper ? 'bg-[#7fb3d9]' : 'bg-[#27232b]'}`} />)}</div>
         <div className="mt-1 text-center text-[13px]"><span className="text-[#a59d92]">{TEMPER_FX[baseOf(it.base).slot][0]} </span>
           <b>+{it.temper * TEMPER_FX[baseOf(it.base).slot][1]}{TEMPER_FX[baseOf(it.base).slot][2]}</b>{it.temper < 5 && <> → <b className="text-[#6fbf73]">+{(it.temper + 1) * TEMPER_FX[baseOf(it.base).slot][1]}{TEMPER_FX[baseOf(it.base).slot][2]}</b></>}</div>
-        <p className="mt-1.5 text-[11.5px] text-[#a59d92]">Без риска.</p>
+        <p className="mt-1 text-center text-[11.5px] text-[#6fbf73]">✓ 100%</p>
         {it.temper < 5 && <button className="btn-primary mt-2 w-full" onClick={() => act(() => temper(p, it.id), 'Улучшено')}>Улучшить · <Cost c={[['coin', temperCost(it).coins], ['ore', temperCost(it).ore]]} /></button>}
         {it.q === 2 && <button className="btn-sec mt-1.5 w-full" onClick={() => act(() => craftEpic(p, it.id, mat), 'Эпик создан!')}>→ Эпик · <Cost c={[['coin', 250], ['dust', 15], [matIcon, 3]]} /></button>}
         {it.q === 4 && it.named && (() => { const bm = Object.values(BIOMES).find((x) => x.named === it.named)!; return (
@@ -303,7 +317,7 @@ function ForgeTab({ p, act }: { p: Profile; act: Act }) {
     )}
     {mode === 'craft' && p.flags.forge && (<>
       <Card>
-        <Title>Крафт: обычная вещь</Title>
+        <Title right={<span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: Q_COLORS[0] }} />}>Крафт</Title>
         <div className="grid grid-cols-7 gap-1">{BASES.map((b) => (
           <button key={b.id} onClick={() => { setBase(b.id); setProp(SLOT_PROPS[b.slot][0]); }} aria-label={b.name}
             className={`flex aspect-square items-center justify-center rounded-md bg-[#27232b] ${base === b.id ? 'ring-2 ring-[#f2b544]' : ''}`}><ItemImg base={b.id} s={30} /></button>
@@ -312,13 +326,13 @@ function ForgeTab({ p, act }: { p: Profile; act: Act }) {
         <button className="btn-sec mt-2 w-full" onClick={() => act(() => craftBlank(p, base), 'Заготовка готова')}>Создать · <Cost c={[['coin', 40], ['ore', 4]]} /></button>
       </Card>
       <Card>
-        <Title right="редкая вещь">Крафт: редкая вещь</Title>
+        <Title right={<span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: Q_COLORS[2] }} />}>Крафт ★</Title>
         <div className="mb-1.5 flex flex-wrap gap-1">{SLOT_PROPS[baseOf(base).slot].map((k) => (
           <button key={k} onClick={() => setProp(k)} className={`rounded-full px-2 py-1 text-[11px] ${prop === k ? 'bg-[#5f9fd9] text-[#121014]' : 'bg-[#27232b] text-[#a59d92]'}`}>{PROPS[k]}</button>
         ))}</div>
         <div className="mb-1.5 grid grid-cols-3 gap-1">{(['horns', 'leaves', 'tongues'] as const).map((m) => (
           <button key={m} onClick={() => setMat(m)} className={`flex h-9 items-center justify-center gap-1 rounded-md text-[11px] ${mat === m ? 'bg-[#27232b] ring-1 ring-[#f2b544]' : 'bg-[#18151b] text-[#6f675f]'}`}>
-            <Ico n={MAT_ICON[m]} s={16} />{MAT_NAME[m]} {p[m]}</button>
+            <Res n={MAT_ICON[m]} s={16} />{p[m]}</button>
         ))}</div>
         <button className="btn-primary w-full" onClick={() => act(() => craftPattern(p, base, prop, mat), 'Редкая вещь выкована!')}>Создать · <Cost c={[['coin', 140], ['ore', 12], [matIcon, 2]]} /></button>
       </Card>
@@ -350,14 +364,14 @@ function SchoolTab({ p, act }: { p: Profile; act: Act }) {
         </div>
       </div>
       <div className="mt-2 flex gap-1">{[1, 2, 3, 4, 5].map((r) => <div key={r} className={`h-1.5 flex-1 rounded ${r <= bk.rank ? 'bg-[#f2b544]' : 'bg-[#27232b]'}`} />)}</div>
-      {p.school === s ? <p className="mt-2 text-center text-[12px] text-[#6fbf73]">✓ Активен</p>
-        : <button className="btn-primary mt-2 w-full" disabled={!bk.rank} onClick={() => act(() => { p.school = s; return null; }, `Активна «${S.name}»`)}>{bk.rank ? 'Сделать активным' : '🔒 Не изучен'}</button>}
-      {bk.rank === 0 && <button className="btn-sec mt-1.5 w-full" onClick={() => act(() => bookBind(p, s), 'Книга изучена')}>Изучить · <Cost c={[['page', 6], ['coin', 180]]} /></button>}
-      {bk.rank > 0 && bk.rank < 5 && <button className="btn-sec mt-1.5 w-full" onClick={() => act(() => bookUpgrade(p, s), 'Ранг повышен')}>Ранг {bk.rank + 1} · <Cost c={[['page', c.pages], ['coin', c.coins]]} /></button>}
-      <p className="mt-1 text-right text-[11px] text-[#6f675f]">страниц: {p.pages}</p>
+      {p.school === s ? <p className="mt-2 text-center text-[13px] text-[#6fbf73]">★</p>
+        : <button className="btn-primary mt-2 w-full" disabled={!bk.rank} onClick={() => act(() => { p.school = s; return null; }, `Активна «${S.name}»`)}>{bk.rank ? '★' : '🔒'}</button>}
+      {bk.rank === 0 && <button className="btn-sec mt-1.5 w-full" onClick={() => act(() => bookBind(p, s), 'Книга изучена')}>📖 <Cost c={[['page', 6], ['coin', 180]]} /></button>}
+      {bk.rank > 0 && bk.rank < 5 && <button className="btn-sec mt-1.5 w-full" onClick={() => act(() => bookUpgrade(p, s), 'Ранг повышен')}>▲ {bk.rank + 1} · <Cost c={[['page', c.pages], ['coin', c.coins]]} /></button>}
+      <div className="mt-1 flex justify-end text-[12px] font-semibold"><Res n="page" v={p.pages} /></div>
     </Card>
     <Card>
-      <Title right="ранг 3 · смена 3 стр.">Специализация</Title>
+      <Title right={<span className="inline-flex items-center gap-1">🔒3 · ⟳<Res n="page" v={3} s={13} /></span>}>Ветка</Title>
       <div className="grid grid-cols-2 gap-1.5">
         {S.branches.map(([id, n, d]) => (
           <button key={id} disabled={bk.rank < 3} onClick={() => act(() => setBranch(p, s, id), 'Ветка выбрана')}
@@ -370,8 +384,8 @@ function SchoolTab({ p, act }: { p: Profile; act: Act }) {
     </Card>
     <Card>
       <Title right={`${bk.notches}/3`}>Мастерство</Title>
-      <p className="text-[11.5px] text-[#a59d92]">С ранга 5: {S.notch}</p>
-      {bk.notches < 3 && <button className="btn-sec mt-1.5 w-full" disabled={bk.rank < 5} onClick={() => act(() => notch(p, s), 'Насечка')}>Насечка · <Cost c={[['page', NOTCH[bk.notches].pages], ['coin', NOTCH[bk.notches].coins]]} /></button>}
+      <p className="text-[11.5px] text-[#a59d92]">🔒5 · {S.notch}</p>
+      {bk.notches < 3 && <button className="btn-sec mt-1.5 w-full" disabled={bk.rank < 5} onClick={() => act(() => notch(p, s), 'Насечка')}>✦ · <Cost c={[['page', NOTCH[bk.notches].pages], ['coin', NOTCH[bk.notches].coins]]} /></button>}
     </Card>
   </>);
 }
@@ -420,12 +434,19 @@ function HeroTab({ p, act }: { p: Profile; act: Act }) {
       }, 'Сброшено')}>Сброс очков {p.respecs ? '· 120' : '· бесплатно'}</button>
     </Card>
     <Card>
-      <Title right={p.maxHorizon > 12 ? '600 мон. + 20 пыли' : 'в атласе'}>Скины стрел</Title>
-      <div className="flex gap-1.5">{TRAILS.map(([c, n]) => (
-        <button key={c} aria-label={n} onClick={() => act(() => buyTrail(p, c), `След «${n}»`)}
-          className={`flex h-11 flex-1 flex-col items-center justify-center rounded-md bg-[#27232b] text-[9.5px] ${p.trail === c ? 'ring-2 ring-[#f2b544]' : ''}`}>
-          <span className="h-1 w-6 rounded" style={{ background: c }} />{n}{c !== TRAILS[0][0] && !p.cosmetics.includes(c) ? ' 🔒' : ''}</button>
-      ))}</div>
+      <Title right={<span className="text-[#6fbf73]">♥ +{collectionHp(p)}</span>}>Стрелы</Title>
+      <div className="grid grid-cols-3 gap-1.5">{TRAILS.map(([c, n]) => {
+        const f = TRAIL_FEATS[c]; const open = trailOpen(p, c); const cur = f ? Math.min(f.cur(p), f.need) : 1;
+        return (
+          <button key={c} aria-label={n} onClick={() => act(() => buyTrail(p, c), open ? `✓ ${n}` : `🔒 ${f.goal}: ${cur}/${f.need}`)}
+            className={`relative flex flex-col items-center gap-1 rounded-md bg-[#27232b] p-1.5 text-[10.5px] ${p.trail === c ? 'ring-2 ring-[#f2b544]' : ''} ${open ? '' : 'opacity-70'}`}>
+            <span className="relative h-2 w-10"><span className="absolute inset-0 rounded blur-[3px]" style={{ background: c, opacity: open ? 0.6 : 0.2 }} /><span className="absolute inset-y-[3px] inset-x-0 rounded" style={{ background: c }} /></span>
+            <span className="font-semibold">{n}</span>
+            {f && !open && <span className="flex w-full items-center gap-1"><Ico n={f.icon} s={12} /><span className="h-1 flex-1 rounded bg-[#121014]"><span className="block h-full rounded bg-[#f2b544]" style={{ width: `${(cur / f.need) * 100}%` }} /></span></span>}
+            {f && !open && <span className="text-[9.5px] text-[#a59d92]">{f.goal} {cur}/{f.need}</span>}
+            {open && c !== TRAILS[0][0] && <span className="text-[9.5px] text-[#6fbf73]">♥ +2</span>}
+          </button>);
+      })}</div>
     </Card>
     <Card>
       <Title>Настройки</Title>
@@ -455,31 +476,35 @@ function HeroTab({ p, act }: { p: Profile; act: Act }) {
 }
 
 function BestiaryTab({ p, onStart }: { p: Profile; onStart: Start }) {
+  const [open, setOpen] = useState<string | null>(null);
   const bosses = [
-    { k: 'bull', n: 'Шахтный Бык · 960', seen: p.flags.seenBull, h: 1, text: [LESSONS.bullCharge, LESSONS.bullStomp] },
-    { k: 'mother', n: 'Мать Страниц · 880', seen: !!p.flags.seenMother, h: 5, text: [LESSONS.motherFan, LESSONS.motherRoot] },
-    { k: 'bell', n: 'Звонарь · 1 040', seen: !!p.flags.seenBell, h: 9, text: [LESSONS.bellToll] },
+    { k: 'bull', hp: 960, seen: p.flags.seenBull, h: 1, text: [LESSONS.bullCharge, LESSONS.bullStomp] },
+    { k: 'mother', hp: 880, seen: !!p.flags.seenMother, h: 5, text: [LESSONS.motherFan, LESSONS.motherRoot] },
+    { k: 'bell', hp: 1040, seen: !!p.flags.seenBell, h: 9, text: [LESSONS.bellToll] },
   ];
-  const list: [string, string][] = [['salt', '60'], ['moth', '45'], ['watcher', '90'], ['root', '75'], ['binder', '60'], ['copper', '80']];
+  const list: [string, number][] = [['salt', 60], ['moth', 45], ['watcher', 90], ['root', 75], ['binder', 60], ['copper', 80]];
+  const tip = open && (bosses.find((b) => b.k === open)?.text ?? [LESSONS[open]]);
   return (<>
-    {bosses.map((b) => (
-      <Card key={b.k}>
-        <div className="flex gap-2.5">
-          <img src={`./assets/spr/${b.k}.png`} alt="" className={`h-16 w-16 [image-rendering:pixelated] ${b.seen ? '' : 'brightness-0 opacity-50'}`} />
-          <div className="flex-1"><Title>{b.n}</Title>{b.text.map((t) => <p key={t} className="text-[11px] leading-snug text-[#a59d92]">{t}</p>)}</div>
-        </div>
-        <button className="btn-sec mt-2 w-full !min-h-[38px] text-[12px]" disabled={!b.seen} onClick={() => { const keep = p.horizon; p.horizon = b.h; saveProfile(p); onStart(true); p.horizon = keep; }}>
-          {b.seen ? 'Тренировка' : '🔒 Не встречен'}
-        </button>
-      </Card>
-    ))}
-    <div className="grid grid-cols-1 gap-1.5">
-      {list.map(([k, hp]) => (
-        <Card key={k} className="flex gap-2.5 !p-2">
-          <img src={`./assets/spr/${k}.png`} alt="" className="h-11 w-11 shrink-0 [image-rendering:pixelated]" />
-          <div><div className="text-[12.5px] font-semibold">{ENAMES[k as keyof typeof ENAMES]} <span className="text-[#6f675f]">· {hp}</span></div>
-            <p className="text-[11px] leading-snug text-[#a59d92]">{LESSONS[k]}</p></div>
+    <div className="grid grid-cols-3 gap-1.5">
+      {bosses.map((b) => (
+        <Card key={b.k} className={`!p-1.5 text-center ${open === b.k ? 'ring-1 ring-[#f2b544]' : ''}`}>
+          <button className="w-full" onClick={() => setOpen(open === b.k ? null : b.k)}>
+            <img src={`./assets/spr/${b.k}.png`} alt={ENAMES[b.k as keyof typeof ENAMES]} className={`mx-auto h-14 w-14 [image-rendering:pixelated] ${b.seen ? '' : 'brightness-0 opacity-50'}`} />
+            <div className="truncate text-[11px] font-semibold">{b.seen ? ENAMES[b.k as keyof typeof ENAMES] : '???'}</div>
+            <div className="text-[10.5px] text-[#d9543f]">♥ {b.hp}</div>
+          </button>
+          <button aria-label="Тренировка" className="btn-sec mt-1 w-full !min-h-[34px] text-[13px]" disabled={!b.seen} onClick={() => { const keep = p.horizon; p.horizon = b.h; saveProfile(p); onStart(true); p.horizon = keep; }}>{b.seen ? '⚔' : '🔒'}</button>
         </Card>
+      ))}
+    </div>
+    {tip && <Card className="!p-2">{tip.map((t) => <p key={t} className="text-[11.5px] leading-snug text-[#a59d92]">{t}</p>)}</Card>}
+    <div className="grid grid-cols-3 gap-1.5">
+      {list.map(([k, hp]) => (
+        <button key={k} onClick={() => setOpen(open === k ? null : k)} className={`rounded-lg bg-[#1d1a20] p-1.5 text-center ${open === k ? 'ring-1 ring-[#f2b544]' : ''}`}>
+          <img src={`./assets/spr/${k}.png`} alt="" className="mx-auto h-11 w-11 [image-rendering:pixelated]" />
+          <div className="truncate text-[11px] font-semibold">{ENAMES[k as keyof typeof ENAMES]}</div>
+          <div className="text-[10.5px] text-[#d9543f]">♥ {hp}</div>
+        </button>
       ))}
     </div>
   </>);
@@ -487,10 +512,12 @@ function BestiaryTab({ p, onStart }: { p: Profile; onStart: Start }) {
 
 function DropTable({ b }: { b: ReturnType<typeof biomeOf> }) {
   const [open, setOpen] = useState(false); const B = BIOMES[b];
-  const rows: [string, string, string, string][] = [
-    ['Монстр', '×30', '2 монеты', '20% руда · 2% вещь'],
-    ['Элита', '×2', '15 монет, 2 руды, 1 свиток', '25% вещь · 25% страница · 10% зелье'],
-    [B.boss, 'босс', `70 монет, 6 руды, 1 ${B.matName}, 1 страница, 1 вещь`, `8% — ${B.legend} (гарантия на 12-й победе) · 10% книга`],
+  const bossImg = { salt: 'bull', archive: 'mother', bronze: 'bell' }[b]; const eliteImg = { salt: 'watcher', archive: 'root', bronze: 'copper' }[b];
+  type Pair = [string, string][];
+  const rows: [string, string, Pair, Pair][] = [
+    ['salt', '×30', [['coin', '2']], [['ore', '20%'], ['tab-gear', '2%']]],
+    [eliteImg, '×2', [['coin', '15'], ['ore', '2'], ['scroll', '1']], [['tab-gear', '25%'], ['page', '25%'], ['potion', '10%']]],
+    [bossImg, '👑', [['coin', '70'], ['ore', '6'], [B.matIcon, '1'], ['page', '1'], ['tab-gear', '1']], [['tab-gear', '8% ★'], ['tab-school', '10%']]],
   ];
   return (
     <Card>
@@ -500,15 +527,22 @@ function DropTable({ b }: { b: ReturnType<typeof biomeOf> }) {
       {!open && <div className="mt-1 flex flex-wrap items-center gap-2.5 text-[12px] font-semibold">
         {([['coin', '160'], ['ore', '~16'], ['scroll', '2'], ['page', '~1.5'], [B.matIcon, '1']] as [string, string][]).map(([k, v]) => <span key={k} className="inline-flex items-center gap-0.5"><Ico n={k} s={16} />{v}</span>)}
         <span className="inline-flex items-center gap-0.5 text-[#5f9fd9]">◆~2</span></div>}
-      {open && (<div className="mt-1.5 space-y-1.5 text-[11.5px]">
-        {rows.map(([n, cnt, g, ch]) => (
-          <div key={n} className="rounded bg-[#27232b] p-1.5">
-            <div className="flex justify-between font-semibold"><span>{n}</span><span className="text-[#6f675f]">{cnt}</span></div>
-            <div className="text-[#ece6da]">✓ {g}</div><div className="text-[#a59d92]">🎲 {ch}</div>
+      {open && (<div className="mt-1.5 space-y-1 text-[12px]">
+        {rows.map(([img, cnt, g, ch]) => (
+          <div key={img} className="flex items-center gap-2 rounded bg-[#27232b] p-1.5">
+            <div className="relative shrink-0"><img src={`./assets/spr/${img}.png`} alt="" className="h-9 w-9 [image-rendering:pixelated]" /><span className="absolute -bottom-1 right-0 text-[10px] font-bold text-[#a59d92]">{cnt}</span></div>
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2 font-semibold">{g.map(([k, v]) => <Res key={k} n={k} v={v} s={15} />)}</div>
+              <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#a59d92]">🎲 {ch.map(([k, v]) => <Res key={k + v} n={k} v={v} s={13} />)}</div>
+            </div>
           </div>
         ))}
-        <div className="rounded bg-[#27232b] p-1.5 text-[#a59d92]">Качество вещи: монстр 70/25/4,8/0,2% · элита 35/45/18/2% · босс 0/60/35/5% (обычная/хорошая/<span style={{ color: Q_COLORS[2] }}>редкая</span>/<span style={{ color: Q_COLORS[3] }}>эпическая</span>).</div>
-        <p className="text-[#6f675f]">За забег: 160 монет, ~16 руды, 2 свитка, ~1,5 страницы, 1 {B.matName}, ~2,1 вещи. Награда комнаты засчитывается только после её зачистки.</p>
+        <div className="grid grid-cols-[auto_repeat(4,1fr)] gap-x-1 gap-y-0.5 rounded bg-[#27232b] p-1.5 text-center text-[11px]">
+          <span />{[0, 1, 2, 3].map((q) => <span key={q} className="mx-auto h-2.5 w-2.5 rounded-sm" style={{ background: Q_COLORS[q] }} />)}
+          {([['salt', [70, 25, 4.8, 0.2]], [eliteImg, [35, 45, 18, 2]], [bossImg, [0, 60, 35, 5]]] as [string, number[]][]).map(([im, v]) => (<>
+            <img key={im} src={`./assets/spr/${im}.png`} alt="" className="h-5 w-5 [image-rendering:pixelated]" />
+            {v.map((x, i) => <span key={im + i} style={{ color: Q_COLORS[i] }}>{x}%</span>)}</>))}
+        </div>
       </div>)}
     </Card>
   );
