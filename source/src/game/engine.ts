@@ -1,3 +1,4 @@
+import { HeroAbility, HEROES, STARTER, type HeroBuild } from './heroes';
 // Боевой движок: один 2D-холст, мир 12×16 клеток, фиксированный шаг 1/30 с.
 import { dmgMulH, hpMul, biomeOf, lawsOf, Q_COLORS, type HeroStats, type DropVis, type Biome, type Law, type BowStyle, type Route } from './model';
 import { sfx } from './sfx';
@@ -72,7 +73,7 @@ interface Enemy {
   shield: number; attacks: number; marks: number; dot: number; dotT: number;
   flash?: number; reverse?: boolean; charges: number; back: boolean; ax: number; ay: number; hitHero: boolean; slow: number; link: number;
 }
-interface Arrow { x: number; y: number; vx: number; vy: number; dist: number; dmg: number; crit: boolean; pierce: number; hit: Set<number>; target: number; ranged: number; fracture: boolean }
+interface Arrow { x: number; y: number; vx: number; vy: number; dist: number; dmg: number; crit: boolean; pierce: number; hit: Set<number>; target: number; ranged: number; fracture: boolean; heroBonus?: number }
 interface Shot { x: number; y: number; vx: number; vy: number; dmg: number; src: string; bounce?: number; ribbon?: boolean }
 interface Hazard { w?: number; h?: number; label?: string; kind: 'arc' | 'circle' | 'ring' | 'rect'; x: number; y: number; r: number; dir: number; half: number; t: number; dmg: number; src: string; echo?: boolean; R?: number; gap?: number; fired?: boolean; threatened?: boolean }
 interface Fx { x: number; y: number; t: number; text: string; color: string }
@@ -96,7 +97,7 @@ export function perkOptions(taken: Set<string>, style: BowStyle | null, seed: nu
   return pool.map((perk) => ({ perk, order: perk.id === combo ? -1 : random() })).sort((a, b) => a.order - b.order).slice(0, 3).map(({ perk }) => perk);
 }
 
-export interface Hud { hp: number; max: number; shield: number; flask: number; flaskCd: number; alive: number; boss?: { hp: number; max: number } }
+export interface Hud { hp: number; max: number; shield: number; flask: number; flaskCd: number; alive: number; ability?: { charge: number; active: boolean }; boss?: { hp: number; max: number } }
 export interface Zap { x1: number; y1: number; x2: number; y2: number; t: number }
 export interface EngineCb { onClear: (kills: number) => void; onDeath: (src: string) => void; onHud: (h: Hud) => void }
 
@@ -163,7 +164,10 @@ export class Engine {
   biome: Biome = 'salt'; private drops: Pickup[] = []; private dropQueue: DropVis[] = []; private delayed: { t: number; fn: () => void }[] = [];
   setDrops(v: DropVis[]) { this.dropQueue = [...v]; }
 
-  constructor(private canvas: HTMLCanvasElement, private stats: HeroStats, private cb: EngineCb, public shake = true) {
+  private readonly ability: HeroAbility;
+
+  constructor(private canvas: HTMLCanvasElement, private stats: HeroStats, private cb: EngineCb, public shake = true, build: HeroBuild = STARTER) {
+    this.ability = new HeroAbility(build);
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = W * dpr; canvas.height = H * dpr;
     this.ctx = canvas.getContext('2d')!; this.ctx.scale(dpr, dpr);
@@ -196,12 +200,13 @@ export class Engine {
   }
 
   startRoom(spec: RoomSpec) {
+    this.ability.reset();
     this.spec = spec; this.roomRandom = rng(spec.seed ?? 1); this.aimEnemy = null; this.aimReady = false; this.shakeT = 0; this.releaseT = 0; this.stanceReady = false; this.focusId = -1; this.focusTime = 0; this.pillars = spec.pillars.map((p) => ({ ...p }));
     this.nova = []; this.enemies = []; this.arrows = []; this.shots = []; this.hazards = []; this.fx = [];
     this.waveIdx = 0; this.kills = 0; this.cleared = false; this.clearT = 0;
     this.biome = biomeOf(spec.horizon); this.drops = []; this.delayed = []; this.laws = lawsOf(spec.horizon); this.zaps = []; this.parts = []; this.safe = null; this.stopBuff = false;
     Object.assign(this.hero, { x: 6, y: ROWS - 1.8, vx: 0, vy: 0, inv: 0, still: 0, cd: 0, shield: 0, run: 0, target: -1 });
-    this.spawnWave();
+    this.spawnWave(); this.emitHud();
     if (!this.running) { this.running = true; this.last = performance.now(); this.raf = requestAnimationFrame(this.loop); }
   }
 
@@ -278,7 +283,7 @@ export class Engine {
     const b = this.enemies.find((e) => isBoss(e.type) || e.elite);
     this.cb.onHud({
       hp: Math.max(0, Math.ceil(this.hero.hp)), max: this.hero.max, shield: this.hero.shield, flask: this.flask,
-      flaskCd: this.hero.flaskCd, alive: this.enemies.length, boss: b ? { hp: Math.max(0, b.hp), max: b.max } : undefined,
+      ability: this.ability.meter, flaskCd: this.hero.flaskCd, alive: this.enemies.length, boss: b ? { hp: Math.max(0, b.hp), max: b.max } : undefined,
     });
   }
 
@@ -331,6 +336,7 @@ export class Engine {
 
   private update(dt: number) {
     const h = this.hero; if (h.dead) return;
+    this.ability.tick(dt);
     h.inv = Math.max(0, h.inv - dt); h.cd = Math.max(0, h.cd - dt); h.flaskCd = Math.max(0, h.flaskCd - dt);
     h.soleCd -= dt; h.pierceCd -= dt; h.watchCd -= dt; h.echoCd -= dt; h.reloadCd -= dt; h.regenCd -= dt; h.stopCd -= dt;
     this.zaps = this.zaps.filter((z) => (z.t -= dt) > 0);
@@ -352,7 +358,9 @@ export class Engine {
       const blend = Math.min(1, dt / response);
       h.vx += (tx - h.vx) * blend; h.vy += (ty - h.vy) * blend;
       const ox = h.x, oy = h.y; this.moveCircle(h, h.vx * dt, h.vy * dt, 0.25);
-      h.run += dist(ox, oy, h.x, h.y); h.still = 0; h.aim = Math.atan2(ty, tx);
+      const walked = dist(ox, oy, h.x, h.y);
+      this.ability.walk(walked);
+      h.run += walked; h.still = 0; h.aim = Math.atan2(ty, tx);
       if (h.frag && h.shield > 0) { h.shield = 0; h.shieldT = 0; } h.frag = false;
     } else {
       if (h.still === 0 && h.run >= 2 && this.perks.has('sole') && h.soleCd <= 0) { this.giveShield(8, 1); h.soleCd = 4; }
@@ -423,12 +431,13 @@ export class Engine {
       x: h.x, y: h.y, vx: Math.cos(a) * st.arrowSpeed, vy: Math.sin(a) * st.arrowSpeed, dist: 0,
       dmg: base * mul, crit, pierce, hit: new Set(), target: t.id, ranged: 0, fracture: marked && this.perks.has('fracture'),
     });
+    const main = mk(ang, this.perks.has('split') ? 0.65 : 1);
+    main.heroBonus = this.ability.volley();
     if (this.perks.has('split')) {
       const px = -Math.sin(ang) * 0.2, py = Math.cos(ang) * 0.2;
-      const a1 = mk(ang, 0.65), a2 = mk(ang, 0.65); a1.x += px; a1.y += py; a2.x -= px; a2.y -= py; a2.ranged = 1;
-      this.arrows.push(a1, a2);
-    }
-    else this.arrows.push(mk(ang, 1));
+      const extra = mk(ang, 0.65); main.x += px; main.y += py; extra.x -= px; extra.y -= py; extra.ranged = 1;
+      this.arrows.push(main, extra);
+    } else this.arrows.push(main);
   }
 
   private updateArrows(dt: number) {
@@ -463,7 +472,12 @@ export class Engine {
   branch: string | null = null; markDmg = 0;
 
   private hitEnemy(e: Enemy, a: Arrow) {
-    let dmg = a.dmg;
+    const bonus = a.ranged === 0 && a.hit.size === 1 ? (a.heroBonus || this.ability.hit(e.id)) : 0;
+    let dmg = a.dmg * (1 + bonus / 100);
+    if (bonus) {
+      const hero = HEROES[this.ability.build.id];
+      this.addFx(e.x + 0.35, e.y - 1.25, hero.sigil, hero.color);
+    }
     if (e.type === 'watcher' && e.st !== 'stun') {
       const dot = (a.vx * e.fx + a.vy * e.fy) / Math.hypot(a.vx, a.vy);
       if (dot < -0.2) { dmg *= a.fracture && e.id === a.target ? 0.75 : 0.4; if (this.sound) sfx('block'); }
@@ -576,7 +590,9 @@ export class Engine {
   private hurt(raw: number, src: string) {
     const h = this.hero; if (h.inv > 0 || h.dead || this.cleared) return;
     let d = raw * dmgMulH(this.spec.horizon);
-    d = Math.round(d * Math.max(0.55, 100 / (100 + this.stats.armor)));
+    const reduction = d > 0 ? this.ability.defend() : 0;
+    d = Math.round(d * Math.max(0.55, 100 / (100 + this.stats.armor)) * (1 - reduction / 100));
+    if (reduction) this.addFx(h.x + 0.25, h.y - 1.2, '⬡', HEROES.warden.color);
     if (h.shield > 0) { const ab = Math.min(h.shield, d); h.shield -= ab; d -= ab; this.addFx(h.x - 0.24, h.y - 0.95, `◇${ab}`, '#a8d7fb'); if (this.sound) sfx(h.shield ? 'block' : 'break'); }
     h.hp -= d; h.inv = 0.75; if (this.sound && d > 0) sfx('hurt'); this.dmgBy[src] = (this.dmgBy[src] ?? 0) + d;
     if (d > 0) this.addFx(h.x, h.y - 0.7, `−${d}`, '#ff836c'); if (this.shake && d > 0) this.shakeT = 0.15;

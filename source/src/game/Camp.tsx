@@ -1,3 +1,5 @@
+import HeroRoster from './HeroRoster';
+import { HEROES, heroBuild, readHeroBuild } from './heroes';
 import { useState } from 'react';
 import {
   ROUTES, BOW_STYLES, TROPHY_COST, craftTrophy, trophyProgress, type Biome, type Route, type BowStyle, BASES, SLOTS, SLOT_NAMES, SLOT_PROPS, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
@@ -15,7 +17,7 @@ import { useRef } from 'react';
 import { createContext, useContext } from 'react';
 
 type Tab = 'run' | 'gear' | 'forge' | 'school' | 'hero' | 'bestiary';
-const TABS: [Tab, string][] = [['run', 'Бой'], ['gear', 'Инвентарь'], ['forge', 'Кузница'], ['school', 'Навыки'], ['hero', 'Герой'], ['bestiary', 'Монстры']];
+const TABS: [Tab, string][] = [['run', 'Бой'], ['gear', 'Инвентарь'], ['forge', 'Кузница'], ['school', 'Навыки'], ['hero', 'Герои'], ['bestiary', 'Монстры']];
 const SHARP_FX: Record<Slot, [string, number, string]> = { weapon: ['ATK', 2, '%'], armor: ['DEF', 1, ''], boots: ['DEF', 1, ''], ring: ['HP', 2, ''], amulet: ['HP', 2, ''] };
 const TEMPER_FX: Record<Slot, [string, number, string]> = { weapon: ['ATK', 3, '%'], armor: ['DEF', 2, ''], boots: ['DEF', 2, ''], ring: ['HP', 3, ''], amulet: ['HP', 3, ''] };
 const RES_INFO: Record<string, [string, string, string]> = {
@@ -89,7 +91,7 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
         <button onClick={applyUpdate} className="mx-2.5 mb-1.5 rounded-md bg-[#f2b544] px-3 py-2 text-[12.5px] font-semibold text-[#121014]">Доступна новая версия — обновить (прогресс сохранится)</button>
       )}
       <main className="flex-1 space-y-2 overflow-y-auto px-2.5 pb-3">
-        {tab === 'run' && <RunTab p={p} onStart={onStart} act={act} />}
+        {tab === 'run' && <RunTab p={p} onStart={onStart} act={act} onHeroes={() => setTab('hero')} />}
         {tab === 'gear' && <GearTab p={p} act={act} />}
         {tab === 'forge' && <ForgeTab p={p} act={act} />}
         {tab === 'school' && <SchoolTab p={p} act={act} />}
@@ -111,7 +113,9 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
   );
 }
 
-function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
+function RunTab({ p, onStart, act, onHeroes }: { p: Profile; onStart: Start; act: Act; onHeroes: () => void }) {
+  const build = heroBuild(p, p.activeHero); const hero = HEROES[build.id];
+  const saved = p.run ? readHeroBuild(p.run.hero) : null;
   const st = heroStats(p); const b = biomeOf(p.horizon); const B = BIOMES[b];
   const pity = p[B.pity]; const trophy = trophyProgress(p, b).owned;
   const bow = findItem(p, p.equip.weapon)?.base === 'bow'; const mat = p[B.mat]; const book = p.books[p.school]; const laws = lawsOf(p.horizon);
@@ -128,6 +132,12 @@ function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
             className={`h-8 min-w-8 rounded-md text-[12px] font-semibold ${h === p.horizon ? 'bg-[#f2b544] text-[#121014]' : { salt: 'bg-[#2a2420] text-[#d9cbb8]', archive: 'bg-[#1f2a20] text-[#a9c99a]', bronze: 'bg-[#2e2416] text-[#e0b070]' }[biomeOf(h)]}`}>{h}</button>
         ))}
       </div>
+      <button type="button" onClick={onHeroes} aria-label="Выбрать героя" className="relative mt-2 flex min-h-11 w-full items-center gap-2 rounded-md border border-[#3a3440] bg-[#1d1a20] px-2 text-left">
+        <span aria-hidden="true" className="w-6 text-center text-lg" style={{ color: hero.color }}>{hero.sigil}</span>
+        <span className="min-w-0 flex-1 text-xs"><b className="block" style={{ color: hero.color }}>{hero.name}</b><span className="text-[#cbbdaf]">Ранг {build.rank} · новый забег</span></span>
+        <span aria-hidden="true" className="text-lg text-[#f2b544]">›</span>
+      </button>
+      {saved && <p className="mt-2 text-xs text-[#cbbdaf]">В сохранённом забеге: {HEROES[saved.id].name} · ранг {saved.rank}</p>}
       {p.run && <button className="btn-primary mt-3 w-full text-[15px]" onClick={() => act(() => { p.horizon = p.run!.h; onStart(false, true); return null; })}>Продолжить · этаж {p.run.h}, комната {p.run.node}/9</button>}
       {isAtlas(p.horizon) && <fieldset className="mt-3 space-y-1.5">
         <legend className="mb-1 text-xs font-semibold text-[#f2b544]">Маршрут нового забега</legend>
@@ -456,11 +466,12 @@ function HeroTab({ p, act }: { p: Profile; act: Act }) {
   const fp = freePoints(p);
   const attrs: [keyof Profile['attr'], string, string][] = [['str', 'ATK', '+2% урона'], ['vit', 'HP', '+4 HP'], ['dex', 'ATK SPD', '+1% скорости атаки']];
   return (<>
+    <HeroRoster p={p} act={act} />
     <Card>
       <div className="flex items-center gap-2.5">
         <img src="./assets/spr/hero.png" alt="" className="h-14 w-14 [image-rendering:pixelated]" />
         <div className="flex-1">
-          <Title right={`пунктов: ${fp}`}>Уровень {p.level}</Title>
+          <Title right={`пунктов: ${fp}`}>Уровень профиля {p.level}</Title>
           <div className="h-1.5 rounded bg-[#27232b]"><div className="h-full rounded bg-[#7fe0c0]" style={{ width: `${p.level >= 30 ? 100 : (p.xp / xpNeed(p.level)) * 100}%` }} /></div>
           <div className="mt-0.5 text-[10.5px] text-[#6f675f]">{p.level >= 30 ? `✦ ${p.mastery % 1000} / 1000` : `${p.xp} / ${xpNeed(p.level)} опыта`}</div>
         </div>

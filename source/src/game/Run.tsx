@@ -1,3 +1,4 @@
+import { HEROES, HERO_IDS, heroBuild, heroEffect, heroOpen, readHeroBuild } from './heroes';
 import { useEffect, useRef, useState } from 'react';
 import { Engine, H, W, ROWS, setRows, PERKS, ATTACK_NAMES, LESSONS, makeRoom, NODE_KINDS, loadSprites, perkOptions, type Hud, type RoomSpec } from './engine';
 import { sfx, unlockAudio } from './sfx';
@@ -28,6 +29,8 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   const nodeRef = useRef(node);
   const taken = useRef(new Set<string>(resume?.perks ?? []));
   const p = profile;
+  const [build] = useState(() => resume && !training ? readHeroBuild(resume.hero) : heroBuild(p, p.activeHero));
+  const hero = HEROES[build.id];
   const roll = useRef<Roll | null>(null);
   const [horizon] = useState(training ? trainingHorizon ?? p.horizon : resume?.h ?? p.horizon);
   const [route] = useState(() => !training && isAtlas(horizon) ? resume ? resume.route ?? 'standard' : p.route : 'standard');
@@ -44,7 +47,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   /** Снимок на границе комнаты: приёмы, здоровье и предопределённый дроп. */
   const snap = (n: number, cleared: boolean, t: Reward = totalRef.current) => {
     if (training) return; const e = eng.current!;
-    p.run = { h: horizon, route, seed, junction: junction.current, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, flask: e.flask, roll: cleared ? null : roll.current, total: t };
+    p.run = { hero: build, h: horizon, route, seed, junction: junction.current, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, flask: e.flask, roll: cleared ? null : roll.current, total: t };
     saveProfile(p);
   };
   const startRoom = (spec: RoomSpec, saved?: Roll | null) => {
@@ -80,11 +83,18 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
       onClear: (kills) => {
         const n = nodeRef.current;
         if (training) { setOv({ k: 'end', win: true }); return; }
+        const encounter = roll.current!;
+        if (p.lastEnc === encounter.enc) {
+          if (encounter.kind === 'boss') { p.run = null; saveProfile(p); setOv({ k: 'end', win: true }); }
+          else { snap(n, true); nextOverlay(n); }
+          return;
+        }
         p.stats.kills = (p.stats.kills ?? 0) + kills;
-        const kind = roll.current!.kind;
-        const r = commitRoom(p, roll.current!);
+        const kind = encounter.kind;
+        const r = commitRoom(p, encounter, build.id);
         const cn = contractEvent(p, { wallKills: e.wallKills }); if (cn) r.notes.push(cn);
         if (kind === 'boss') {
+          const locked = HERO_IDS.filter((id) => !heroOpen(p, id));
           if (route === 'ricochet' || route === 'siege') {
             const bonus = route === 'ricochet' ? 1 : 2;
             p[B.mat] += bonus; r[B.mat] += bonus;
@@ -96,10 +106,11 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
           const seenBefore = !!p.flags[B.seen]; p.flags[B.seen] = true;
           const cb = contractEvent(p, { boss: biome, seenBefore, flaskUsed: e.flaskUsed }); if (cb) r.notes.push(cb);
           if (p.horizon === p.maxHorizon && p.maxHorizon < MAX_OPEN_HORIZON) { p.maxHorizon++; p.horizon = p.maxHorizon; }
+          for (const id of locked) if (heroOpen(p, id)) r.notes.push(`Открыт герой: ${HEROES[id].name}.`);
         }
         const nt = mergeReward(totalRef.current, r); totalRef.current = nt;
-        if (kind === 'boss') p.run = null; else snap(n, true, nt); // награда и снимок — одной записью
-        saveProfile(p);
+        if (kind === 'boss') { p.run = null; saveProfile(p); }
+        else snap(n, true, nt); // награда и снимок — одной записью
         setTotal(nt); setRoomGain(r);
         if (kind === 'boss') setOv({ k: 'end', win: true }); else nextOverlay(n);
       },
@@ -107,7 +118,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
         if (!training) { p.lastLesson = src; if (nodeRef.current === 9) p.flags[B.seen] = true; p.run = null; saveProfile(p); }
         setOv({ k: 'end', win: false, src });
       },
-    }, p.shake);
+    }, p.shake, build);
     const book = p.books[p.school];
     e.school = p.school; e.schoolPow = book.rank > 0 ? schoolPower(p, p.school) : 0; e.branch = book.branch; e.sound = p.sound;
     e.bowStyle = bowStyle;
@@ -203,6 +214,11 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
             <span className="truncate text-right">{route === 'standard' ? `Этаж ${horizon}` : ROUTES[route].name}{laws.length ? ` · ${laws.map((l) => LAWS[l].name).join(', ')}` : ''}</span>
           </div>
         </div>
+        <div role="img" aria-label={`${hero.name}, ранг ${build.rank}: ${hero.skill}`} data-active={hud.ability?.active ?? false}
+          className="flex h-10 w-9 shrink-0 flex-col items-center justify-center rounded-md border bg-[#1d1a20] data-[active=true]:bg-[#3a3440]" style={{ color: hero.color, borderColor: hud.ability?.active ? hero.color : '#3a3440' }}>
+          <span aria-hidden="true" className="text-lg leading-6">{hero.sigil}</span>
+          <span aria-hidden="true" className="h-0.5 w-5 overflow-hidden rounded bg-[#3a3440]"><span className="block h-full bg-current" style={{ width: `${100 * (hud.ability?.charge ?? 0)}%` }} /></span>
+        </div>
       </div>
       <div className="flex shrink-0 gap-0.5 px-2 pb-0.5">
         {NODE_KINDS.map((k, i) => (
@@ -232,7 +248,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
           <div className="w-full max-w-[360px] max-h-full overflow-y-auto rounded-lg border border-[#3a3440] bg-[#1d1a20] p-4 text-[#ece6da]">
             {ov.k === 'pause' && (<>
               <h2 className="font-display text-xl">Пауза</h2>
-              <p className="mt-1 text-sm text-[#a59d92]">Время остановлено.</p>
+              <div className="mt-2 rounded border border-[#3a3440] p-2 text-xs text-[#cbbdaf]"><b style={{ color: hero.color }}>{hero.name} · ранг {build.rank}</b><p className="mt-1">{heroEffect(build)}</p></div>
               <button className="btn-primary mt-4 w-full" onClick={() => setOv({ k: 'none' })}>Продолжить</button>
               <button className="btn-sec mt-2 w-full" onClick={() => onExit(p)}>{training ? 'На базу' : 'На базу · сохранить забег'}</button>
               {!training && <p className="mt-2 text-xs text-[#a59d92]">При возвращении текущая комната начнётся заново. Добыча пройденных комнат сохранена.</p>}
@@ -277,7 +293,8 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
                 </div>
               )}
               <div className="mt-3 text-sm"><span className="text-[#a59d92]">Больше всего урона: </span>{worst()}</div>
-              {!training && <div className="mt-3"><GainLine r={total} title="Добыча забега" /></div>}
+              <p className="mt-2 text-sm" style={{ color: hero.color }}>{hero.sigil} {hero.name}{training ? ' · без мастерства' : ` · мастерство +${total.heroXp ?? 0}`}</p>
+              {!training && <div className="mt-3"><GainLine r={total} title="Добыча забега" showMastery={false} /></div>}
               {!training && total.items.length > 0 && (
                 <div className="mt-2 flex flex-wrap gap-1">{total.items.map((it) => (
                   <span key={it.id} className="rounded border px-1.5 py-0.5 text-xs" style={{ borderColor: Q_COLORS[it.q], color: Q_COLORS[it.q] }}>{itemName(it)} · {Q_NAMES[it.q]}</span>
@@ -300,10 +317,11 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   );
 }
 
-function GainLine({ r, title = 'Комната зачищена' }: { r: Reward; title?: string }) {
+function GainLine({ r, title = 'Комната зачищена', showMastery = true }: { r: Reward; title?: string; showMastery?: boolean }) {
   const parts = [
     r.coins && `${r.coins} мон.`, r.ore && `${r.ore} руды`, r.scrolls && `${r.scrolls} свит.`, r.pages && `${r.pages} стр.`,
     r.horns && `${r.horns} рог`, r.leaves && `${r.leaves} жив. стр.`, r.tongues && `${r.tongues} бронз. язык`, r.potions && `${r.potions} зелье`, r.xp && `${r.xp} опыта`, r.items.length && `${r.items.length} вещ.`,
+    showMastery && !!r.heroXp && `+${r.heroXp} мастерства`,
   ].filter(Boolean);
   return <div className="text-xs text-[#a59d92]"><span className="text-[#ece6da]">{title}:</span> {parts.join(' · ') || '—'}</div>;
 }
