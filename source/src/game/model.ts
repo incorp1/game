@@ -334,7 +334,7 @@ export function mergeReward(a: Reward, b: Reward): Reward {
 /** Что видно на полу после смерти конкретного врага. */
 export interface DropVis { coins: number; ore: number; xp: number; item?: number; extra?: 'scroll' | 'page' | 'mat' | 'potion' }
 export interface Roll {
-  enc: string; r: Reward; vis: DropVis[]; biome: Biome; kind: 'fight' | 'elite' | 'boss';
+  enc: string; r: Reward; vis: DropVis[]; biome: Biome; kind: 'fight' | 'elite' | 'boss'; shardRoll?: number;
   eff: { gift?: boolean; forge?: boolean; firstBook?: boolean; learn?: School; pity?: 'hit' | 'miss' };
 }
 
@@ -381,7 +381,15 @@ export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: nu
     }
     vis.push({ coins: 70, ore: 6, xp: r.xp, item: top, extra: 'mat' });
   }
-  return { enc: `${Date.now().toString(36)}-${Math.floor(rnd() * 1e9).toString(36)}`, r, vis, biome, kind, eff };
+  return { enc: `${Date.now().toString(36)}-${Math.floor(rnd() * 1e9).toString(36)}`, r, vis, biome, kind, eff, shardRoll: kind === 'fight' ? undefined : rnd() };
+}
+
+function savedShardRoll(roll: Roll): number {
+  if (typeof roll.shardRoll === 'number' && roll.shardRoll >= 0 && roll.shardRoll < 1) return roll.shardRoll;
+  // Старые сохранённые комнаты ещё не содержат броска: выводим его из номера встречи.
+  let hash = 2166136261;
+  for (let i = 0; i < roll.enc.length; i++) hash = Math.imul(hash ^ roll.enc.charCodeAt(i), 16777619);
+  return (hash >>> 0) / 4294967296;
 }
 
 /** Одной операцией фиксирует награду комнаты в профиле. */
@@ -391,7 +399,7 @@ export function commitRoom(p: Profile, roll: Roll, hero: HeroId, hunt = { id: he
   if (p.lastEnc === roll.enc) return emptyReward(); p.lastEnc = roll.enc;
   const r = { ...roll.r, notes: [...roll.r.notes] };
   r.heroXp = awardHeroMastery(p, hero, roll.kind, hunt.depth);
-  const shards = awardHeroShards(p, hunt.id, roll.kind, hunt.depth, hunt.risky);
+  const shards = awardHeroShards(p, hunt.id, roll.kind, hunt.depth, hunt.risky, savedShardRoll(roll));
   if (shards) { r.heroShards = shards; r.shardHero = hunt.id; }
   if (eff.gift) p.flags.gift = true; if (eff.forge) p.flags.forge = true;
   if (eff.firstBook) p.flags.firstBook = true; if (eff.learn && p.books[eff.learn].rank === 0) p.books[eff.learn].rank = 1;

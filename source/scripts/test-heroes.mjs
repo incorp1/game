@@ -45,24 +45,24 @@ test('Розыск даёт осколки выбранной цели, маст
   const hunt = { id: 'scout', depth: 8, risky: true };
   setHeroFocus(p, 'warden');
   const rewards = ['fight', 'elite', 'boss'].map((kind, index) => {
-    const roll = rollRoom(p, kind, 1, index + 1, 'salt');
+    const roll = { ...rollRoom(p, kind, 1, index + 1, 'salt'), shardRoll: 0 };
     const reward = commitRoom(p, roll, 'marksman', hunt);
     assert.deepEqual(commitRoom(p, roll, 'marksman', hunt), emptyReward());
     return reward;
   });
   const total = rewards.reduce(mergeReward, emptyReward());
-  assert.equal(total.heroShards, 6);
+  assert.equal(total.heroShards, 7);
   assert.equal(total.shardHero, 'scout');
   assert.equal(total.heroXp, 10);
   assert.equal(heroProgress(p, 'scout').xp, 0);
-  assert.equal(heroProgress(restore(p), 'scout').shards, 6);
+  assert.equal(heroProgress(restore(p), 'scout').shards, 7);
   assert.equal(heroProgress(p, 'warden').shards, 0);
 });
 
 test('Открытие и ранги требуют осколков, ветка — ранга 3, снимок не меняется', () => {
   const p = restore(newProfile());
   assert.ok(unlockHero(p, 'warden'));
-  const boss = () => commitRoom(p, rollRoom(p, 'boss', 1, 9, 'salt'), p.activeHero);
+  const boss = () => commitRoom(p, { ...rollRoom(p, 'boss', 1, 9, 'salt'), shardRoll: 0 }, p.activeHero);
   for (let i = 0; i < 6; i++) boss();
   assert.equal(unlockHero(p, 'warden'), null);
   assert.ok(unlockHero(p, 'warden'));
@@ -83,6 +83,20 @@ test('Открытие и ранги требуют осколков, ветка
   assert.deepEqual(q.run.hero, { id: 'warden', rank: 3, spec: 'power' });
   assert.equal(q.run.heroFocus, 'warden');
   assert.equal(heroBuild(q, 'warden').spec, 'tempo');
+});
+
+test('Бросок сохраняется при восстановлении комнаты, неудача не выдаёт осколки', () => {
+  const p = restore(newProfile());
+  const roll = rollRoom(p, 'boss', 1, 9, 'salt');
+  assert.ok(roll.shardRoll >= 0 && roll.shardRoll < 1);
+  const at = (shardRoll) => restore({ ...p, run: { roll: { ...roll, shardRoll } } });
+  const miss = at(0.65);
+  const hit = at(0.649);
+  assert.equal(commitRoom(miss, miss.run.roll, 'marksman').heroShards ?? 0, 0);
+  assert.equal(heroProgress(miss, 'warden').shards, 0);
+  assert.equal(commitRoom(hit, hit.run.roll, 'marksman').heroShards, 2);
+  assert.equal(roster.shardOdds('elite', 1, false).chance, 35);
+  assert.deepEqual(roster.shardOdds('boss', 13, true), { chance: 90, amount: 5 });
 });
 
 test('У четырёх героев разные условия срабатывания', () => {
