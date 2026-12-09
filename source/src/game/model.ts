@@ -3,15 +3,15 @@
 export type Slot = 'weapon' | 'armor' | 'boots' | 'ring' | 'amulet';
 export const SLOTS: Slot[] = ['weapon', 'armor', 'boots', 'ring', 'amulet'];
 export const SLOT_NAMES: Record<Slot, string> = {
-  weapon: 'Оружие', armor: 'Куртка', boots: 'Сапоги', ring: 'Кольцо', amulet: 'Амулет',
+  weapon: 'Оружие', armor: 'Броня', boots: 'Сапоги', ring: 'Кольцо', amulet: 'Амулет',
 };
 export const Q_NAMES = ['Простое', 'Добротное', 'Редкое', 'Эпическое', 'Легендарное', 'Реликтовое'];
 export const Q_COLORS = ['#a59d92', '#6fbf73', '#5f9fd9', '#b27ad9', '#f2b544', '#e07a5f'];
 
 export type PropKey = 'arrowSpeed' | 'crit' | 'range' | 'hp' | 'armor' | 'moveSpeed';
 export const PROPS: Record<PropKey, string> = {
-  arrowSpeed: '+2% скорость стрелы', crit: '+2 п.п. шанс крита', range: '+0,3 дальность',
-  hp: '+4 здоровья', armor: '+2 брони', moveSpeed: '+2% скорость шага',
+  arrowSpeed: 'Скорость стрел +2%', crit: 'CRIT +2%', range: 'RANGE +0,3',
+  hp: 'HP +4', armor: 'DEF +2', moveSpeed: 'SPEED +2%',
 };
 export const SLOT_PROPS: Record<Slot, PropKey[]> = {
   weapon: ['arrowSpeed', 'crit', 'range'],
@@ -26,13 +26,13 @@ export interface Base {
   dmg?: number; period?: number; speed?: number; armor?: number; hp?: number;
 }
 export const BASES: Base[] = [
-  { id: 'bow', slot: 'weapon', name: 'Короткий лук', dmg: 30, period: 0.75, speed: 12, desc: '30 урона / 0,75 с. Ровный темп.' },
-  { id: 'crossbow', slot: 'weapon', name: 'Тяжёлый арбалет', dmg: 55, period: 1.35, speed: 14, desc: '55 / 1,35 с. Для редких коротких остановок.' },
-  { id: 'needler', slot: 'weapon', name: 'Игломёт', dmg: 14, period: 0.36, speed: 15, desc: '14 / 0,36 с. Копит метки на одной цели.' },
-  { id: 'jacket', slot: 'armor', name: 'Куртка штольника', armor: 6, desc: '6 брони.' },
-  { id: 'boots', slot: 'boots', name: 'Сапоги', armor: 2, desc: '2 брони.' },
-  { id: 'ring', slot: 'ring', name: 'Медное кольцо', hp: 6, desc: '+6 здоровья.' },
-  { id: 'amulet', slot: 'amulet', name: 'Соляной амулет', hp: 6, desc: '+6 здоровья.' },
+  { id: 'bow', slot: 'weapon', name: 'Короткий лук', dmg: 30, period: 0.75, speed: 12, desc: 'ATK 30 · 1,3 выстр./с' },
+  { id: 'crossbow', slot: 'weapon', name: 'Тяжёлый арбалет', dmg: 55, period: 1.35, speed: 14, desc: 'ATK 55 · 0,7 выстр./с' },
+  { id: 'needler', slot: 'weapon', name: 'Игломёт', dmg: 14, period: 0.36, speed: 15, desc: 'ATK 14 · 2,8 выстр./с' },
+  { id: 'jacket', slot: 'armor', name: 'Кожаная броня', armor: 6, desc: 'DEF 6' },
+  { id: 'boots', slot: 'boots', name: 'Сапоги', armor: 2, desc: 'DEF 2' },
+  { id: 'ring', slot: 'ring', name: 'Медное кольцо', hp: 6, desc: 'HP +6' },
+  { id: 'amulet', slot: 'amulet', name: 'Соляной амулет', hp: 6, desc: 'HP +6' },
 ];
 export const baseOf = (id: string) => BASES.find((b) => b.id === id)!;
 
@@ -59,15 +59,15 @@ export const SCHOOL_IDS: School[] = ['mark', 'echo', 'watch'];
 export interface Book { rank: number; branch: string | null; notches: number }
 export const SCHOOLS: Record<School, { name: string; desc: (v: number) => string; notch: string; branches: [string, string, string][] }> = {
   mark: {
-    name: 'Метка', notch: '+2 урона метки', desc: (v) => `Каждое 4-е прямое попадание в ту же цель: +${v} урона.`,
-    branches: [['hunt', 'Охота', 'Метка за 3 попадания; промах рвёт цепь.'], ['trail', 'След', 'После смерти метка переходит на врага в 3 клетках.']],
+    name: 'Серия', notch: '+2 ATK', desc: (v) => `Каждый 4-й удар по цели: +${v} ATK`,
+    branches: [['hunt', 'Охота', 'Бонус каждый 3-й удар; промах сбрасывает.'], ['trail', 'След', 'Счётчик переходит на соседа после убийства.']],
   },
   echo: {
-    name: 'Отзвук', notch: '+2 п.п. искры', desc: (v) => `Раз в 3 с попадание посылает искру к другой цели в 3 клетках: ${v}% урона стрелы.`,
+    name: 'Цепная молния', notch: '+2%', desc: (v) => `Молния в соседа: ${v}% ATK · раз в 3 с`,
     branches: [['arc', 'Дуга', 'Искра бьёт ещё одну цель за половину урона.'], ['fork', 'Камертон', 'Нет другой цели — искра бьёт основную через 0,6 с. Для боссов.']],
   },
   watch: {
-    name: 'Дозор', notch: '+2 прочности щита', desc: (v) => `После 2 клеток движения остановка даёт щит ${v} на 1 с (перерыв 5 с).`,
+    name: 'Щит', notch: '+2 щит', desc: (v) => `Остановка после бега: щит ${v} · раз в 5 с`,
     branches: [['bulwark', 'Оплот', 'Щит на 50% прочнее, но движение его снимает.'], ['step', 'Дозорный шаг', 'Щит держится 2 с, даже при отходе.']],
   },
 };
@@ -77,9 +77,9 @@ export function schoolPower(p: Profile, s: School) {
 }
 
 export const CONTRACTS = [
-  { id: 'noFlask', name: 'Без фляги', desc: 'Победи знакомого хранителя, ни разу не открыв флягу.' },
-  { id: 'wall', name: 'Стена и спина', desc: 'Убей Смотрителя, пока он оглушён после удара о стену.' },
-  { id: 'twoBiomes', name: 'Одна книга', desc: 'Победи хранителей двух разных биомов с одной активной школой.' },
+  { id: 'noFlask', name: 'Без зелья', desc: 'Победи знакомого босса, не выпив зелье.' },
+  { id: 'wall', name: 'Об стену', desc: 'Убей Щитоносца, пока он оглушён после удара о стену.' },
+  { id: 'twoBiomes', name: 'Один навык', desc: 'Победи боссов двух разных глав с одним активным навыком.' },
 ];
 const PATTERNS = ['Соляная насечка', 'Корневой узор', 'Бронзовая гравировка', 'Знак мастера', 'Звёздная резьба', 'Печать маяка'];
 
@@ -170,9 +170,9 @@ export interface BiomeInfo {
   pity: 'pity' | 'pityArchive' | 'pityBronze'; seen: 'seenBull' | 'seenMother' | 'seenBell'; train: number;
 }
 export const BIOMES: Record<Biome, BiomeInfo> = {
-  salt: { name: 'Соляные штольни', boss: 'Шахтный Бык', mat: 'horns', matName: 'соляной рог', matIcon: 'horn', legend: 'Рог-оберег', legendSlot: 'amulet', named: 'Соляной заряд', pity: 'pity', seen: 'seenBull', train: 1 },
-  archive: { name: 'Корневой архив', boss: 'Мать Страниц', mat: 'leaves', matName: 'живая страница', matIcon: 'livepage', legend: 'Кольцо переплёта', legendSlot: 'ring', named: 'Живой переплёт', pity: 'pityArchive', seen: 'seenMother', train: 5 },
-  bronze: { name: 'Бронзовая звонница', boss: 'Звонарь', mat: 'tongues', matName: 'бронзовый язык', matIcon: 'tongue', legend: 'Глухая медь', legendSlot: 'weapon', named: 'Глухая медь', pity: 'pityBronze', seen: 'seenBell', train: 9 },
+  salt: { name: 'Глава 1 · Шахты', boss: 'Шахтный Бык', mat: 'horns', matName: 'соляной рог', matIcon: 'horn', legend: 'Рог-оберег', legendSlot: 'amulet', named: 'Соляной заряд', pity: 'pity', seen: 'seenBull', train: 1 },
+  archive: { name: 'Глава 2 · Архив', boss: 'Мать Страниц', mat: 'leaves', matName: 'живая страница', matIcon: 'livepage', legend: 'Кольцо переплёта', legendSlot: 'ring', named: 'Живой переплёт', pity: 'pityArchive', seen: 'seenMother', train: 5 },
+  bronze: { name: 'Глава 3 · Колокольня', boss: 'Звонарь', mat: 'tongues', matName: 'бронзовый язык', matIcon: 'tongue', legend: 'Глухая медь', legendSlot: 'weapon', named: 'Глухая медь', pity: 'pityBronze', seen: 'seenBell', train: 9 },
 };
 export const MAT_ICON: Record<Mat, string> = { horns: 'horn', leaves: 'livepage', tongues: 'tongue' };
 export const MAT_NAME: Record<Mat, string> = { horns: 'Рога', leaves: 'Жив. стр.', tongues: 'Языки' };
@@ -193,7 +193,7 @@ export function lawsOf(h: number): Law[] {
 export const NAMED_FX: Record<string, [string, string, string][]> = {
   'Соляной заряд': [['critShield', 'Соляной заряд', 'Крит даёт щит 6 на 2 с (раз в 4 с).'], ['critReload', 'Соляная отдача', 'Крит мгновенно перезаряжает выстрел (раз в 3 с).']],
   'Живой переплёт': [['killHeal', 'Живой переплёт', 'Каждое убийство лечит на 3.'], ['killShield', 'Тугой переплёт', 'Каждое убийство даёт щит 6 на 1,5 с.']],
-  'Глухая медь': [['bellDmg', 'Глухая медь', 'Искра Отзвука (без школы — каждая 5-я стрела) заряжает следующую стрелу: +20% урона.'], ['bellShield', 'Обратный звон', 'Искра Отзвука (без школы — каждая 5-я стрела) даёт стрелку щит 6 на 2 с.']],
+  'Глухая медь': [['bellDmg', 'Глухая медь', 'Молния (или каждая 5-я стрела): следующая стрела +20% ATK.'], ['bellShield', 'Обратный звон', 'Молния (или каждая 5-я стрела): щит 6 на 2 с.']],
 };
 const NAMED: Record<string, string> = { 'Соляной заряд': 'Рог-оберег', 'Живой переплёт': 'Кольцо переплёта', 'Глухая медь': 'Лук «Глухая медь»' };
 export function itemName(it: Item) { return it.named ? NAMED[it.named] ?? it.named : baseOf(it.base).name; }
@@ -286,7 +286,7 @@ export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: nu
       if (rnd() < 0.02) { const it = genItem(p, 'enemy'); r.items.push(it); d.item = it.q; }
       vis.push(d);
     }
-    if (node === 2 && !p.flags.gift) { eff.gift = true; r.coins += 40; r.scrolls += 1; r.notes.push('Разовый дар: 40 монет и свиток первой заточки'); vis[vis.length - 1].extra = 'scroll'; }
+    if (node === 2 && !p.flags.gift) { eff.gift = true; r.coins += 40; r.scrolls += 1; r.notes.push('Подарок: 40 монет и свиток заточки'); vis[vis.length - 1].extra = 'scroll'; }
   } else if (kind === 'elite') {
     for (let i = 0; i < kills; i++) {
       const d: DropVis = { coins: 15, ore: 2, xp: xpEach, extra: 'scroll' };
@@ -312,7 +312,7 @@ export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: nu
     if (!p.flags.firstBook) { eff.firstBook = true; learn = p.school; }
     else if (rnd() < 0.1) learn = pick(SCHOOL_IDS);
     if (learn) {
-      if (p.books[learn].rank === 0) { eff.learn = learn; r.notes.push(`Книга школы «${SCHOOLS[learn].name}» изучена`); }
+      if (p.books[learn].rank === 0) { eff.learn = learn; r.notes.push(`Навык «${SCHOOLS[learn].name}» изучен`); }
       else { r.pages += 3; r.notes.push(`Повторная книга «${SCHOOLS[learn].name}» → 3 страницы`); }
     }
     vis.push({ coins: 70, ore: 6, xp: r.xp, item: top, extra: 'mat' });
@@ -373,10 +373,10 @@ export function craftRelic(p: Profile, id: string): Err {
 export function setInscription(p: Profile, id: string, ins: number): Err {
   const it = findItem(p, id); if (!it?.alt) return 'Нет второй надписи'; it.ins = ins; return null;
 }
-/** Оформление атласа: цвет следа стрелы, 600 монет + 20 пыли, только после 12-го горизонта. */
+/** Скины: цвет следа стрелы, 600 монет + 20 пыли, только после 12-го горизонта. */
 export function buyTrail(p: Profile, c: string): Err {
   if (p.cosmetics.includes(c) || c === TRAILS[0][0]) { p.trail = c; return null; }
-  if (p.maxHorizon <= 12) return 'Откроется в атласе (после 12-го горизонта)';
+  if (p.maxHorizon <= 12) return 'Откроется после 12-го этажа';
   const e = pay(p, { coins: 600, dust: 20 }); if (e) return e; p.cosmetics.push(c); p.trail = c; return null;
 }
 export function craftPotion(p: Profile): Err { const e = pay(p, { coins: 20, ore: 1 }); if (e) return e; p.potions++; return null; }
@@ -385,7 +385,7 @@ export function craftSeal(p: Profile): Err { const e = pay(p, { coins: 60, dust:
 
 export function temperCost(it: Item) { const k = it.temper + 1; return { coins: 50 * k, ore: 4 * k }; }
 export function temper(p: Profile, id: string): Err {
-  const it = findItem(p, id); if (!it) return 'Нет вещи'; if (it.temper >= 5) return 'Закалка завершена';
+  const it = findItem(p, id); if (!it) return 'Нет вещи'; if (it.temper >= 5) return 'Улучшение максимальное';
   const e = pay(p, temperCost(it)); if (e) return e; it.temper++; return null;
 }
 
@@ -436,17 +436,17 @@ export function bookBind(p: Profile, s: School): Err {
   if (p.books[s].rank === 0) p.books[s].rank = 1; else p.pages += 3; return null;
 }
 export function setBranch(p: Profile, s: School, br: string): Err {
-  const b = p.books[s]; if (b.rank < 3) return 'Развилка на ранге 3'; if (b.branch === br) return null;
+  const b = p.books[s]; if (b.rank < 3) return 'Специализация на ранге 3'; if (b.branch === br) return null;
   if (b.branch) { const e = pay(p, { pages: 3 }); if (e) return e; }
   b.branch = br; return null;
 }
 export const NOTCH = [{ pages: 2, coins: 80 }, { pages: 4, coins: 160 }, { pages: 6, coins: 240 }];
 export function notch(p: Profile, s: School): Err {
-  const b = p.books[s]; if (b.rank < 5) return 'Насечки после ранга 5'; if (b.notches >= 3) return 'Все насечки сделаны';
+  const b = p.books[s]; if (b.rank < 5) return 'Мастерство после ранга 5'; if (b.notches >= 3) return 'Все насечки сделаны';
   const e = pay(p, NOTCH[b.notches]); if (e) return e; b.notches++; return null;
 }
 
-// ——— Контракты без срока ———
+// ——— Задания ———
 export function contractEvent(p: Profile, ev: { boss?: Biome; seenBefore?: boolean; flaskUsed?: boolean; wallKills?: number }): string | null {
   const c = p.contract; if (!c) return null;
   let done = false;
@@ -462,5 +462,5 @@ export function contractEvent(p: Profile, ev: { boss?: Biome; seenBefore?: boole
   p.records++; const pat = PATTERNS[(p.records - 1) % PATTERNS.length];
   if (!p.patterns.includes(pat)) p.patterns.push(pat);
   p.contract = null; p.cProg = { biomes: [], school: p.school };
-  return `Контракт «${name}» выполнен: запись мастера №${p.records}, рисунок «${pat}»`;
+  return `Задание «${name}» выполнен: выполнено №${p.records}, значок «${pat}»`;
 }

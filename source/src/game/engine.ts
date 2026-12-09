@@ -21,16 +21,16 @@ const STEP = 1 / 30;
 
 export type EType = 'salt' | 'moth' | 'watcher' | 'root' | 'binder' | 'bull' | 'mother' | 'copper' | 'bell';
 export const ENAMES: Record<EType, string> = {
-  salt: 'Солевик', moth: 'Мольписец', watcher: 'Смотритель', root: 'Корневик', binder: 'Переплётчик', bull: 'Шахтный Бык', mother: 'Мать Страниц', copper: 'Медник', bell: 'Звонарь',
+  salt: 'Солевик', moth: 'Мольписец', watcher: 'Щитоносец', root: 'Корневик', binder: 'Переплётчик', bull: 'Шахтный Бык', mother: 'Мать Страниц', copper: 'Медник', bell: 'Звонарь',
 };
 export const ATTACK_NAMES: Record<string, string> = {
-  salt: 'Кирка Солевика', moth: 'Чернильная капля', watcher: 'Бросок Смотрителя', root: 'Корень из-под пола',
+  salt: 'Кирка Солевика', moth: 'Чернильная капля', watcher: 'Рывок Щитоносца', root: 'Корень из-под пола',
   motherFan: 'Веер капель Матери', motherRoot: 'Корни Матери Страниц', bullCharge: 'Рывок Быка', bullStomp: 'Топот Быка', bullBack: 'Обратный рывок Быка', echo: 'Эхо элиты', copper: 'Рикошет Медника', bellToll: 'Звон Звонаря',
 };
 export const LESSONS: Record<string, string> = {
   salt: 'Солевик поднимает кирку на 0,6 с. Сделай шаг назад — и у тебя 0,9 с на выстрел.',
   moth: 'Мольписец фиксирует направление при раскрытии крыльев. Уходи вбок, а не назад, или прячься за колонну.',
-  watcher: 'Щит Смотрителя спереди. Подведи его рывок в стену — спина откроется на 1,5 с.',
+  watcher: 'Щит спереди. Уведи его рывок в стену — 1,5 с он уязвим.',
   root: 'Корневик бьёт туда, где ты стоял. Короткий шаг в сторону, не беги через весь зал.',
   binder: 'Переплётчик тянет нить к раненому союзнику 2 с. Прямое попадание в него прерывает лечение.',
   motherFan: 'Мать Страниц раскрывает листы-укрытия, затем пускает веер из пяти капель. Встань за лист.',
@@ -128,8 +128,8 @@ export class Engine {
   destroy() { this.running = false; cancelAnimationFrame(this.raf); document.removeEventListener('visibilitychange', this.onVis); }
 
   // ——— Ввод: плавающий стик ———
-  pointerDown(id: number, x: number, y: number) { if (this.stick.on) return; this.stick = { on: true, id, ox: x, oy: y, dx: 0, dy: 0 }; }
-  pointerMove(id: number, x: number, y: number) { if (this.stick.on && id === this.stick.id) { this.stick.dx = x - this.stick.ox; this.stick.dy = y - this.stick.oy; } }
+  pointerDown(id: number, x: number, y: number) { if (this.stick.on || !Number.isFinite(x) || !Number.isFinite(y)) return; this.stick = { on: true, id, ox: x, oy: y, dx: 0, dy: 0 }; }
+  pointerMove(id: number, x: number, y: number) { if (!Number.isFinite(x) || !Number.isFinite(y)) return; if (this.stick.on && id === this.stick.id) { this.stick.dx = x - this.stick.ox; this.stick.dy = y - this.stick.oy; } }
   pointerUp(id: number) { if (id === this.stick.id) this.stick = { on: false, id: -1, ox: 0, oy: 0, dx: 0, dy: 0 }; }
 
   addPerk(id: string) {
@@ -176,16 +176,47 @@ export class Engine {
 
   private loop = (ts: number) => {
     if (!this.running) return;
-    const dt = Math.min((ts - this.last) / 1000, 0.25); this.last = ts;
-    if (!this.paused) {
-      this.acc += dt; let n = 0;
-      while (this.acc >= STEP && n < 3) { this.update(STEP); this.acc -= STEP; n++; }
-      if (n === 3) this.acc = 0; // длинная задержка — мир замедляется, снаряды не телепортируются
-    }
-    this.render();
-    this.hudT -= dt; if (this.hudT <= 0) { this.hudT = 0.1; this.emitHud(); }
+    // Следующий кадр планируется первым: ошибка в кадре больше не может остановить игру.
     this.raf = requestAnimationFrame(this.loop);
+    const dt = Math.min((ts - this.last) / 1000, 0.25); this.last = ts;
+    try {
+      if (!this.paused) {
+        this.acc += dt; let n = 0;
+        while (this.acc >= STEP && n < 3) { this.update(STEP); this.acc -= STEP; n++; }
+        if (n === 3) this.acc = 0; // длинная задержка — мир замедляется, снаряды не телепортируются
+      }
+      this.sanitize();
+      this.render();
+      this.hudT -= dt; if (this.hudT <= 0) { this.hudT = 0.1; this.emitHud(); }
+    } catch (err) {
+      console.error('frame', err);
+      this.ctx.setTransform(1, 0, 0, 1, 0, 0); const dpr = this.canvas.width / W; this.ctx.scale(dpr, dpr);
+      this.sanitize(true);
+    }
   };
+
+  /** Защита от NaN/выхода за поле: такие значения ломали отрисовку и «замораживали» экран. */
+  private sanitize(hard = false) {
+    const okN = (v: number) => Number.isFinite(v);
+    const h = this.hero;
+    if (!okN(h.x) || !okN(h.y) || hard) {
+      if (!okN(h.x) || !okN(h.y)) { h.x = COLS / 2; h.y = ROWS - 1.8; }
+      h.vx = 0; h.vy = 0;
+    }
+    if (!okN(h.hp)) h.hp = h.max; if (!okN(h.aim)) h.aim = -Math.PI / 2;
+    h.x = Math.max(0.3, Math.min(COLS - 0.3, h.x)); h.y = Math.max(0.3, Math.min(ROWS - 0.3, h.y));
+    for (const e of this.enemies) {
+      if (!okN(e.x) || !okN(e.y)) { e.x = COLS / 2; e.y = 3; }
+      if (!okN(e.fx) || !okN(e.fy)) { e.fx = 0; e.fy = 1; }
+      if (!okN(e.hp)) e.hp = e.max;
+      e.x = Math.max(e.r, Math.min(COLS - e.r, e.x)); e.y = Math.max(e.r, Math.min(ROWS - e.r, e.y));
+    }
+    this.arrows = this.arrows.filter((a) => okN(a.x) && okN(a.y) && okN(a.vx));
+    this.shots = this.shots.filter((s) => okN(s.x) && okN(s.y) && okN(s.vx));
+    this.drops = this.drops.filter((d) => okN(d.x) && okN(d.y));
+    this.hazards = this.hazards.filter((z) => okN(z.x) && okN(z.y));
+    if (hard) { this.ctx.restore?.(); this.fx = []; this.parts = []; }
+  }
 
   private emitHud() {
     const b = this.enemies.find((e) => isBoss(e.type) || e.elite);
@@ -222,6 +253,7 @@ export class Engine {
     if (h.shieldT > 0) { h.shieldT -= dt; if (h.shieldT <= 0) h.shield = 0; }
 
     // Движение: мёртвая зона 6, полный ход 35, разгон 0,09 с, отпускание — мгновенная остановка
+    if (this.inPillar(h.x, h.y, 0.25)) { h.y = ROWS - 0.6; }
     const s = this.stick; const mag = Math.hypot(s.dx, s.dy);
     const speed = 3.6 * Math.min(1.15, this.stats.moveMul + (this.perks.has('swift') ? 0.08 : 0));
     if (s.on && mag > 6) {
@@ -338,10 +370,10 @@ export class Engine {
     }
     if (this.markDmg > 0 && a.ranged === 0) {
       e.marks++; const need = this.branch === 'hunt' ? 3 : 4;
-      if (e.marks % need === 0) { dmg += this.markDmg; this.addFx(e.x + 0.3, e.y - 0.9, 'метка', '#f2b544'); }
+      if (e.marks % need === 0) { dmg += this.markDmg; this.addFx(e.x + 0.3, e.y - 0.9, 'БОНУС', '#f2b544'); }
     }
     if (this.perks.has('ember')) { e.dot = 9; e.dotT = 3; }
-    if (e.type === 'binder' && e.st === 'sig') { e.st = 'rec'; e.t = 0.6; e.cd = 6; e.link = 0; this.addFx(e.x, e.y - 1, 'нить порвана', '#f2b544'); }
+    if (e.type === 'binder' && e.st === 'sig') { e.st = 'rec'; e.t = 0.6; e.cd = 6; e.link = 0; this.addFx(e.x, e.y - 1, 'ЛЕЧЕНИЕ СОРВАНО', '#f2b544'); }
     const nm = this.stats.named;
     if (a.crit && nm.includes('critShield') && this.hero.critCd <= 0) { this.giveShield(6, 2); this.hero.critCd = 4; }
     if (a.crit && nm.includes('critReload') && this.hero.reloadCd <= 0) { this.hero.cd = 0; this.hero.reloadCd = 3; this.addFx(this.hero.x, this.hero.y - 0.8, 'отдача', '#f2b544'); }
@@ -349,7 +381,7 @@ export class Engine {
     if (a.ranged === 0) this.spark(e, a.dmg);
   }
 
-  /** Школа «Отзвук» и именные эффекты бронзы. */
+  /** Навык «Отзвук» и именные эффекты бронзы. */
   private spark(e: Enemy, dmg0: number) {
     const h = this.hero, nm = this.stats.named;
     if (this.school === 'echo' && this.schoolPow > 0) {
@@ -586,7 +618,7 @@ export class Engine {
         break;
       }
       case 'bell':
-        e.st = 'stun'; e.t = 1.6; e.cd = 1.2; this.addFx(e.x, e.y - 1.2, 'молот застрял!', '#f2b544'); this.afterAttack(e, null); break;
+        e.st = 'stun'; e.t = 1.6; e.cd = 1.2; this.addFx(e.x, e.y - 1.2, 'ОГЛУШЁН!', '#f2b544'); this.afterAttack(e, null); break;
       case 'copper':
         this.shots.push({ x: e.x, y: e.y, vx: e.fx * 3.5, vy: e.fy * 3.5, dmg: 18 * em, src: 'copper', bounce: 1, ribbon: this.ribbon() });
         e.st = 'rec'; e.t = 0.6; e.cd = 2.6 + Math.random(); this.afterAttack(e, null); break;
@@ -613,9 +645,9 @@ export class Engine {
       this.hurt((e.type === 'bull' ? 30 : 24) * em, e.type === 'bull' ? (back ? 'bullBack' : 'bullCharge') : 'watcher');
     }
     if (bumped) {
-      if (e.type === 'watcher') { e.st = 'stun'; e.t = 1.5; e.cd = 2.5; this.addFx(e.x, e.y - 0.8, 'спина!', '#f2b544'); return; }
+      if (e.type === 'watcher') { e.st = 'stun'; e.t = 1.5; e.cd = 2.5; this.addFx(e.x, e.y - 0.8, 'УЯЗВИМ!', '#f2b544'); return; }
       const hitP = this.pillars.find((p) => e.x + e.fx * (e.r + 0.2) > p.x - 0.1 && e.x + e.fx * (e.r + 0.2) < p.x + p.w + 0.1 && e.y + e.fy * (e.r + 0.2) > p.y - 0.1 && e.y + e.fy * (e.r + 0.2) < p.y + p.h + 0.1);
-      if (hitP) { this.pillars = this.pillars.filter((p) => p !== hitP); e.st = 'stun'; e.t = 1.8; this.addFx(e.x, e.y - 1, 'застрял!', '#f2b544'); }
+      if (hitP) { this.pillars = this.pillars.filter((p) => p !== hitP); e.st = 'stun'; e.t = 1.8; this.addFx(e.x, e.y - 1, 'ОГЛУШЁН!', '#f2b544'); }
       else { e.st = 'rec'; e.t = 0.9; }
       this.endCharge(e); return;
     }

@@ -7,7 +7,7 @@ type Overlay =
   | { k: 'none' } | { k: 'perk'; opts: typeof PERKS } | { k: 'rest' }
   | { k: 'end'; win: boolean; src?: string } | { k: 'pause' };
 
-const NODE_LABEL: Record<string, string> = { fight: 'Стычка', elite: 'Элита', rest: 'Привал', boss: 'Хранитель' };
+const NODE_LABEL: Record<string, string> = { fight: 'Бой', elite: 'Элита', rest: 'Отдых', boss: 'Босс' };
 
 export default function Run({ profile, training, resume, onExit }: { profile: Profile; training: boolean; resume?: RunSave | null; onExit: (p: Profile) => void }) {
   const cv = useRef<HTMLCanvasElement>(null);
@@ -148,7 +148,7 @@ export default function Run({ profile, training, resume, onExit }: { profile: Pr
             <span className="absolute inset-0 text-center text-[11px] font-semibold leading-4 text-[#ece6da]">{hud.hp} / {hud.max}</span>
           </div>
           <div className="mt-1 flex justify-between text-[11px] text-[#a59d92]">
-            <span>{training ? 'Тренировка' : `Узел ${node}/9 · ${NODE_LABEL[kind]}`}</span>
+            <span>{training ? 'Тренировка' : `${node}/9 · ${NODE_LABEL[kind]}`}</span>
             <span>{B.name} · {p.horizon}{laws.length ? ` · ${laws.map((l) => LAWS[l].name).join(', ')}` : ''}</span>
           </div>
         </div>
@@ -163,7 +163,7 @@ export default function Run({ profile, training, resume, onExit }: { profile: Pr
       )}
       <div className="relative mx-auto w-full" style={{ maxWidth: `min(100%, calc((100dvh - 58px) * ${W / H}))` }}>
         <canvas ref={cv} className="block w-full" style={{ aspectRatio: `${W}/${H}` }} />
-        <button aria-label="Фляга" onClick={() => eng.current?.useFlask()} disabled={hud.flask <= 0 || hud.flaskCd > 0}
+        <button aria-label="Зелье" onClick={() => eng.current?.useFlask()} disabled={hud.flask <= 0 || hud.flaskCd > 0}
           className={`absolute bottom-2 ${p.flaskLeft ? 'left-2' : 'right-2'} h-12 w-12 rounded-full border-2 border-[#6fbf73] bg-[#1d1a20]/85 text-sm font-semibold text-[#6fbf73] disabled:opacity-40`}>
           🧪{hud.flask}
         </button>
@@ -182,18 +182,18 @@ export default function Run({ profile, training, resume, onExit }: { profile: Pr
               <h2 className="font-display text-xl">Пауза</h2>
               <p className="mt-1 text-sm text-[#a59d92]">Время остановлено.</p>
               <button className="btn-primary mt-4 w-full" onClick={() => setOv({ k: 'none' })}>Продолжить</button>
-              <button className="btn-sec mt-2 w-full" onClick={() => { if (!training) { p.run = null; saveProfile(p); } setOv({ k: 'end', win: false, src: '' }); }}>Покинуть вылазку</button>
+              <button className="btn-sec mt-2 w-full" onClick={() => { if (!training) { p.run = null; saveProfile(p); } setOv({ k: 'end', win: false, src: '' }); }}>Выйти из забега</button>
             </>)}
             {ov.k === 'rest' && (<>
-              <h2 className="font-display text-xl">Привал</h2>
-              <p className="mt-1 text-sm text-[#a59d92]">Костёр в нише штольни. Выбери одно.</p>
-              <button className="btn-primary mt-4 w-full" disabled={hud.hp >= hud.max} onClick={restHeal}>Восстановить 30% здоровья</button>
-              <button className="btn-sec mt-2 w-full" onClick={restPerk}>Взять дополнительный приём</button>
+              <h2 className="font-display text-xl">Отдых</h2>
+              <p className="mt-1 text-sm text-[#a59d92]">Выбери одно:</p>
+              <button className="btn-primary mt-4 w-full" disabled={hud.hp >= hud.max} onClick={restHeal}>❤ +30% HP</button>
+              <button className="btn-sec mt-2 w-full" onClick={restPerk}>✦ Ещё одно умение</button>
             </>)}
             {ov.k === 'perk' && (<>
               {roomGain && <GainLine r={roomGain} />}
-              <h2 className="font-display mt-2 text-xl">Выбери приём</h2>
-              <p className="text-xs text-[#a59d92]">Действует до конца вылазки.</p>
+              <h2 className="font-display mt-2 text-xl">Выбери умение</h2>
+              <p className="text-xs text-[#a59d92]">До конца забега.</p>
               <div className="mt-3 space-y-2">
                 {ov.opts.map((o) => (
                   <button key={o.id} className="w-full rounded-lg border border-[#3a3440] bg-[#27232b] p-3 text-left active:border-[#f2b544]"
@@ -206,16 +206,16 @@ export default function Run({ profile, training, resume, onExit }: { profile: Pr
             </>)}
             {ov.k === 'end' && (<>
               <h2 className="font-display text-2xl" style={{ color: ov.win ? '#f2b544' : '#d9543f' }}>
-                {training ? (ov.win ? `${BIOMES[biome].boss} повержен(а)` : 'Тренировка окончена') : ov.win ? 'Маяк зажжён' : 'Свет погас'}
+                {training ? (ov.win ? `${BIOMES[biome].boss} повержен(а)` : 'Тренировка окончена') : ov.win ? 'Победа!' : 'Поражение'}
               </h2>
-              {!training && <p className="mt-1 text-sm text-[#a59d92]">{ov.win ? `Маяк горизонта зажжён. Следующий: ${p.maxHorizon}.` : `Пройдено узлов: ${node - 1} из 9. Награды зачищенных комнат уже в лагере.`}</p>}
+              {!training && <p className="mt-1 text-sm text-[#a59d92]">{ov.win ? `Открыт этаж ${p.maxHorizon}.` : `Комнат пройдено: ${node - 1} из 9. Добыча сохранена.`}</p>}
               {!ov.win && ov.src && LESSONS[ov.src] && (
                 <div className="mt-3 rounded border border-[#d9543f]/50 bg-[#d9543f]/10 p-2 text-sm">
                   <b>{ATTACK_NAMES[ov.src]}:</b> {LESSONS[ov.src]}
                 </div>
               )}
-              <div className="mt-3 text-sm"><span className="text-[#a59d92]">Опаснее всего: </span>{worst()}</div>
-              {!training && <div className="mt-3"><GainLine r={total} title="Добыча вылазки" /></div>}
+              <div className="mt-3 text-sm"><span className="text-[#a59d92]">Больше всего урона: </span>{worst()}</div>
+              {!training && <div className="mt-3"><GainLine r={total} title="Добыча забега" /></div>}
               {!training && total.items.length > 0 && (
                 <div className="mt-2 flex flex-wrap gap-1">{total.items.map((it) => (
                   <span key={it.id} className="rounded border px-1.5 py-0.5 text-xs" style={{ borderColor: Q_COLORS[it.q], color: Q_COLORS[it.q] }}>{itemName(it)} · {Q_NAMES[it.q]}</span>
@@ -224,9 +224,9 @@ export default function Run({ profile, training, resume, onExit }: { profile: Pr
               {ov.win && !training && (
                 <p className="mt-3 text-sm text-[#ece6da]">{B.matName}: {p[B.mat]} (выкройка — 2, клеймо — 3). {p.legendTarget && `${B.legend}: ${p[B.pity]}/12 побед без трофея; осталось не более ${12 - p[B.pity]}.`}</p>
               )}
-              {!training && <p className="mt-1 text-xs text-[#a59d92]">Школа: {SCHOOLS[p.school].name}{p.books[p.school].rank ? `, ранг ${p.books[p.school].rank}` : ' (не изучена)'}</p>}
+              {!training && <p className="mt-1 text-xs text-[#a59d92]">Навык: {SCHOOLS[p.school].name}{p.books[p.school].rank ? `, ранг ${p.books[p.school].rank}` : ' (не изучена)'}</p>}
               {total.notes.map((n, i) => <p key={i} className="mt-1 text-xs text-[#f2b544]">✦ {n}</p>)}
-              <button className="btn-primary mt-4 w-full" onClick={() => { saveProfile(p); onExit(p); }}>В лагерь</button>
+              <button className="btn-primary mt-4 w-full" onClick={() => { saveProfile(p); onExit(p); }}>На базу</button>
             </>)}
           </div>
         </div>
@@ -238,7 +238,7 @@ export default function Run({ profile, training, resume, onExit }: { profile: Pr
 function GainLine({ r, title = 'Комната зачищена' }: { r: Reward; title?: string }) {
   const parts = [
     r.coins && `${r.coins} мон.`, r.ore && `${r.ore} руды`, r.scrolls && `${r.scrolls} свит.`, r.pages && `${r.pages} стр.`,
-    r.horns && `${r.horns} рог`, r.leaves && `${r.leaves} жив. стр.`, r.tongues && `${r.tongues} бронз. язык`, r.potions && `${r.potions} настойка`, r.xp && `${r.xp} опыта`, r.items.length && `${r.items.length} вещ.`,
+    r.horns && `${r.horns} рог`, r.leaves && `${r.leaves} жив. стр.`, r.tongues && `${r.tongues} бронз. язык`, r.potions && `${r.potions} зелье`, r.xp && `${r.xp} опыта`, r.items.length && `${r.items.length} вещ.`,
   ].filter(Boolean);
   return <div className="text-xs text-[#a59d92]"><span className="text-[#ece6da]">{title}:</span> {parts.join(' · ') || '—'}</div>;
 }

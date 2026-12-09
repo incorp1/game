@@ -11,11 +11,13 @@ import { subscribePwa, applyUpdate, type PwaState } from './pwa';
 import { EPICS, TRAILS, buyTrail } from './model';
 
 type Tab = 'run' | 'gear' | 'forge' | 'school' | 'hero' | 'bestiary';
-const TABS: [Tab, string][] = [['run', 'Поход'], ['gear', 'Сумка'], ['forge', 'Кузня'], ['school', 'Школа'], ['hero', 'Герой'], ['bestiary', 'Звери']];
+const TABS: [Tab, string][] = [['run', 'Бой'], ['gear', 'Инвентарь'], ['forge', 'Кузница'], ['school', 'Навыки'], ['hero', 'Герой'], ['bestiary', 'Монстры']];
+const SHARP_FX: Record<Slot, [string, number, string]> = { weapon: ['ATK', 2, '%'], armor: ['DEF', 1, ''], boots: ['DEF', 1, ''], ring: ['HP', 2, ''], amulet: ['HP', 2, ''] };
+const TEMPER_FX: Record<Slot, [string, number, string]> = { weapon: ['ATK', 3, '%'], armor: ['DEF', 2, ''], boots: ['DEF', 2, ''], ring: ['HP', 3, ''], amulet: ['HP', 3, ''] };
 const RES_INFO: Record<string, [string, string, string]> = {
-  coin: ['Монеты', 'Оплата любой работы: заточка, закалка, крафт, книги, перераздача атрибутов.', 'каждый враг 2, элита 15, хранитель 70.'],
-  ore: ['Руда', 'Основа вещей: заготовки, именные выкройки, закалка и настойки.', 'враг 20% на 1 шт., элита 2, хранитель 6.'],
-  dust: ['Пыль', 'Закрепляет свойства: эпическое клеймо, свитки заточки, печати сохранения.', 'разбор лишних вещей в Сумке (1/2/5/12/24 по редкости).'],
+  coin: ['Монеты', 'Оплата заточки, улучшения, крафта, навыков и сброса очков.', 'монстр 2, элита 15, босс 70.'],
+  ore: ['Руда', 'Нужна для крафта вещей, улучшения и зелий.', 'монстр 20% на 1 шт., элита 2, босс 6.'],
+  dust: ['Пыль', 'Для крафта эпиков, свитков заточки и защиты от отката.', 'разбор лишних вещей в Сумке (1/2/5/12/24 по редкости).'],
   scroll: ['Свиток заточки', 'Одна попытка заточки любой вещи (+9/+10 — два свитка).', 'каждая элита 1, разовый дар в комнате 2, крафт в Кузне.'],
 };
 type Act = (fn: () => Err | string | null, ok?: string) => void;
@@ -99,28 +101,28 @@ function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
     <div className={`relative overflow-hidden rounded-xl p-3.5 ${b === 'salt' ? 'bg-gradient-to-br from-[#3a2a1a] via-[#1d1a20] to-[#121014]' : 'bg-gradient-to-br from-[#1f3322] via-[#1a1d1a] to-[#121014]'}`}>
       <img src={`./assets/spr/${{ salt: 'bull', archive: 'mother', bronze: 'bell' }[b]}.png`} alt="" className="absolute -right-3 -top-2 h-28 w-28 opacity-80 [image-rendering:pixelated]" />
       <div className="text-[10px] uppercase tracking-widest text-[#a59d92]">{B.name}</div>
-      <div className="font-display text-[26px] leading-tight text-[#f2b544]">{isAtlas(p.horizon) ? 'Атлас' : 'Горизонт'} {p.horizon}</div>
-      <div className="text-[12px] text-[#a59d92]">Хранитель: {B.boss}</div>
+      <div className="font-display text-[26px] leading-tight text-[#f2b544]">{isAtlas(p.horizon) ? 'Атлас' : 'Этаж'} {p.horizon}</div>
+      <div className="text-[12px] text-[#a59d92]">Босс: {B.boss}</div>
       {laws.map((l) => <div key={l} className="mt-1 max-w-[75%] text-[11px] leading-snug text-[#f2d27a]">⚑ {LAWS[l].name}: {LAWS[l].desc}</div>)}
       <div className="mt-2 flex gap-1 overflow-x-auto pb-0.5">
         {Array.from({ length: p.maxHorizon }, (_, i) => i + 1).map((h) => (
-          <button key={h} onClick={() => act(() => { p.horizon = h; return null; }, `Горизонт ${h}`)}
+          <button key={h} onClick={() => act(() => { p.horizon = h; return null; }, `Этаж ${h}`)}
             className={`h-8 min-w-8 rounded-md text-[12px] font-semibold ${h === p.horizon ? 'bg-[#f2b544] text-[#121014]' : { salt: 'bg-[#2a2420] text-[#d9cbb8]', archive: 'bg-[#1f2a20] text-[#a9c99a]', bronze: 'bg-[#2e2416] text-[#e0b070]' }[biomeOf(h)]}`}>{h}</button>
         ))}
       </div>
-      {p.run && p.run.h === p.horizon && <button className="btn-primary mt-3 w-full text-[15px]" onClick={() => onStart(false, true)}>Продолжить вылазку · узел {p.run.node}/9</button>}
-      <button className={`${p.run ? 'btn-sec' : 'btn-primary'} mt-${p.run ? 1.5 : 3} w-full text-[15px]`} onClick={() => act(() => { p.run = null; onStart(false); return null; })}>{p.run ? 'Новая вылазка' : 'Спуститься'}</button>
+      {p.run && p.run.h === p.horizon && <button className="btn-primary mt-3 w-full text-[15px]" onClick={() => onStart(false, true)}>Продолжить забег · комната {p.run.node}/9</button>}
+      <button className={`${p.run ? 'btn-sec' : 'btn-primary'} mt-${p.run ? 1.5 : 3} w-full text-[15px]`} onClick={() => act(() => { p.run = null; onStart(false); return null; })}>{p.run ? 'Новый забег' : 'В бой'}</button>
     </div>
     <Card>
       <div className="flex items-center justify-between">
-        <span className="flex items-center gap-1.5 text-[13px]"><Ico n="potion" s={20} />Взять настойку <span className="text-[#6f675f]">({p.potions})</span></span>
+        <span className="flex items-center gap-1.5 text-[13px]"><Ico n="potion" s={20} />Доп. зелье в бой <span className="text-[#6f675f]">({p.potions})</span></span>
         <button disabled={p.potions === 0 && !p.takePotion} onClick={() => act(() => { p.takePotion = !p.takePotion; return null; })}
           className={`relative h-7 w-12 rounded-full transition ${p.takePotion ? 'bg-[#6fbf73]' : 'bg-[#3a3440]'} disabled:opacity-40`} aria-label="Настойка">
           <span className={`absolute top-1 h-5 w-5 rounded-full bg-[#ece6da] transition-all ${p.takePotion ? 'left-6' : 'left-1'}`} />
         </button>
       </div>
       <div className="mt-2 grid grid-cols-4 gap-1 text-center text-[11px]">
-        {[['Урон', st.dmg.toFixed(0)], ['Темп', st.period.toFixed(2) + 'с'], ['Здор.', st.maxHp], ['Броня', st.armor]].map(([k, v]) => (
+        {[['ATK', st.dmg.toFixed(0)], ['ATK SPD', (1 / st.period).toFixed(2) + '/с'], ['HP', st.maxHp], ['DEF', st.armor]].map(([k, v]) => (
           <div key={k} className="rounded bg-[#27232b] py-1"><div className="font-semibold">{v}</div><div className="text-[#6f675f]">{k}</div></div>
         ))}
       </div>
@@ -129,10 +131,10 @@ function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
     <ContractCard p={p} act={act} />
     <Card>
       <Title>Цели</Title>
-      <Goal icon={B.matIcon} text={`Именная выкройка: ${B.matName}`} v={Math.min(mat, 2)} max={2} />
-      <Goal icon={B.matIcon} text={`Эпическое клеймо: ${B.matName}`} v={Math.min(mat, 3)} max={3} />
-      <Goal icon="coin" text={`${B.legend}: гарантия (осталось ≤ ${12 - pity})`} v={pity} max={12} />
-      <Goal icon="page" text={book.rank ? `Школа «${SCHOOLS[p.school].name}», ранг ${book.rank + 1}` : `Книга «${SCHOOLS[p.school].name}»: хранитель или переплёт`} v={book.rank ? Math.min(p.pages, book.rank + 1) : Math.min(p.pages, 6)} max={book.rank ? book.rank + 1 : 6} />
+      <Goal icon={B.matIcon} text={`Крафт редкой вещи: ${B.matName}`} v={Math.min(mat, 2)} max={2} />
+      <Goal icon={B.matIcon} text={`Крафт эпика: ${B.matName}`} v={Math.min(mat, 3)} max={3} />
+      <Goal icon="coin" text={`${B.legend}: гарант через ≤ ${12 - pity})`} v={pity} max={12} />
+      <Goal icon="page" text={book.rank ? `Навык «${SCHOOLS[p.school].name}», ранг ${book.rank + 1}` : `Навык «${SCHOOLS[p.school].name}»: дроп с босса или изучение`} v={book.rank ? Math.min(p.pages, book.rank + 1) : Math.min(p.pages, 6)} max={book.rank ? book.rank + 1 : 6} />
       {p.lastLesson && LESSONS[p.lastLesson] && <p className="mt-1.5 rounded bg-[#d9543f]/10 p-1.5 text-[11.5px] text-[#e8a597]"><b>{ATTACK_NAMES[p.lastLesson]}:</b> {LESSONS[p.lastLesson]}</p>}
     </Card>
   </>);
@@ -164,8 +166,9 @@ function ItemDetails({ it, p }: { it: Item; p: Profile }) {
       <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md border-2 bg-[#27232b]" style={{ borderColor: Q_COLORS[it.q] }}><ItemImg base={it.base} s={44} /></div>
       <div className="min-w-0 flex-1 text-[12px]">
         <div className="font-semibold" style={{ color: Q_COLORS[it.q] }}>{itemName(it)}{it.sharp ? ` +${it.sharp}` : ''}</div>
-        <div className="text-[10.5px] text-[#6f675f]">{SLOT_NAMES[b.slot]} · {Q_NAMES[it.q]}{it.temper ? ` · закалка ${it.temper}/5` : ''}{isEquipped(p, it.id) ? ' · надето' : ''}</div>
+        <div className="text-[10.5px] text-[#6f675f]">{SLOT_NAMES[b.slot]} · {Q_NAMES[it.q]}{it.temper ? ` · улучшение ${it.temper}/5` : ''}{isEquipped(p, it.id) ? ' · надето' : ''}</div>
         <div className="text-[#a59d92]">{b.desc}</div>
+        {(it.sharp > 0 || it.temper > 0) && <div className="text-[#7fb3d9]">• {SHARP_FX[b.slot][0]} +{it.sharp * SHARP_FX[b.slot][1] + it.temper * TEMPER_FX[b.slot][1]}{SHARP_FX[b.slot][2]} (заточка/улучшение)</div>}
         {it.props.map((k) => <div key={k}>• {PROPS[k]}</div>)}
         {it.cond && <div className="text-[#b27ad9]">• «{EPICS[it.epic ?? 'pierce'][0]}»: {EPICS[it.epic ?? 'pierce'][1]}</div>}
         {it.named && NAMED_FX[it.named] && (it.alt ? NAMED_FX[it.named] : NAMED_FX[it.named].slice(0, 1)).map(([, n, d], i) => (
@@ -193,10 +196,10 @@ function GearTab({ p, act }: { p: Profile; act: Act }) {
         <div className="flex w-[92px] flex-col items-center">
           <img src="./assets/spr/hero.png" alt="Стрелок" className="h-20 w-20 [image-rendering:pixelated]" />
           <div className="mt-1 w-full space-y-0.5 text-[10.5px] text-[#a59d92]">
-            <div className="flex justify-between"><span>Урон</span><b className="text-[#ece6da]">{st.dmg.toFixed(0)}</b></div>
-            <div className="flex justify-between"><span>Здоровье</span><b className="text-[#ece6da]">{st.maxHp}</b></div>
-            <div className="flex justify-between"><span>Броня</span><b className="text-[#ece6da]">{st.armor}</b></div>
-            <div className="flex justify-between"><span>Крит</span><b className="text-[#ece6da]">{Math.round(st.crit * 100)}%</b></div>
+            <div className="flex justify-between"><span>ATK</span><b className="text-[#ece6da]">{st.dmg.toFixed(0)}</b></div>
+            <div className="flex justify-between"><span>HP</span><b className="text-[#ece6da]">{st.maxHp}</b></div>
+            <div className="flex justify-between"><span>DEF</span><b className="text-[#ece6da]">{st.armor}</b></div>
+            <div className="flex justify-between"><span>CRIT</span><b className="text-[#ece6da]">{Math.round(st.crit * 100)}%</b></div>
           </div>
         </div>
         <div className="space-y-1.5">{(['ring', 'amulet'] as Slot[]).map((s) => <SlotCell key={s} label={SLOT_NAMES[s]} it={findItem(p, p.equip[s])} sel={sel === p.equip[s]} onClick={() => { setSel(p.equip[s]); setConfirm(false); }} />)}</div>
@@ -244,7 +247,7 @@ function ForgeTab({ p, act }: { p: Profile; act: Act }) {
   const matIcon = MAT_ICON[mat];
   return (<>
     <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#1d1a20] p-1">
-      {([['sharp', 'Заточка'], ['temper', 'Закалка'], ['craft', 'Рецепты']] as const).map(([k, n]) => (
+      {([['sharp', 'Заточка'], ['temper', 'Улучшение'], ['craft', 'Крафт']] as const).map(([k, n]) => (
         <button key={k} onClick={() => setMode(k)} className={`h-9 rounded-md text-[12px] font-semibold ${mode === k ? 'bg-[#f2b544] text-[#121014]' : 'text-[#a59d92]'}`}>{n}</button>
       ))}
     </div>
@@ -260,44 +263,48 @@ function ForgeTab({ p, act }: { p: Profile; act: Act }) {
         <ItemDetails it={it} p={p} />
         {info ? (<>
           <div className="mt-2 flex items-center justify-center gap-3 font-display text-xl"><span>+{it.sharp}</span><span className="text-[#6f675f]">→</span><span className="text-[#f2b544]">+{info.target}</span></div>
+          <div className="mt-1 text-center text-[13px]"><span className="text-[#a59d92]">{SHARP_FX[baseOf(it.base).slot][0]} </span>
+            <b>+{it.sharp * SHARP_FX[baseOf(it.base).slot][1]}{SHARP_FX[baseOf(it.base).slot][2]}</b> → <b className="text-[#6fbf73]">+{info.target * SHARP_FX[baseOf(it.base).slot][1]}{SHARP_FX[baseOf(it.base).slot][2]}</b></div>
           <div className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[12px]">
             <span className="text-[#a59d92]">Шанс</span><b className="text-right">{Math.round(info.chance * 100)}%</b>
             <span className="text-[#a59d92]">Цена</span><span className="text-right"><Cost c={[['coin', info.coins], ['scroll', info.scrolls]]} /></span>
             <span className="text-[#a59d92]">При неудаче</span><span className="text-right">{info.rollback && !seal ? `откат до +${Math.max(8, it.sharp - 1)}` : 'ступень цела'}</span>
             <span className="text-[#a59d92]">Гарантия</span><span className="text-right">{info.guaranteed ? 'эта попытка' : `через ${info.guaranteeIn}`}</span>
           </div>
-          {info.rollback && <label className="mt-1.5 flex items-center gap-2 text-[12px]"><input type="checkbox" checked={seal} onChange={(e) => setSeal(e.target.checked)} /> Печать сохранения ({p.seals})</label>}
+          {info.rollback && <label className="mt-1.5 flex items-center gap-2 text-[12px]"><input type="checkbox" checked={seal} onChange={(e) => setSeal(e.target.checked)} /> Защита от отката ({p.seals})</label>}
           <button className="btn-primary mt-2 w-full" onClick={() => act(() => { const r = sharpen(p, it.id, seal); setResult(r.msg ?? ''); return r.err ?? r.msg ?? null; })}>Точить</button>
           {result && <p className={`mt-1.5 text-center text-[13px] font-semibold ${result.startsWith('Успех') ? 'text-[#f2b544]' : 'text-[#d9543f]'}`}>{result}</p>}
         </>) : <p className="mt-2 text-center text-[#f2b544]">Максимальная заточка</p>}
       </Card>
     )}
-    {mode !== 'sharp' && !p.flags.forge && <Card><p className="text-[12px] text-[#a59d92]">Кузница откроется после первой элиты (узел 3).</p></Card>}
+    {mode !== 'sharp' && !p.flags.forge && <Card><p className="text-[12px] text-[#a59d92]">🔒 Откроется после первой элиты.</p></Card>}
     {mode === 'temper' && p.flags.forge && it && (
       <Card>
         <ItemDetails it={it} p={p} />
         <div className="mt-2 flex gap-1">{[1, 2, 3, 4, 5].map((k) => <div key={k} className={`h-1.5 flex-1 rounded ${k <= it.temper ? 'bg-[#7fb3d9]' : 'bg-[#27232b]'}`} />)}</div>
-        <p className="mt-1.5 text-[11.5px] text-[#a59d92]">Без риска: оружие +3% урона, одежда +2 брони, украшение +3 здоровья.</p>
-        {it.temper < 5 && <button className="btn-primary mt-2 w-full" onClick={() => act(() => temper(p, it.id), 'Закалено')}>Закалить · <Cost c={[['coin', temperCost(it).coins], ['ore', temperCost(it).ore]]} /></button>}
-        {it.q === 2 && <button className="btn-sec mt-1.5 w-full" onClick={() => act(() => craftEpic(p, it.id, mat), 'Эпическое клеймо!')}>Эпическое клеймо · <Cost c={[['coin', 250], ['dust', 15], [matIcon, 3]]} /></button>}
+        <div className="mt-1 text-center text-[13px]"><span className="text-[#a59d92]">{TEMPER_FX[baseOf(it.base).slot][0]} </span>
+          <b>+{it.temper * TEMPER_FX[baseOf(it.base).slot][1]}{TEMPER_FX[baseOf(it.base).slot][2]}</b>{it.temper < 5 && <> → <b className="text-[#6fbf73]">+{(it.temper + 1) * TEMPER_FX[baseOf(it.base).slot][1]}{TEMPER_FX[baseOf(it.base).slot][2]}</b></>}</div>
+        <p className="mt-1.5 text-[11.5px] text-[#a59d92]">Без риска.</p>
+        {it.temper < 5 && <button className="btn-primary mt-2 w-full" onClick={() => act(() => temper(p, it.id), 'Улучшено')}>Улучшить · <Cost c={[['coin', temperCost(it).coins], ['ore', temperCost(it).ore]]} /></button>}
+        {it.q === 2 && <button className="btn-sec mt-1.5 w-full" onClick={() => act(() => craftEpic(p, it.id, mat), 'Эпик создан!')}>→ Эпик · <Cost c={[['coin', 250], ['dust', 15], [matIcon, 3]]} /></button>}
         {it.q === 4 && it.named && (() => { const bm = Object.values(BIOMES).find((x) => x.named === it.named)!; return (
-          <button className="btn-sec mt-1.5 w-full" onClick={() => act(() => craftRelic(p, it.id), 'Реликтовая надпись!')}>Реликтовая надпись · <Cost c={[['coin', 900], ['dust', 45], [bm.matIcon, 8]]} /></button>); })()}
+          <button className="btn-sec mt-1.5 w-full" onClick={() => act(() => craftRelic(p, it.id), 'Реликтовая надпись!')}>→ Реликт · <Cost c={[['coin', 900], ['dust', 45], [bm.matIcon, 8]]} /></button>); })()}
         {it.q === 2 && <div className="mt-1 grid grid-cols-3 gap-1">{(['horns', 'leaves', 'tongues'] as const).map((m) => (
           <button key={m} onClick={() => setMat(m)} className={`flex h-8 items-center justify-center gap-1 rounded text-[10.5px] ${mat === m ? 'bg-[#27232b] ring-1 ring-[#f2b544]' : 'bg-[#18151b] text-[#6f675f]'}`}><Ico n={MAT_ICON[m]} s={14} />{p[m]}</button>))}</div>}
       </Card>
     )}
     {mode === 'craft' && p.flags.forge && (<>
       <Card>
-        <Title>Основа</Title>
+        <Title>Крафт: обычная вещь</Title>
         <div className="grid grid-cols-7 gap-1">{BASES.map((b) => (
           <button key={b.id} onClick={() => { setBase(b.id); setProp(SLOT_PROPS[b.slot][0]); }} aria-label={b.name}
             className={`flex aspect-square items-center justify-center rounded-md bg-[#27232b] ${base === b.id ? 'ring-2 ring-[#f2b544]' : ''}`}><ItemImg base={b.id} s={30} /></button>
         ))}</div>
         <p className="mt-1 text-[11.5px] text-[#a59d92]">{baseOf(base).name}: {baseOf(base).desc}</p>
-        <button className="btn-sec mt-2 w-full" onClick={() => act(() => craftBlank(p, base), 'Заготовка готова')}>Заготовка · <Cost c={[['coin', 40], ['ore', 4]]} /></button>
+        <button className="btn-sec mt-2 w-full" onClick={() => act(() => craftBlank(p, base), 'Заготовка готова')}>Создать · <Cost c={[['coin', 40], ['ore', 4]]} /></button>
       </Card>
       <Card>
-        <Title right="редкая вещь">Именная выкройка</Title>
+        <Title right="редкая вещь">Крафт: редкая вещь</Title>
         <div className="mb-1.5 flex flex-wrap gap-1">{SLOT_PROPS[baseOf(base).slot].map((k) => (
           <button key={k} onClick={() => setProp(k)} className={`rounded-full px-2 py-1 text-[11px] ${prop === k ? 'bg-[#5f9fd9] text-[#121014]' : 'bg-[#27232b] text-[#a59d92]'}`}>{PROPS[k]}</button>
         ))}</div>
@@ -305,10 +312,10 @@ function ForgeTab({ p, act }: { p: Profile; act: Act }) {
           <button key={m} onClick={() => setMat(m)} className={`flex h-9 items-center justify-center gap-1 rounded-md text-[11px] ${mat === m ? 'bg-[#27232b] ring-1 ring-[#f2b544]' : 'bg-[#18151b] text-[#6f675f]'}`}>
             <Ico n={MAT_ICON[m]} s={16} />{MAT_NAME[m]} {p[m]}</button>
         ))}</div>
-        <button className="btn-primary w-full" onClick={() => act(() => craftPattern(p, base, prop, mat), 'Редкая вещь выкована!')}>Выковать · <Cost c={[['coin', 140], ['ore', 12], [matIcon, 2]]} /></button>
+        <button className="btn-primary w-full" onClick={() => act(() => craftPattern(p, base, prop, mat), 'Редкая вещь выкована!')}>Создать · <Cost c={[['coin', 140], ['ore', 12], [matIcon, 2]]} /></button>
       </Card>
       <div className="grid grid-cols-3 gap-1.5">
-        {([['potion', 'Настойка', () => craftPotion(p), [['coin', 20], ['ore', 1]]], ['scroll', 'Свиток', () => craftScroll(p), [['coin', 35], ['dust', 2]]], ['dust', 'Печать', () => craftSeal(p), [['coin', 60], ['dust', 4]]]] as [string, string, () => Err, [string, number][]][]).map(([ic, n, fn, c]) => (
+        {([['potion', 'Зелье', () => craftPotion(p), [['coin', 20], ['ore', 1]]], ['scroll', 'Свиток', () => craftScroll(p), [['coin', 35], ['dust', 2]]], ['dust', 'Защита', () => craftSeal(p), [['coin', 60], ['dust', 4]]]] as [string, string, () => Err, [string, number][]][]).map(([ic, n, fn, c]) => (
           <button key={n} className="flex flex-col items-center gap-0.5 rounded-lg bg-[#1d1a20] py-2 text-[11px] active:bg-[#27232b]" onClick={() => act(fn, n)}>
             <Ico n={ic} s={26} /><span className="font-semibold">{n}</span><Cost c={c} /></button>
         ))}
@@ -323,26 +330,26 @@ function SchoolTab({ p, act }: { p: Profile; act: Act }) {
     <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#1d1a20] p-1">
       {SCHOOL_IDS.map((k) => (
         <button key={k} onClick={() => setS(k)} className={`h-10 rounded-md text-[12px] font-semibold ${s === k ? 'bg-[#f2b544] text-[#121014]' : 'text-[#a59d92]'}`}>
-          {SCHOOLS[k].name}{p.school === k ? ' ★' : ''}<div className="text-[9.5px] font-normal">{p.books[k].rank ? `ранг ${p.books[k].rank}` : 'не изучена'}</div></button>
+          {SCHOOLS[k].name}{p.school === k ? ' ★' : ''}<div className="text-[9.5px] font-normal">{p.books[k].rank ? `ранг ${p.books[k].rank}` : '🔒'}</div></button>
       ))}
     </div>
     <Card>
       <div className="flex gap-2.5">
         <Ico n="tab-school" s={44} />
         <div className="flex-1">
-          <Title right={bk.rank ? `ранг ${bk.rank}/5` : 'не изучена'}>Школа «{S.name}»</Title>
+          <Title right={bk.rank ? `ранг ${bk.rank}/5` : '🔒'}>Навык «{S.name}»</Title>
           <p className="text-[12px] text-[#a59d92]">{S.desc(schoolPower(p, s))}</p>
         </div>
       </div>
       <div className="mt-2 flex gap-1">{[1, 2, 3, 4, 5].map((r) => <div key={r} className={`h-1.5 flex-1 rounded ${r <= bk.rank ? 'bg-[#f2b544]' : 'bg-[#27232b]'}`} />)}</div>
-      {p.school === s ? <p className="mt-2 text-center text-[12px] text-[#6fbf73]">Активная книга в походе</p>
-        : <button className="btn-primary mt-2 w-full" disabled={!bk.rank} onClick={() => act(() => { p.school = s; return null; }, `Активна «${S.name}»`)}>{bk.rank ? 'Сделать активной (бесплатно)' : 'Сначала изучи книгу'}</button>}
-      {bk.rank === 0 && <button className="btn-sec mt-1.5 w-full" onClick={() => act(() => bookBind(p, s), 'Книга изучена')}>Переплёт · <Cost c={[['page', 6], ['coin', 180]]} /></button>}
+      {p.school === s ? <p className="mt-2 text-center text-[12px] text-[#6fbf73]">✓ Активен</p>
+        : <button className="btn-primary mt-2 w-full" disabled={!bk.rank} onClick={() => act(() => { p.school = s; return null; }, `Активна «${S.name}»`)}>{bk.rank ? 'Сделать активным' : '🔒 Не изучен'}</button>}
+      {bk.rank === 0 && <button className="btn-sec mt-1.5 w-full" onClick={() => act(() => bookBind(p, s), 'Книга изучена')}>Изучить · <Cost c={[['page', 6], ['coin', 180]]} /></button>}
       {bk.rank > 0 && bk.rank < 5 && <button className="btn-sec mt-1.5 w-full" onClick={() => act(() => bookUpgrade(p, s), 'Ранг повышен')}>Ранг {bk.rank + 1} · <Cost c={[['page', c.pages], ['coin', c.coins]]} /></button>}
       <p className="mt-1 text-right text-[11px] text-[#6f675f]">страниц: {p.pages}</p>
     </Card>
     <Card>
-      <Title right="ранг 3 · смена 3 стр.">Развилка</Title>
+      <Title right="ранг 3 · смена 3 стр.">Специализация</Title>
       <div className="grid grid-cols-2 gap-1.5">
         {S.branches.map(([id, n, d]) => (
           <button key={id} disabled={bk.rank < 3} onClick={() => act(() => setBranch(p, s, id), 'Ветка выбрана')}
@@ -354,8 +361,8 @@ function SchoolTab({ p, act }: { p: Profile; act: Act }) {
       </div>
     </Card>
     <Card>
-      <Title right={`${bk.notches}/3`}>Насечки</Title>
-      <p className="text-[11.5px] text-[#a59d92]">После ранга 5: {S.notch} за каждую. Гарантированно, без риска.</p>
+      <Title right={`${bk.notches}/3`}>Мастерство</Title>
+      <p className="text-[11.5px] text-[#a59d92]">С ранга 5: {S.notch}</p>
       {bk.notches < 3 && <button className="btn-sec mt-1.5 w-full" disabled={bk.rank < 5} onClick={() => act(() => notch(p, s), 'Насечка')}>Насечка · <Cost c={[['page', NOTCH[bk.notches].pages], ['coin', NOTCH[bk.notches].coins]]} /></button>}
     </Card>
   </>);
@@ -364,18 +371,18 @@ function SchoolTab({ p, act }: { p: Profile; act: Act }) {
 function ContractCard({ p, act }: { p: Profile; act: Act }) {
   return (
     <Card>
-      <Title right={`записей мастера: ${p.records}`}>Контракты без срока</Title>
+      <Title right={`выполнено: ${p.records}`}>Задания</Title>
       <div className="space-y-1">
         {CONTRACTS.map((k) => (
-          <button key={k.id} onClick={() => act(() => { p.contract = p.contract === k.id ? null : k.id; p.cProg = { biomes: [], school: p.school }; return null; }, p.contract === k.id ? 'Контракт снят' : 'Контракт взят')}
+          <button key={k.id} onClick={() => act(() => { p.contract = p.contract === k.id ? null : k.id; p.cProg = { biomes: [], school: p.school }; return null; }, p.contract === k.id ? 'Задание отменено' : 'Задание взято')}
             className={`w-full rounded-md p-1.5 text-left ${p.contract === k.id ? 'bg-[#f2b544]/15 ring-1 ring-[#f2b544]' : 'bg-[#27232b]'}`}>
             <div className="text-[12px] font-semibold">{k.name}{p.contract === k.id && k.id === 'twoBiomes' ? ` · ${p.cProg.biomes.length}/2` : ''}</div>
             <div className="text-[10.5px] leading-tight text-[#a59d92]">{k.desc}</div>
           </button>
         ))}
       </div>
-      {p.patterns.length > 0 && <p className="mt-1.5 text-[11px] text-[#e0b070]">Рисунки: {p.patterns.join(', ')}</p>}
-      <p className="mt-1 text-[10.5px] text-[#6f675f]">Один активный, сменить можно бесплатно. Награда — запись мастера и рисунок для экипировки.</p>
+      {p.patterns.length > 0 && <p className="mt-1.5 text-[11px] text-[#e0b070]">Значки: {p.patterns.join(', ')}</p>}
+      <p className="mt-1 text-[10.5px] text-[#6f675f]">Одно активное, смена бесплатно. Награда — значок.</p>
     </Card>
   );
 }
@@ -383,7 +390,7 @@ function ContractCard({ p, act }: { p: Profile; act: Act }) {
 function HeroTab({ p, act }: { p: Profile; act: Act }) {
   const [text, setText] = useState('');
   const fp = freePoints(p);
-  const attrs: [keyof Profile['attr'], string, string][] = [['str', 'Сила', '+2% урона'], ['vit', 'Живучесть', '+4 здоровья'], ['dex', 'Сноровка', '−1% периода']];
+  const attrs: [keyof Profile['attr'], string, string][] = [['str', 'ATK', '+2% урона'], ['vit', 'HP', '+4 HP'], ['dex', 'ATK SPD', '+1% скорости атаки']];
   return (<>
     <Card>
       <div className="flex items-center gap-2.5">
@@ -403,10 +410,10 @@ function HeroTab({ p, act }: { p: Profile; act: Act }) {
       <button className="btn-sec mt-2 w-full !min-h-[36px] text-[12px]" onClick={() => act(() => {
         if (p.respecs > 0) { if (p.coins < 120) return 'Не хватает монет'; p.coins -= 120; }
         p.respecs++; p.attr = { str: 0, vit: 0, dex: 0 }; return null;
-      }, 'Пункты сброшены')}>Перераздача {p.respecs ? '· 120' : '· бесплатно'}</button>
+      }, 'Сброшено')}>Сброс очков {p.respecs ? '· 120' : '· бесплатно'}</button>
     </Card>
     <Card>
-      <Title>Запасы</Title>
+      <Title>Ресурсы</Title>
       <div className="grid grid-cols-5 gap-1 text-center text-[11px]">
         {[['potion', p.potions], ['horn', p.horns], ['livepage', p.leaves], ['tongue', p.tongues], ['page', p.pages]].map(([k, v]) => (
           <div key={k as string} className="rounded bg-[#27232b] py-1"><Ico n={k as string} s={22} /><div className="font-semibold">{v}</div></div>
@@ -414,7 +421,7 @@ function HeroTab({ p, act }: { p: Profile; act: Act }) {
       </div>
     </Card>
     <Card>
-      <Title right={p.maxHorizon > 12 ? '600 мон. + 20 пыли' : 'в атласе'}>Оформление: след стрелы</Title>
+      <Title right={p.maxHorizon > 12 ? '600 мон. + 20 пыли' : 'в атласе'}>Скины стрел</Title>
       <div className="flex gap-1.5">{TRAILS.map(([c, n]) => (
         <button key={c} aria-label={n} onClick={() => act(() => buyTrail(p, c), `След «${n}»`)}
           className={`flex h-11 flex-1 flex-col items-center justify-center rounded-md bg-[#27232b] text-[9.5px] ${p.trail === c ? 'ring-2 ring-[#f2b544]' : ''}`}>
@@ -423,12 +430,12 @@ function HeroTab({ p, act }: { p: Profile; act: Act }) {
     </Card>
     <Card>
       <Title>Настройки</Title>
-      {([['shake', 'Тряска экрана'], ['flaskLeft', 'Фляга слева'], ['sound', 'Звук']] as const).map(([k, n]) => (
+      {([['shake', 'Тряска'], ['flaskLeft', 'Зелье слева'], ['sound', 'Звук']] as const).map(([k, n]) => (
         <label key={k} className="flex items-center justify-between py-1 text-[12.5px]">{n}<input type="checkbox" checked={p[k]} onChange={(e) => act(() => { p[k] = e.target.checked; return null; })} /></label>
       ))}
     </Card>
     <Card>
-      <Title>Резервная копия</Title>
+      <Title>Сохранение</Title>
       <div className="grid grid-cols-2 gap-1.5">
         <button className="btn-sec !min-h-[38px] text-[12px]" onClick={() => {
           const s = JSON.stringify(p); setText(s); navigator.clipboard?.writeText(s).catch(() => undefined);
@@ -463,7 +470,7 @@ function BestiaryTab({ p, onStart }: { p: Profile; onStart: Start }) {
           <div className="flex-1"><Title>{b.n}</Title>{b.text.map((t) => <p key={t} className="text-[11px] leading-snug text-[#a59d92]">{t}</p>)}</div>
         </div>
         <button className="btn-sec mt-2 w-full !min-h-[38px] text-[12px]" disabled={!b.seen} onClick={() => { const keep = p.horizon; p.horizon = b.h; saveProfile(p); onStart(true); p.horizon = keep; }}>
-          {b.seen ? 'Тренировка · без наград' : 'Ещё не встречен'}
+          {b.seen ? 'Тренировка' : '🔒 Не встречен'}
         </button>
       </Card>
     ))}
@@ -482,16 +489,16 @@ function BestiaryTab({ p, onStart }: { p: Profile; onStart: Start }) {
 function DropTable({ b }: { b: ReturnType<typeof biomeOf> }) {
   const [open, setOpen] = useState(false); const B = BIOMES[b];
   const rows: [string, string, string, string][] = [
-    ['Обычный враг', '×30 за поход', '2 монеты', '20% — 1 руда · 2% — вещь'],
-    ['Элита', '×2 (узел 3)', '15 монет, 2 руды, 1 свиток', '25% вещь · 25% страница · 10% настойка'],
-    [B.boss, 'узел 9', `70 монет, 6 руды, 1 ${B.matName}, 1 страница, 1 вещь`, `8% — ${B.legend} (гарантия на 12-й победе) · 10% книга`],
+    ['Монстр', '×30', '2 монеты', '20% руда · 2% вещь'],
+    ['Элита', '×2', '15 монет, 2 руды, 1 свиток', '25% вещь · 25% страница · 10% зелье'],
+    [B.boss, 'босс', `70 монет, 6 руды, 1 ${B.matName}, 1 страница, 1 вещь`, `8% — ${B.legend} (гарантия на 12-й победе) · 10% книга`],
   ];
   return (
     <Card>
       <button className="flex w-full items-center justify-between" onClick={() => setOpen(!open)}>
-        <h2 className="font-display text-[15px]">Добыча главы «{B.name}»</h2><span className="text-[12px] text-[#a59d92]">{open ? 'скрыть' : 'показать'}</span>
+        <h2 className="font-display text-[15px]">Дроп: «{B.name}»</h2><span className="text-[12px] text-[#a59d92]">{open ? 'скрыть' : 'показать'}</span>
       </button>
-      {!open && <p className="mt-1 text-[11.5px] text-[#a59d92]">За полный поход: 160 монет, ~16 руды, 2 свитка, 1 {B.matName}, ~2 вещи.</p>}
+      {!open && <p className="mt-1 text-[11.5px] text-[#a59d92]">За забег: 160 монет, ~16 руды, 2 свитка, 1 {B.matName}, ~2 вещи.</p>}
       {open && (<div className="mt-1.5 space-y-1.5 text-[11.5px]">
         {rows.map(([n, cnt, g, ch]) => (
           <div key={n} className="rounded bg-[#27232b] p-1.5">
@@ -499,8 +506,8 @@ function DropTable({ b }: { b: ReturnType<typeof biomeOf> }) {
             <div className="text-[#ece6da]">Всегда: {g}</div><div className="text-[#a59d92]">Шанс: {ch}</div>
           </div>
         ))}
-        <div className="rounded bg-[#27232b] p-1.5 text-[#a59d92]">Качество вещи: враг 70/25/4,8/0,2% · элита 35/45/18/2% · хранитель 0/60/35/5% (простая/добротная/<span style={{ color: Q_COLORS[2] }}>редкая</span>/<span style={{ color: Q_COLORS[3] }}>эпическая</span>).</div>
-        <p className="text-[#6f675f]">Итого за поход: 160 монет, ~16 руды, 2 свитка, ~1,5 страницы, 1 {B.matName}, ~2,1 вещи. Награда комнаты засчитывается только после её зачистки.</p>
+        <div className="rounded bg-[#27232b] p-1.5 text-[#a59d92]">Качество вещи: монстр 70/25/4,8/0,2% · элита 35/45/18/2% · босс 0/60/35/5% (обычная/хорошая/<span style={{ color: Q_COLORS[2] }}>редкая</span>/<span style={{ color: Q_COLORS[3] }}>эпическая</span>).</div>
+        <p className="text-[#6f675f]">За забег: 160 монет, ~16 руды, 2 свитка, ~1,5 страницы, 1 {B.matName}, ~2,1 вещи. Награда комнаты засчитывается только после её зачистки.</p>
       </div>)}
     </Card>
   );
@@ -514,9 +521,9 @@ function Compare({ p, it }: { p: Profile; it: Item }) {
   if (cur === it.id) return null;
   const a = statsOf(p, slot, cur), b = statsOf(p, slot, it.id);
   const rows: [string, number, number, number][] = [
-    ['Урон', a.dmg, b.dmg, 0], ['Темп, с', a.period, b.period, 2], ['Урон/с', a.dmg / a.period, b.dmg / b.period, 1],
-    ['Здоровье', a.maxHp, b.maxHp, 0], ['Броня', a.armor, b.armor, 0], ['Крит %', a.crit * 100, b.crit * 100, 0],
-    ['Дальность', a.range, b.range, 1], ['Шаг %', a.moveMul * 100, b.moveMul * 100, 0],
+    ['ATK', a.dmg, b.dmg, 0], ['ATK SPD', 1 / a.period, 1 / b.period, 2], ['DPS', a.dmg / a.period, b.dmg / b.period, 1],
+    ['HP', a.maxHp, b.maxHp, 0], ['DEF', a.armor, b.armor, 0], ['CRIT %', a.crit * 100, b.crit * 100, 0],
+    ['RANGE', a.range, b.range, 1], ['SPEED %', a.moveMul * 100, b.moveMul * 100, 0],
   ];
   const diff = rows.filter(([, x, y]) => Math.abs(x - y) > 0.001);
   const curIt = findItem(p, cur);
@@ -525,7 +532,7 @@ function Compare({ p, it }: { p: Profile; it: Item }) {
       <div className="mb-0.5 text-[#a59d92]">Сравнение с надетым: {curIt ? itemName(curIt) + (curIt.sharp ? ` +${curIt.sharp}` : '') : 'пусто'}</div>
       {diff.length === 0 && <div className="text-[#6f675f]">Числа не меняются.</div>}
       {diff.map(([n, x, y, d]) => {
-        const better = n === 'Темп, с' ? y < x : y > x;
+        const better = y > x;
         return <div key={n} className="flex justify-between"><span>{n}</span><span>{x.toFixed(d)} → <b style={{ color: better ? '#6fbf73' : '#d9543f' }}>{y.toFixed(d)} ({y > x ? '+' : ''}{(y - x).toFixed(d)})</b></span></div>;
       })}
     </div>
