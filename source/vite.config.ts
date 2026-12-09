@@ -77,6 +77,8 @@ export default defineConfig(({ command }) => {
       watch: { usePolling: true, interval: 600 },
     },
     build: {
+      target: 'safari15',
+      cssTarget: 'safari15',
       rollupOptions: {
         output: {
           manualChunks: {

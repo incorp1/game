@@ -1,4 +1,4 @@
-import { awardHeroMastery, HEROES, migrateHeroes, SPEC_RANK, STARTER, type HeroBuild, type HeroId, type HeroProgress } from './heroes';
+import { awardHeroMastery, awardHeroShards, heroFocus, migrateHeroes, STARTER, type HeroArchive, type HeroBuild, type HeroId, type HeroProgress } from './heroes';
 
 // Модель профиля, предметов, экономики и добычи по кодексу «Колодец погасших маяков» (ред. 1.0).
 
@@ -86,7 +86,7 @@ export const ROUTES = {
   ricochet: { name: 'Каменное эхо', risk: 'Тесные проходы и медные стрелки. Их заряды отражаются дважды.', reward: 'Чертёж именного трофея этого биома и +1 материал за победу.' },
   siege: { name: 'Осада', risk: 'Тесные проходы и связка Стража с Переплётчиком, который лечит союзников.', reward: '+2 материала биома за победу.' },
 } as const;
-export interface RunSave { hero?: HeroBuild; junction?: 'elite' | 'rest'; route?: Route; seed?: number; h: number; node: number; cleared: boolean; perks: string[]; hp: number; max: number; flask: number; roll: Roll | null; total: Reward }
+export interface RunSave { hero?: HeroBuild; heroFocus?: HeroId; junction?: 'elite' | 'rest'; route?: Route; seed?: number; h: number; node: number; cleared: boolean; perks: string[]; hp: number; max: number; flask: number; roll: Roll | null; total: Reward }
 
 export type School = 'mark' | 'echo' | 'watch';
 export const SCHOOL_IDS: School[] = ['mark', 'echo', 'watch'];
@@ -119,7 +119,7 @@ const PATTERNS = ['Соляная насечка', 'Корневой узор', 
 
 export interface Profile {
   v: 1;
-  activeHero: HeroId; heroMastery: Partial<Record<HeroId, HeroProgress>>;
+  activeHero: HeroId; heroArchive?: HeroArchive; heroMastery?: Partial<Record<HeroId, HeroProgress>>;
   level: number; xp: number; mastery: number; rng?: number; engraving?: string | null;
   attr: { str: number; vit: number; dex: number }; respecs: number;
   coins: number; ore: number; dust: number; scrolls: number; seals: number; potions: number; horns: number; leaves: number; pages: number;
@@ -175,7 +175,7 @@ function mkItem(p: Profile, base: string, q: number, props: PropKey[] = []): Ite
 
 export function newProfile(): Profile {
   const p: Profile = {
-    v: 1, activeHero: STARTER.id, heroMastery: {}, level: 1, xp: 0, mastery: 0, attr: { str: 0, vit: 0, dex: 0 }, respecs: 0,
+    v: 1, activeHero: STARTER.id, level: 1, xp: 0, mastery: 0, attr: { str: 0, vit: 0, dex: 0 }, respecs: 0,
     coins: 0, ore: 0, dust: 0, scrolls: 0, seals: 0, potions: 0, horns: 0, leaves: 0, pages: 0, maxHorizon: 1, pityArchive: 0,
     items: [], equip: { weapon: null, armor: null, boots: null, ring: null, amulet: null }, nextId: 1,
     horizon: 1, pity: 0, legendTarget: true, sharpFails: {},
@@ -318,7 +318,7 @@ export function genItem(p: Profile, row: keyof typeof QROWS): Item {
 
 export interface Reward {
   coins: number; ore: number; scrolls: number; pages: number; horns: number; leaves: number; tongues: number; potions: number;
-  xp: number; items: Item[]; notes: string[]; heroXp?: number;
+  xp: number; items: Item[]; notes: string[]; heroXp?: number; heroShards?: number; shardHero?: HeroId;
 }
 export const emptyReward = (): Reward => ({ coins: 0, ore: 0, scrolls: 0, pages: 0, horns: 0, leaves: 0, tongues: 0, potions: 0, xp: 0, items: [], notes: [] });
 export function mergeReward(a: Reward, b: Reward): Reward {
@@ -326,6 +326,7 @@ export function mergeReward(a: Reward, b: Reward): Reward {
     coins: a.coins + b.coins, ore: a.ore + b.ore, scrolls: a.scrolls + b.scrolls, pages: a.pages + b.pages,
     horns: a.horns + b.horns, leaves: a.leaves + b.leaves, tongues: a.tongues + b.tongues, potions: a.potions + b.potions, xp: a.xp + b.xp,
     heroXp: (a.heroXp ?? 0) + (b.heroXp ?? 0),
+    heroShards: (a.heroShards ?? 0) + (b.heroShards ?? 0), shardHero: b.shardHero ?? a.shardHero,
     items: [...a.items, ...b.items], notes: [...a.notes, ...b.notes],
   };
 }
@@ -384,14 +385,14 @@ export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: nu
 }
 
 /** Одной операцией фиксирует награду комнаты в профиле. */
-export function commitRoom(p: Profile, roll: Roll, hero: HeroId): Reward {
+export function commitRoom(p: Profile, roll: Roll, hero: HeroId, hunt = { id: heroFocus(p), depth: p.horizon, risky: false }): Reward {
   const { eff } = roll;
   // Уникальный номер встречи: повторная загрузка не выдаёт награду ещё раз.
   if (p.lastEnc === roll.enc) return emptyReward(); p.lastEnc = roll.enc;
   const r = { ...roll.r, notes: [...roll.r.notes] };
-  const mastery = awardHeroMastery(p, hero, roll.kind);
-  r.heroXp = mastery.gain;
-  if (mastery.rankedUp) r.notes.push(`${HEROES[hero].name}: ранг ${mastery.rank}${mastery.rank === SPEC_RANK ? ' · доступны специализации' : ''}.`);
+  r.heroXp = awardHeroMastery(p, hero, roll.kind, hunt.depth);
+  const shards = awardHeroShards(p, hunt.id, roll.kind, hunt.depth, hunt.risky);
+  if (shards) { r.heroShards = shards; r.shardHero = hunt.id; }
   if (eff.gift) p.flags.gift = true; if (eff.forge) p.flags.forge = true;
   if (eff.firstBook) p.flags.firstBook = true; if (eff.learn && p.books[eff.learn].rank === 0) p.books[eff.learn].rank = 1;
   if (eff.pity) {

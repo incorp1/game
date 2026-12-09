@@ -1,4 +1,4 @@
-import { HEROES, HERO_IDS, heroBuild, heroEffect, heroOpen, readHeroBuild } from './heroes';
+import { HEROES, heroBuild, heroEffect, heroFocus, readHeroBuild } from './heroes';
 import { useEffect, useRef, useState } from 'react';
 import { Engine, H, W, ROWS, setRows, PERKS, ATTACK_NAMES, LESSONS, makeRoom, NODE_KINDS, loadSprites, perkOptions, type Hud, type RoomSpec } from './engine';
 import { sfx, unlockAudio } from './sfx';
@@ -30,6 +30,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   const taken = useRef(new Set<string>(resume?.perks ?? []));
   const p = profile;
   const [build] = useState(() => resume && !training ? readHeroBuild(resume.hero) : heroBuild(p, p.activeHero));
+  const [focus] = useState(() => resume?.heroFocus ?? heroFocus(p));
   const hero = HEROES[build.id];
   const roll = useRef<Roll | null>(null);
   const [horizon] = useState(training ? trainingHorizon ?? p.horizon : resume?.h ?? p.horizon);
@@ -47,7 +48,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   /** Снимок на границе комнаты: приёмы, здоровье и предопределённый дроп. */
   const snap = (n: number, cleared: boolean, t: Reward = totalRef.current) => {
     if (training) return; const e = eng.current!;
-    p.run = { hero: build, h: horizon, route, seed, junction: junction.current, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, flask: e.flask, roll: cleared ? null : roll.current, total: t };
+    p.run = { hero: build, heroFocus: focus, h: horizon, route, seed, junction: junction.current, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, flask: e.flask, roll: cleared ? null : roll.current, total: t };
     saveProfile(p);
   };
   const startRoom = (spec: RoomSpec, saved?: Roll | null) => {
@@ -91,10 +92,9 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
         }
         p.stats.kills = (p.stats.kills ?? 0) + kills;
         const kind = encounter.kind;
-        const r = commitRoom(p, encounter, build.id);
+        const r = commitRoom(p, encounter, build.id, { id: focus, depth: horizon, risky: route !== 'standard' });
         const cn = contractEvent(p, { wallKills: e.wallKills }); if (cn) r.notes.push(cn);
         if (kind === 'boss') {
-          const locked = HERO_IDS.filter((id) => !heroOpen(p, id));
           if (route === 'ricochet' || route === 'siege') {
             const bonus = route === 'ricochet' ? 1 : 2;
             p[B.mat] += bonus; r[B.mat] += bonus;
@@ -106,7 +106,6 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
           const seenBefore = !!p.flags[B.seen]; p.flags[B.seen] = true;
           const cb = contractEvent(p, { boss: biome, seenBefore, flaskUsed: e.flaskUsed }); if (cb) r.notes.push(cb);
           if (p.horizon === p.maxHorizon && p.maxHorizon < MAX_OPEN_HORIZON) { p.maxHorizon++; p.horizon = p.maxHorizon; }
-          for (const id of locked) if (heroOpen(p, id)) r.notes.push(`Открыт герой: ${HEROES[id].name}.`);
         }
         const nt = mergeReward(totalRef.current, r); totalRef.current = nt;
         if (kind === 'boss') { p.run = null; saveProfile(p); }
@@ -322,6 +321,7 @@ function GainLine({ r, title = 'Комната зачищена', showMastery = 
     r.coins && `${r.coins} мон.`, r.ore && `${r.ore} руды`, r.scrolls && `${r.scrolls} свит.`, r.pages && `${r.pages} стр.`,
     r.horns && `${r.horns} рог`, r.leaves && `${r.leaves} жив. стр.`, r.tongues && `${r.tongues} бронз. язык`, r.potions && `${r.potions} зелье`, r.xp && `${r.xp} опыта`, r.items.length && `${r.items.length} вещ.`,
     showMastery && !!r.heroXp && `+${r.heroXp} мастерства`,
+    !!r.heroShards && r.shardHero && `+${r.heroShards} оск. · ${HEROES[r.shardHero].name}`,
   ].filter(Boolean);
   return <div className="text-xs text-[#a59d92]"><span className="text-[#ece6da]">{title}:</span> {parts.join(' · ') || '—'}</div>;
 }

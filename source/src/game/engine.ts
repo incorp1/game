@@ -1,4 +1,4 @@
-import { HeroAbility, HEROES, STARTER, type HeroBuild } from './heroes';
+import { HeroAbility, HEROES, HERO_IDS, heroArt, STARTER, type HeroBuild } from './heroes';
 // Боевой движок: один 2D-холст, мир 12×16 клеток, фиксированный шаг 1/30 с.
 import { dmgMulH, hpMul, biomeOf, lawsOf, Q_COLORS, type HeroStats, type DropVis, type Biome, type Law, type BowStyle, type Route } from './model';
 import { sfx } from './sfx';
@@ -6,7 +6,8 @@ import { sfx } from './sfx';
 const SPR: Record<string, HTMLImageElement> = {};
 export function loadSprites() {
   const add = (k: string, src: string) => { if (SPR[k]) return; const i = new Image(); i.src = src; SPR[k] = i; };
-  for (const n of ['hero', 'salt', 'moth', 'watcher', 'root', 'binder', 'bull', 'mother', 'copper', 'bell']) add(n, `./assets/spr/${n}.png`);
+  for (const n of ['salt', 'moth', 'watcher', 'root', 'binder', 'bull', 'mother', 'copper', 'bell']) add(n, `./assets/spr/${n}.png`);
+  for (const id of HERO_IDS) add(id, heroArt(id));
   for (const n of ['coin', 'ore', 'scroll', 'page', 'horn', 'livepage', 'potion', 'tongue']) add('i_' + n, `./assets/ui/${n}.png`);
 }
 const ok = (i?: HTMLImageElement) => !!i && i.complete && i.naturalWidth > 0;
@@ -962,8 +963,11 @@ export class Engine {
         for (let i = 0; i < 4; i++) { const a = t + (i * Math.PI) / 2; g.fillText(this.engr.rune, Math.cos(a) * 20, Math.sin(a) * 20); }
         g.restore(); g.globalAlpha = 1; g.textBaseline = 'alphabetic';
       }
-      if (ok(SPR.hero)) {
-        g.save(); g.translate(h.x * C, h.y * C); g.rotate(h.aim + Math.PI / 2); const bob = h.still === 0 ? 1 + Math.sin(performance.now() / 70) * 0.06 : 1; g.drawImage(SPR.hero, -17 * bob, -17 * bob, 34 * bob, 34 * bob); g.restore();
+      const outfit = SPR[this.ability.build.id];
+      if (ok(outfit)) {
+        const bob = h.still === 0 ? 1 + Math.sin(performance.now() / 70) * 0.05 : 1;
+        const size = 38 * bob;
+        g.drawImage(outfit, h.x * C - size / 2, h.y * C - size * 0.61, size, size);
       } else {
         g.fillStyle = '#f2b544'; g.beginPath(); g.arc(h.x * C, h.y * C, 0.3 * C, 0, Math.PI * 2); g.fill();
         g.strokeStyle = '#ece6da'; g.lineWidth = 2; g.beginPath(); g.arc(h.x * C, h.y * C, 0.42 * C, h.aim - 0.8, h.aim + 0.8); g.stroke();

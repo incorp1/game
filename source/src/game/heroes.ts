@@ -4,42 +4,51 @@ export const HERO_IDS = ['marksman', 'warden', 'scout', 'huntress'] as const;
 export type HeroId = typeof HERO_IDS[number];
 export type HeroSpec = 'power' | 'tempo';
 export interface HeroBuild { id: HeroId; rank: number; spec: HeroSpec | null }
+export interface HeroRecord extends HeroBuild { xp: number; shards: number; open: boolean }
+export interface HeroArchive { focus: HeroId; entries: Partial<Record<HeroId, HeroRecord>> }
 export interface HeroProgress { xp: number; spec: HeroSpec | null }
 
-const RANK_XP = [0, 4, 12, 24] as const;
+const RANK_XP = [0, 12, 36, 80, 150, 245] as const;
+const RANK_SHARDS = [4, 9, 16, 26, 40] as const;
+const OLD_XP = [0, 4, 12, 24] as const;
 export const MAX_HERO_RANK = RANK_XP.length;
 export const SPEC_RANK = 3;
-export const MAX_HERO_XP = RANK_XP[RANK_XP.length - 1];
+const MAX_HERO_XP = RANK_XP[MAX_HERO_RANK - 1];
+const SHARD_CAP = 9999;
 export const STARTER: HeroBuild = { id: 'marksman', rank: 1, spec: null };
 
+export const RARITIES = {
+  common: { label: 'Обычный', color: '#d5c7ac', rune: 'I' },
+  rare: { label: 'Редкий', color: '#98c9e7', rune: 'II' },
+  epic: { label: 'Эпический', color: '#d5ade6', rune: 'III' },
+  legendary: { label: 'Легендарный', color: '#f4be68', rune: 'IV' },
+};
 type RosterEntry = {
-  name: string; role: string; sigil: string; color: string; skill: string;
-  specs: [string, string]; goal?: { label: string; need: number; current: (p: Profile) => number };
+  name: string; short: string; role: string; sigil: string; color: string; skill: string;
+  rarity: keyof typeof RARITIES; cost: number; specs: [string, string];
 };
 export const HEROES: Record<HeroId, RosterEntry> = {
-  marksman: { name: 'Маячный стрелок', role: 'Ровный урон', sigil: '✦', color: '#f2b544', skill: 'Маячная вспышка', specs: ['Яркое пламя', 'Быстрый фитиль'] },
-  warden: { name: 'Соляной дозорный', role: 'Защита от ошибок', sigil: '⬡', color: '#a8d7fb', skill: 'Соляной заслон', specs: ['Крепкая соль', 'Новая кладка'], goal: { label: 'Разблокируй этаж 2', need: 2, current: (p) => p.maxHorizon } },
-  scout: { name: 'Следопыт корней', role: 'Перебежки', sigil: '❧', color: '#a5d6a0', skill: 'Корневой импульс', specs: ['Глубокий корень', 'Лёгкий шаг'], goal: { label: 'Разблокируй этаж 4', need: 4, current: (p) => p.maxHorizon } },
-  huntress: { name: 'Звонкая охотница', role: 'Фокус на одной цели', sigil: '◎', color: '#ddbcf3', skill: 'Точный раскол', specs: ['Глубокий раскол', 'Быстрая пристрелка'], goal: { label: 'Разблокируй этаж 6', need: 6, current: (p) => p.maxHorizon } },
+  marksman: { name: 'Маячный стрелок', short: 'Стрелок', role: 'Стабильный урон', sigil: '✦', color: '#f2b544', skill: 'Маячная вспышка', rarity: 'common', cost: 0, specs: ['Яркое пламя', 'Быстрый фитиль'] },
+  warden: { name: 'Соляной дозорный', short: 'Дозорный', role: 'Выживание', sigil: '⬡', color: '#a8d7fb', skill: 'Соляной заслон', rarity: 'rare', cost: 12, specs: ['Крепкая соль', 'Новая кладка'] },
+  scout: { name: 'Следопыт корней', short: 'Следопыт', role: 'Урон после перебежек', sigil: '❧', color: '#b6dc93', skill: 'Корневой импульс', rarity: 'epic', cost: 28, specs: ['Глубокий корень', 'Лёгкий шаг'] },
+  huntress: { name: 'Звонкая охотница', short: 'Охотница', role: 'Дуэль с боссом', sigil: '◎', color: '#f0b58b', skill: 'Точный раскол', rarity: 'legendary', cost: 54, specs: ['Глубокий раскол', 'Быстрая пристрелка'] },
 };
 
 const isId = (x: unknown): x is HeroId => HERO_IDS.some((id) => id === x);
 const cleanSpec = (x: unknown): HeroSpec | null => x === 'power' || x === 'tempo' ? x : null;
 const int = (x: unknown, min: number, max: number) => typeof x === 'number' && Number.isFinite(x) ? Math.max(min, Math.min(max, Math.floor(x))) : min;
-export const heroRank = (xp: number) => RANK_XP.filter((threshold) => xp >= threshold).length || 1;
+const blank = (id: HeroId): HeroRecord => ({ id, open: id === STARTER.id, rank: 1, xp: 0, shards: 0, spec: null });
+const archive = (p: Profile): HeroArchive => (p.heroArchive ??= { focus: 'warden', entries: {} });
+export const heroFocus = (p: Profile): HeroId => p.heroArchive?.focus ?? 'warden';
+export const heroProgress = (p: Profile, id: HeroId): HeroRecord => p.heroArchive?.entries[id] ?? blank(id);
+export const heroOpen = (p: Profile, id: HeroId) => heroProgress(p, id).open;
 export const rankGoal = (rank: number) => RANK_XP[rank] ?? MAX_HERO_XP;
-export const heroOpen = (p: Profile, id: HeroId) => {
-  const goal = HEROES[id].goal;
-  return !goal || goal.current(p) >= goal.need;
-};
-export function heroProgress(p: Profile, id: HeroId): HeroProgress {
-  const saved = p.heroMastery?.[id];
-  const xp = int(saved?.xp, 0, MAX_HERO_XP);
-  return { xp, spec: heroRank(xp) >= SPEC_RANK ? cleanSpec(saved?.spec) : null };
-}
+export const rankShardCost = (rank: number) => RANK_SHARDS[rank - 1] ?? 0;
+export const heroArt = (id: HeroId) => `./assets/spr/${id}.svg`;
+
 export function heroBuild(p: Profile, id: HeroId): HeroBuild {
-  const { xp, spec } = heroProgress(p, id);
-  return { id, rank: heroRank(xp), spec };
+  const { rank, spec } = heroProgress(p, id);
+  return { id, rank, spec };
 }
 export function readHeroBuild(build: HeroBuild | undefined): HeroBuild {
   if (!isId(build?.id)) return { ...STARTER };
@@ -47,48 +56,109 @@ export function readHeroBuild(build: HeroBuild | undefined): HeroBuild {
   return { id: build.id, rank, spec: rank >= SPEC_RANK ? cleanSpec(build.spec) : null };
 }
 export function migrateHeroes(p: Profile) {
+  const previous = p.heroArchive;
+  const oldFloors = [1, 2, 4, 6];
+  const entries: HeroArchive['entries'] = {};
+  for (const [index, id] of HERO_IDS.entries()) {
+    const source = previous?.entries?.[id];
+    const record = blank(id);
+    if (previous) {
+      record.open ||= source?.open === true;
+      record.shards = int(source?.shards, 0, SHARD_CAP);
+      if (record.open) {
+        record.rank = int(source?.rank, 1, MAX_HERO_RANK);
+        record.xp = Math.max(RANK_XP[record.rank - 1], int(source?.xp, 0, MAX_HERO_XP));
+        record.spec = record.rank >= SPEC_RANK ? cleanSpec(source?.spec) : null;
+      }
+    } else if (p.maxHorizon >= oldFloors[index]) {
+      const legacy = p.heroMastery?.[id];
+      const xp = int(legacy?.xp, 0, OLD_XP[OLD_XP.length - 1]);
+      const rank = OLD_XP.filter((threshold) => xp >= threshold).length;
+      const start = OLD_XP[rank - 1];
+      const share = rank < OLD_XP.length ? (xp - start) / (OLD_XP[rank] - start) : 0;
+      record.open = true;
+      record.rank = rank;
+      record.xp = RANK_XP[rank - 1] + Math.floor(share * (rankGoal(rank) - RANK_XP[rank - 1]));
+      record.spec = rank >= SPEC_RANK ? cleanSpec(legacy?.spec) : null;
+    }
+    entries[id] = record;
+  }
+  const firstLocked = HERO_IDS.find((id) => !entries[id]?.open) ?? STARTER.id;
+  p.heroArchive = { focus: isId(previous?.focus) ? previous.focus : firstLocked, entries };
+  delete p.heroMastery;
   p.activeHero = isId(p.activeHero) && heroOpen(p, p.activeHero) ? p.activeHero : STARTER.id;
-  p.heroMastery = Object.fromEntries(HERO_IDS.filter((id) => heroOpen(p, id)).map((id) => [id, heroProgress(p, id)]));
   if (p.run) {
     const build = readHeroBuild(p.run.hero);
     p.run.hero = heroOpen(p, build.id) ? build : { ...STARTER };
+    p.run.heroFocus = isId(p.run.heroFocus) ? p.run.heroFocus : p.heroArchive.focus;
   }
 }
+
+export function setHeroFocus(p: Profile, id: HeroId) { archive(p).focus = id; return null; }
+export function unlockHero(p: Profile, id: HeroId) {
+  const record = heroProgress(p, id);
+  if (record.open) return 'Герой уже открыт.';
+  const cost = HEROES[id].cost;
+  if (record.shards < cost) return `Не хватает осколков: ${cost - record.shards}.`;
+  archive(p).entries[id] = { ...record, open: true, shards: record.shards - cost };
+  return null;
+}
+export function rankUpHero(p: Profile, id: HeroId) {
+  const record = heroProgress(p, id);
+  if (!record.open) return 'Сначала открой героя.';
+  if (record.rank >= MAX_HERO_RANK) return 'Достигнут максимальный ранг.';
+  if (record.xp < rankGoal(record.rank)) return 'Не хватает мастерства.';
+  const cost = rankShardCost(record.rank);
+  if (record.shards < cost) return 'Не хватает осколков.';
+  archive(p).entries[id] = { ...record, rank: record.rank + 1, shards: record.shards - cost };
+  return null;
+}
 export function equipHero(p: Profile, id: HeroId) {
-  if (!heroOpen(p, id)) return 'Сначала выполни условие открытия.';
+  if (!heroOpen(p, id)) return 'Сначала собери осколки и открой героя.';
   p.activeHero = id;
   return null;
 }
 export function specializeHero(p: Profile, id: HeroId, spec: HeroSpec) {
   const current = heroProgress(p, id);
-  if (!heroOpen(p, id) || heroRank(current.xp) < SPEC_RANK) return 'Нужен ранг 3.';
-  p.heroMastery[id] = { ...current, spec };
+  if (!current.open || current.rank < SPEC_RANK) return 'Нужен ранг 3.';
+  archive(p).entries[id] = { ...current, spec };
   return null;
 }
-export function awardHeroMastery(p: Profile, id: HeroId, kind: 'fight' | 'elite' | 'boss' | 'rest') {
-  const { xp, spec } = heroProgress(p, id);
-  const next = Math.min(MAX_HERO_XP, xp + ({ rest: 0, fight: 1, elite: 2, boss: 3 }[kind]));
-  p.heroMastery[id] = { xp: next, spec };
-  return { gain: next - xp, rank: heroRank(next), rankedUp: heroRank(next) > heroRank(xp) };
+export type EncounterKind = 'fight' | 'elite' | 'boss';
+export function awardHeroMastery(p: Profile, id: HeroId, kind: EncounterKind, depth: number) {
+  const record = heroProgress(p, id);
+  if (!record.open) return 0;
+  const gain = depth >= 7 ? { fight: 1, elite: 3, boss: 6 }[kind] : { fight: 1, elite: 2, boss: 4 }[kind];
+  const xp = Math.min(MAX_HERO_XP, record.xp + gain);
+  archive(p).entries[id] = { ...record, xp };
+  return xp - record.xp;
+}
+export function awardHeroShards(p: Profile, id: HeroId, kind: EncounterKind, depth: number, risky: boolean) {
+  if (kind === 'fight') return 0;
+  const record = heroProgress(p, id);
+  const gain = kind === 'elite' ? 1 : 2 + Number(depth >= 4) + Number(depth >= 8) + Number(risky);
+  const shards = Math.min(SHARD_CAP, record.shards + gain);
+  archive(p).entries[id] = { ...record, shards };
+  return shards - record.shards;
 }
 
 export function heroTuning({ id, rank, spec }: HeroBuild) {
   const power = spec === 'power'; const tempo = spec === 'tempo';
   const r = rank - 1;
   switch (id) {
-    case 'marksman': return { threshold: tempo ? 3 : 4, power: 45 + r * 10 + (power ? 25 : 0) };
-    case 'warden': return { threshold: tempo ? 5 : 7, power: 35 + r * 6 + (power ? 18 : 0) };
-    case 'scout': return { threshold: tempo ? 2 : 3, power: 60 + r * 12 + (power ? 30 : 0) };
-    case 'huntress': return { threshold: tempo ? 2 : 3, power: 55 + r * 10 + (power ? 25 : 0) };
+    case 'marksman': return { threshold: tempo ? 3 : 4, power: 48 + r * 8 + (power ? 24 : 0) };
+    case 'warden': return { threshold: tempo ? 5 : 7, power: 38 + r * 5 + (power ? 16 : 0) };
+    case 'scout': return { threshold: tempo ? 2 : 3, power: 72 + r * 10 + (power ? 28 : 0) };
+    case 'huntress': return { threshold: tempo ? 2 : 3, power: 84 + r * 12 + (power ? 30 : 0) };
   }
 }
 export function heroEffect(build: HeroBuild) {
   const { threshold, power } = heroTuning(build);
   switch (build.id) {
     case 'marksman': return `Каждый ${threshold}-й залп: главная стрела наносит +${power}% урона.`;
-    case 'warden': return `При попадании по тебе: входящий урон −${power}% до щита, не чаще раза в ${threshold} с.`;
+    case 'warden': return `Снижает урон от попадания на ${power}% до щита, не чаще раза в ${threshold} с.`;
     case 'scout': return `Пройди ${threshold} кл.: главная стрела следующего залпа наносит +${power}% урона.`;
-    case 'huntress': return `Каждое ${threshold}-е попадание главной стрелой подряд по той же цели: +${power}% урона. Попадание по другой цели начинает новую серию.`;
+    case 'huntress': return `Каждое ${threshold}-е попадание главной стрелой по той же цели наносит +${power}% урона. Смена цели сбрасывает серию.`;
   }
 }
 

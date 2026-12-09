@@ -1,5 +1,5 @@
 import HeroRoster from './HeroRoster';
-import { HEROES, heroBuild, readHeroBuild } from './heroes';
+import { HEROES, heroArt, heroBuild, heroFocus, readHeroBuild } from './heroes';
 import { useState } from 'react';
 import {
   ROUTES, BOW_STYLES, TROPHY_COST, craftTrophy, trophyProgress, type Biome, type Route, type BowStyle, BASES, SLOTS, SLOT_NAMES, SLOT_PROPS, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
@@ -133,8 +133,8 @@ function RunTab({ p, onStart, act, onHeroes }: { p: Profile; onStart: Start; act
         ))}
       </div>
       <button type="button" onClick={onHeroes} aria-label="Выбрать героя" className="relative mt-2 flex min-h-11 w-full items-center gap-2 rounded-md border border-[#3a3440] bg-[#1d1a20] px-2 text-left">
-        <span aria-hidden="true" className="w-6 text-center text-lg" style={{ color: hero.color }}>{hero.sigil}</span>
-        <span className="min-w-0 flex-1 text-xs"><b className="block" style={{ color: hero.color }}>{hero.name}</b><span className="text-[#cbbdaf]">Ранг {build.rank} · новый забег</span></span>
+        <img src={heroArt(build.id)} alt="" className="h-9 w-9 shrink-0" />
+        <span className="min-w-0 flex-1 text-xs"><b className="block" style={{ color: hero.color }}>{hero.name} · ранг {build.rank}</b><span className="text-[#cbbdaf]">Розыск: {HEROES[heroFocus(p)].name}</span></span>
         <span aria-hidden="true" className="text-lg text-[#f2b544]">›</span>
       </button>
       {saved && <p className="mt-2 text-xs text-[#cbbdaf]">В сохранённом забеге: {HEROES[saved.id].name} · ранг {saved.rank}</p>}
