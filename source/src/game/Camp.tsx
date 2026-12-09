@@ -1,5 +1,7 @@
 import HeroRoster from './HeroRoster';
-import { HEROES, heroArt, heroBuild, heroFocus, readHeroBuild } from './heroes';
+import { HEROES, heroArt, heroBuild, heroFocus, heroPortrait, readHeroBuild } from './heroes';
+import * as Dialog from '@radix-ui/react-dialog';
+import './inventory.css';
 import { useState } from 'react';
 import {
   ROUTES, BOW_STYLES, TROPHY_COST, craftTrophy, trophyProgress, type Biome, type Route, type BowStyle, BASES, SLOTS, SLOT_NAMES, SLOT_PROPS, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
@@ -231,63 +233,60 @@ function ItemDetails({ it, p }: { it: Item; p: Profile }) {
 function GearTab({ p, act }: { p: Profile; act: Act }) {
   const [sel, setSel] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | Slot>('all');
+  const [sort, setSort] = useState<'rarity' | 'recent'>('rarity');
   const [confirm, setConfirm] = useState(false);
   const st = heroStats(p);
-  const bag = p.items.filter((i) => !isEquipped(p, i.id) && (filter === 'all' || baseOf(i.base).slot === filter)).sort((a, b) => b.q - a.q || b.sharp - a.sharp);
+  const unequipped = p.items.filter((i) => !isEquipped(p, i.id));
+  const bag = unequipped.filter((i) => filter === 'all' || baseOf(i.base).slot === filter).reverse();
+  if (sort === 'rarity') bag.sort((a, b) => b.q - a.q || b.sharp - a.sharp || b.temper - a.temper);
   const it = findItem(p, sel);
-  const cells = Math.max(24, Math.ceil(bag.length / 6) * 6);
-  return (<>
-    <Card className="!p-2">
-      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-        <div className="space-y-1.5">{(['weapon', 'armor', 'boots'] as Slot[]).map((s) => <SlotCell key={s} label={SLOT_NAMES[s]} it={findItem(p, p.equip[s])} sel={sel === p.equip[s]} onClick={() => { setSel(p.equip[s]); setConfirm(false); }} />)}</div>
-        <div className="flex w-[92px] flex-col items-center">
-          <img src="./assets/spr/hero.png" alt="Стрелок" className="h-20 w-20 [image-rendering:pixelated]" />
-          <div className="mt-1 w-full space-y-0.5 text-[10.5px] text-[#a59d92]">
-            <div className="flex justify-between"><span>ATK</span><b className="text-[#ece6da]">{st.dmg.toFixed(0)}</b></div>
-            <div className="flex justify-between"><span>HP</span><b className="text-[#ece6da]">{st.maxHp}</b></div>
-            <div className="flex justify-between"><span>DEF</span><b className="text-[#ece6da]">{st.armor}</b></div>
-            <div className="flex justify-between"><span>CRIT</span><b className="text-[#ece6da]">{Math.round(st.crit * 100)}%</b></div>
+  const equipped = !!it && isEquipped(p, it.id);
+  const replacement = !!it && !!p.equip[baseOf(it.base).slot];
+  const openItem = (id: string) => { setConfirm(false); setSel(id); };
+  const closeItem = () => { setConfirm(false); setSel(null); };
+
+  return <section className="inv" aria-label="Инвентарь">
+    <div className="inv-loadout">
+      <img className="inv-hero" src={heroPortrait(p.activeHero)} alt="" />
+      <div className="inv-title"><span>ЭКИПИРОВКА</span><h2 className="font-display">{HEROES[p.activeHero].name}</h2></div>
+      <dl className="inv-stats">{([['Урон', st.dmg.toFixed(0)], ['Здоровье', st.maxHp], ['Защита', st.armor], ['Крит', `${Math.round(st.crit * 100)}%`]] as const).map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+      <div className="inv-slots" aria-label="Слоты экипировки">{SLOTS.map((slot) => {
+        const item = findItem(p, p.equip[slot]);
+        return <button key={slot} type="button" aria-label={`${SLOT_NAMES[slot]}: ${item ? itemName(item) : 'пусто, показать предметы'}`} onClick={() => item ? openItem(item.id) : setFilter(slot)} style={{ borderColor: item ? Q_COLORS[item.q] : undefined }}>
+          <span className={item ? '' : 'opacity-45'}><ItemImg s={27} base={item?.base ?? BASES.find((b) => b.slot === slot)!.id} /></span><b>{SLOT_NAMES[slot]}</b>
+        </button>;
+      })}</div>
+    </div>
+    <div className="inv-bag">
+      <header><div><h2 className="font-display">Сумка</h2><p>В сумке: {unequipped.length}</p></div><label>Порядок<select aria-label="Порядок предметов" value={sort} onChange={(e) => setSort(e.target.value === 'recent' ? 'recent' : 'rarity')}><option value="rarity">По редкости</option><option value="recent">Сначала новые</option></select></label></header>
+      <div className="inv-filters" role="group" aria-label="Категория предметов">{(['all', ...SLOTS] as const).map((slot) => <button key={slot} type="button" aria-pressed={filter === slot} onClick={() => setFilter(slot)}>{slot === 'all' ? 'Все' : SLOT_NAMES[slot]}</button>)}</div>
+      {bag.length ? <div className="inv-grid">{bag.map((item) => <button key={item.id} type="button" className="inv-item" style={{ borderColor: Q_COLORS[item.q] }} aria-label={`${itemName(item)}${item.sharp ? ` +${item.sharp}` : ''}, ${Q_NAMES[item.q]}`} onClick={() => openItem(item.id)}>
+        <ItemImg base={item.base} s={36} />{item.sharp > 0 && <em>+{item.sharp}</em>}<b style={{ color: Q_COLORS[item.q] }}>{itemName(item)}</b>
+      </button>)}</div> : <p className="inv-empty">{filter === 'all' ? 'Новые предметы появятся здесь после боя или крафта.' : 'В этой категории пока пусто.'}</p>}
+    </div>
+    <details className="inv-resources"><summary>Материалы и расходники</summary><div>{([['potion', p.potions, 'Зелья'], ['ore', p.ore, 'Руда'], ['dust', p.dust, 'Пыль'], ['scroll', p.scrolls, 'Свитки'], ['page', p.pages, 'Страницы'], ['horn', p.horns, 'Соляной рог'], ['livepage', p.leaves, 'Живая страница'], ['tongue', p.tongues, 'Бронзовый язык']] as const).map(([key, count, name]) => <span key={key} title={name}><Ico n={key} s={20} />{count}<small>{name}</small></span>)}</div></details>
+    <Dialog.Root open={!!it} onOpenChange={(open) => { if (!open) closeItem(); }}>
+      {it && <Dialog.Portal>
+        <Dialog.Overlay className="inv-overlay" />
+        <Dialog.Content className="inv-sheet" onCloseAutoFocus={(e) => e.preventDefault()}>
+          <div className="inv-sheet-head"><Dialog.Title>Карточка предмета</Dialog.Title><Dialog.Close className="btn-sec" aria-label="Закрыть карточку">×</Dialog.Close></div>
+          <Dialog.Description className="sr-only">Свойства, сравнение и действия с предметом</Dialog.Description>
+          <div className="inv-sheet-scroll"><ItemDetails it={it} p={p} /><Compare p={p} it={it} /></div>
+          <div className="inv-actions">
+            <button className={equipped ? 'btn-sec' : 'btn-primary'} onClick={() => {
+              act(() => { p.equip[baseOf(it.base).slot] = equipped ? null : it.id; return null; }, equipped ? 'Предмет снят' : 'Предмет экипирован');
+              closeItem();
+            }}>{equipped ? 'Снять' : replacement ? 'Заменить' : 'Надеть'}</button>
+            {!equipped && p.flags.forge && <button className="btn-sec" onClick={() => {
+              if (!confirm) { setConfirm(true); return; }
+              act(() => disassemble(p, it.id), `+${dustValue(it)} пыли`); closeItem();
+            }}>{confirm ? 'Подтвердить разбор' : `Разобрать · ${dustValue(it)} пыли`}</button>}
+            {confirm && <button className="btn-sec" onClick={() => setConfirm(false)}>Отмена</button>}
           </div>
-        </div>
-        <div className="space-y-1.5">{(['ring', 'amulet'] as Slot[]).map((s) => <SlotCell key={s} label={SLOT_NAMES[s]} it={findItem(p, p.equip[s])} sel={sel === p.equip[s]} onClick={() => { setSel(p.equip[s]); setConfirm(false); }} />)}</div>
-      </div>
-    </Card>
-    <div className="grid grid-cols-8 gap-1 rounded-lg bg-[#1d1a20] p-1">
-      {([['potion', p.potions, 'Зелья'], ['ore', p.ore, 'Руда'], ['dust', p.dust, 'Пыль'], ['scroll', p.scrolls, 'Свитки'], ['page', p.pages, 'Страницы'], ['horn', p.horns, 'Соляной рог'], ['livepage', p.leaves, 'Живая страница'], ['tongue', p.tongues, 'Бронзовый язык']] as [string, number, string][]).map(([k, v, n]) => (
-        <span key={k} aria-label={n} className="flex flex-col items-center rounded bg-[#27232b] py-0.5"><Res n={k} s={20} className="flex-col !gap-0" v={<span className="text-[10.5px] font-semibold leading-tight">{v}</span>} /></span>
-      ))}
-    </div>
-    <div className="flex gap-1 overflow-x-auto">
-      {(['all', ...SLOTS] as const).map((f) => (
-        <button key={f} onClick={() => setFilter(f)} aria-label={f === 'all' ? 'Все' : SLOT_NAMES[f]} className={`flex h-9 min-w-9 flex-1 items-center justify-center rounded-md text-[11px] font-semibold ${filter === f ? 'bg-[#ece6da] text-[#121014]' : 'bg-[#27232b] text-[#a59d92]'}`}>{f === 'all' ? 'Все' : <span className={filter === f ? '' : 'opacity-70'}><ItemImg base={BASES.find((b) => b.slot === f)!.id} s={22} /></span>}</button>
-      ))}
-    </div>
-    <div className="grid grid-cols-6 gap-1">
-      {Array.from({ length: cells }, (_, i) => bag[i]
-        ? <SlotCell key={bag[i].id} it={bag[i]} sel={sel === bag[i].id} onClick={() => { setSel(bag[i].id); setConfirm(false); }} />
-        : <div key={'e' + i} className="aspect-square rounded-md border-2 border-[#221e26] bg-[#18151b]" />)}
-    </div>
-    {it && (
-      <div className="fixed inset-0 z-40 flex items-end bg-black/40" onClick={() => setSel(null)}>
-      <div className="relative w-full rounded-t-xl border-t border-[#3a3440] bg-[#1d1a20] p-2.5 pb-4 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-        <button aria-label="Закрыть" onClick={() => setSel(null)} className="absolute right-1 top-1 flex h-9 w-9 items-center justify-center text-[18px] text-[#6f675f]">×</button>
-        <ItemDetails it={it} p={p} />
-        <Compare p={p} it={it} />
-        <div className="mt-2 grid grid-cols-2 gap-1.5">
-          {isEquipped(p, it.id)
-            ? <button className="btn-sec" onClick={() => { setSel(null); act(() => { p.equip[baseOf(it.base).slot] = null; return null; }, 'Снято'); }}>Снять</button>
-            : <button className="btn-primary" onClick={() => { setSel(null); act(() => { p.equip[baseOf(it.base).slot] = it.id; return null; }, '✓'); }}>Надеть</button>}
-          {!isEquipped(p, it.id) && p.flags.forge
-            ? <button className={`btn-sec ${confirm ? '!border-[#d9543f] !text-[#d9543f]' : ''}`} onClick={() => {
-                if (it.q >= 2 && !confirm) { setConfirm(true); return; }
-                const d = dustValue(it); setSel(null); setConfirm(false); act(() => disassemble(p, it.id), `+${d} пыли`);
-              }}>{confirm ? 'Точно?' : <span className="inline-flex items-center gap-1">Разобрать <Ico n="dust" s={14} />{dustValue(it)}</span>}</button>
-            : <span />}
-        </div>
-      </div>
-      </div>
-    )}
-  </>);
+        </Dialog.Content>
+      </Dialog.Portal>}
+    </Dialog.Root>
+  </section>;
 }
 
 function ForgeTab({ p, act }: { p: Profile; act: Act }) {

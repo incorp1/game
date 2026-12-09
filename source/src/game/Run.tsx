@@ -249,8 +249,11 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
               <h2 className="font-display text-xl">Пауза</h2>
               <div className="mt-2 rounded border border-[#3a3440] p-2 text-xs text-[#cbbdaf]"><b style={{ color: hero.color }}>{hero.name} · ранг {build.rank}</b><p className="mt-1">{heroEffect(build)}</p></div>
               <button className="btn-primary mt-4 w-full" onClick={() => setOv({ k: 'none' })}>Продолжить</button>
-              <button className="btn-sec mt-2 w-full" onClick={() => onExit(p)}>{training ? 'На базу' : 'На базу · сохранить забег'}</button>
-              {!training && <p className="mt-2 text-xs text-[#a59d92]">При возвращении текущая комната начнётся заново. Добыча пройденных комнат сохранена.</p>}
+              <button className="btn-sec mt-2 w-full" onClick={() => {
+                if (!training) { p.run = null; saveProfile(p); }
+                onExit(p);
+              }}>На базу</button>
+              {!training && <p className="mt-2 text-xs text-[#cbbdaf]">Выход завершит забег. Уже полученная добыча останется у вас.</p>}
             </>)}
             {ov.k === 'junction' && (<>
               <h2 className="font-display text-xl">Развилка</h2>
