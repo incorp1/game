@@ -9,6 +9,7 @@ export function unlockAudio() {
 const SPEC: Record<string, [number, number, number, OscillatorType, number]> = {
   // частота, конечная частота, длительность, форма, громкость
   shot: [880, 520, 0.06, 'triangle', 0.05], kill: [300, 120, 0.12, 'square', 0.05], hurt: [160, 60, 0.18, 'sawtooth', 0.08],
+  block: [530, 260, 0.08, 'triangle', 0.045], break: [900, 390, 0.12, 'square', 0.035],
   bell: [660, 640, 0.45, 'sine', 0.09], coin: [1200, 1600, 0.08, 'sine', 0.05], win: [520, 1040, 0.5, 'triangle', 0.08],
 };
 export function sfx(k: string) {

@@ -72,14 +72,15 @@ interface Enemy {
   shield: number; attacks: number; marks: number; dot: number; dotT: number;
   flash?: number; reverse?: boolean; charges: number; back: boolean; ax: number; ay: number; hitHero: boolean; slow: number; link: number;
 }
-interface Arrow { x: number; y: number; vx: number; vy: number; dist: number; dmg: number; crit: boolean; pierce: number; hit: Set<number>; target: number; ranged: number }
+interface Arrow { x: number; y: number; vx: number; vy: number; dist: number; dmg: number; crit: boolean; pierce: number; hit: Set<number>; target: number; ranged: number; fracture: boolean }
 interface Shot { x: number; y: number; vx: number; vy: number; dmg: number; src: string; bounce?: number; ribbon?: boolean }
-interface Hazard { w?: number; h?: number; label?: string; kind: 'arc' | 'circle' | 'ring' | 'rect'; x: number; y: number; r: number; dir: number; half: number; t: number; dmg: number; src: string; echo?: boolean; R?: number; gap?: number; fired?: boolean }
+interface Hazard { w?: number; h?: number; label?: string; kind: 'arc' | 'circle' | 'ring' | 'rect'; x: number; y: number; r: number; dir: number; half: number; t: number; dmg: number; src: string; echo?: boolean; R?: number; gap?: number; fired?: boolean; threatened?: boolean }
 interface Fx { x: number; y: number; t: number; text: string; color: string }
 
 export const PERKS = [
   { id: 'split', name: 'Раздвоение', desc: 'Две параллельные стрелы летят точно в цель, по 65% урона каждая (130% при попадании обеими). Боковой разнос помогает задеть соседа.' },
   { id: 'pierce', name: 'Просвет', desc: 'Одно пробитие: второй враг получает 65% урона.' },
+  { id: 'fracture', name: 'Разлом печати', desc: 'Отмеченная цель получает двойной урон по щиту; фронтальная защита Стража пропускает 75% вместо 40%.' },
   { id: 'sole', name: 'Мягкая подошва', desc: 'Первая остановка после 2 клеток пути даёт щит 8 на 1 с (раз в 4 с).' },
   { id: 'ember', name: 'Уголь', desc: 'Попадание поджигает: 9 урона за 3 с. Повтор обновляет, не складывает.' },
   { id: 'string', name: 'Тугая тетива', desc: 'Период атаки −12%.' },
@@ -87,6 +88,13 @@ export const PERKS = [
   { id: 'eye', name: 'Зоркий глаз', desc: '+10 п.п. шанса крита (общий предел 30%).' },
   { id: 'swift', name: 'Лёгкий шаг', desc: '+8% скорости бега (общий предел +15%).' },
 ];
+
+export function perkOptions(taken: Set<string>, style: BowStyle | null, seed: number) {
+  const random = rng(seed);
+  const pool = PERKS.filter((perk) => !taken.has(perk.id) && (perk.id !== 'fracture' || style === 'focus'));
+  const combo = style === 'focus' ? 'fracture' : style === 'stride' ? 'pierce' : '';
+  return pool.map((perk) => ({ perk, order: perk.id === combo ? -1 : random() })).sort((a, b) => a.order - b.order).slice(0, 3).map(({ perk }) => perk);
+}
 
 export interface Hud { hp: number; max: number; shield: number; flask: number; flaskCd: number; alive: number; boss?: { hp: number; max: number } }
 export interface Zap { x1: number; y1: number; x2: number; y2: number; t: number }
@@ -140,14 +148,14 @@ export class Engine {
   private spec!: RoomSpec; private pillars: Rect[] = [];
   private nova: { x: number; y: number; t: number; c: string }[] = []; private enemies: Enemy[] = []; private arrows: Arrow[] = []; private shots: Shot[] = []; private hazards: Hazard[] = []; private fx: Fx[] = [];
   private waveIdx = 0; private kills = 0; private nextId = 1; private cleared = false; private clearT = 0;
-  hero = { regenCd: 0, stopCd: 0, watchCd: 0, echoCd: 0, reloadCd: 0, shotN: 0, frag: false, x: 6, y: 13, vx: 0, vy: 0, hp: 120, max: 120, inv: 0, still: 0, cd: 0, shield: 0, shieldT: 0, run: 0, soleCd: 0, pierceCd: 0, critCd: 0, flaskCd: 0, aim: -Math.PI / 2, target: -1, dead: false };
+  hero = { regenCd: 0, stopCd: 0, watchCd: 0, echoCd: 0, reloadCd: 0, shotN: 0, frag: false, x: 6, y: 13, vx: 0, vy: 0, hp: 120, max: 120, inv: 0, still: 0, cd: 0, shield: 0, shieldT: 0, run: 0, soleCd: 0, pierceCd: 0, flaskCd: 0, aim: -Math.PI / 2, target: -1, dead: false };
   flask = 1; perks = new Set<string>(); dmgBy: Record<string, number> = {};
   school: string = 'mark'; schoolPow = 0; laws: Law[] = []; sound = true; flaskUsed = false; wallKills = 0;
   private charged = false; private zaps: Zap[] = [];
   private parts: { x: number; y: number; vx: number; vy: number; t: number; c: string }[] = [];
   bowStyle: BowStyle | null = null;
   private stanceReady = false; private focusId = -1; private focusTime = 0;
-  private aimReady = false; private aimEnemy: Enemy | null = null; private deadTimer = 0;
+  private aimReady = false; private dodgeCd = 0; private releaseT = 0; private aimEnemy: Enemy | null = null; private deadTimer = 0;
   private roomRandom = Math.random;
   private safe: { x: number; t: number } | null = null; private stopBuff = false; trail = '#ece6da'; engr: { c: string; rune: string } | null = null; skin: Skin = skinOf('#ece6da');
   private stick = { on: false, id: -1, ox: 0, oy: 0, dx: 0, dy: 0 };
@@ -188,7 +196,7 @@ export class Engine {
   }
 
   startRoom(spec: RoomSpec) {
-    this.spec = spec; this.roomRandom = rng(spec.seed ?? 1); this.aimEnemy = null; this.aimReady = false; this.shakeT = 0; this.stanceReady = false; this.focusId = -1; this.focusTime = 0; this.pillars = spec.pillars.map((p) => ({ ...p }));
+    this.spec = spec; this.roomRandom = rng(spec.seed ?? 1); this.aimEnemy = null; this.aimReady = false; this.shakeT = 0; this.releaseT = 0; this.stanceReady = false; this.focusId = -1; this.focusTime = 0; this.pillars = spec.pillars.map((p) => ({ ...p }));
     this.nova = []; this.enemies = []; this.arrows = []; this.shots = []; this.hazards = []; this.fx = [];
     this.waveIdx = 0; this.kills = 0; this.cleared = false; this.clearT = 0;
     this.biome = biomeOf(spec.horizon); this.drops = []; this.delayed = []; this.laws = lawsOf(spec.horizon); this.zaps = []; this.parts = []; this.safe = null; this.stopBuff = false;
@@ -279,12 +287,43 @@ export class Engine {
   }
   private moveCircle(o: { x: number; y: number }, dx: number, dy: number, r: number): boolean {
     let bumped = false;
-    const tryAxis = (nx: number, ny: number) => {
-      if (nx < r || nx > COLS - r || ny < r || ny > ROWS - r || this.inPillar(nx, ny, r)) { bumped = true; return false; }
-      o.x = nx; o.y = ny; return true;
-    };
-    tryAxis(o.x + dx, o.y); tryAxis(o.x, o.y + dy);
+    for (let step = 0; step < 3 && (dx || dy); step++) {
+      let t = Infinity, blockX = false, blockY = false;
+      const contact = (at: number, x: boolean, y: boolean) => {
+        if (at < 0 || at > 1) return;
+        if (at < t - 1e-7) { t = at; blockX = x; blockY = y; }
+        else if (Math.abs(at - t) < 1e-7) { blockX ||= x; blockY ||= y; }
+      };
+      if (dx) contact(((dx > 0 ? COLS - r : r) - o.x) / dx, true, false);
+      if (dy) contact(((dy > 0 ? ROWS - r : r) - o.y) / dy, false, true);
+      for (const p of this.pillars) {
+        const hit = segRect(o.x, o.y, dx, dy, p, r);
+        if (hit > 1) continue;
+        const tx = dx ? ((dx > 0 ? p.x - r : p.x + p.w + r) - o.x) / dx : -Infinity;
+        const ty = dy ? ((dy > 0 ? p.y - r : p.y + p.h + r) - o.y) / dy : -Infinity;
+        if (Math.max(tx, ty) < -1e-7) continue;
+        contact(hit, tx >= ty - 1e-7, ty >= tx - 1e-7);
+      }
+      if (t > 1) { o.x += dx; o.y += dy; break; }
+      bumped = true;
+      o.x += dx * t - (blockX ? Math.sign(dx) * 0.0001 : 0);
+      o.y += dy * t - (blockY ? Math.sign(dy) * 0.0001 : 0);
+      dx = blockX ? 0 : dx * (1 - t); dy = blockY ? 0 : dy * (1 - t);
+    }
     return bumped;
+  }
+  private freeHero() {
+    const h = this.hero, r = 0.25;
+    if (!this.inPillar(h.x, h.y, r)) return;
+    const xs = [h.x], ys = [h.y];
+    for (const p of this.pillars) { xs.push(p.x - r - 0.001, p.x + p.w + r + 0.001); ys.push(p.y - r - 0.001, p.y + p.h + r + 0.001); }
+    let nearest = Infinity, bx = h.x, by = h.y;
+    for (const x of xs) for (const y of ys) {
+      if (x < r || y < r || x > COLS - r || y > ROWS - r || this.inPillar(x, y, r)) continue;
+      const d = (x - h.x) ** 2 + (y - h.y) ** 2;
+      if (d < nearest) { nearest = d; bx = x; by = y; }
+    }
+    h.x = bx; h.y = by; h.vx = h.vy = 0;
   }
   private los(ax: number, ay: number, bx: number, by: number) {
     return !this.pillars.some((p) => segRect(ax, ay, bx - ax, by - ay, p, 0) <= 1);
@@ -293,7 +332,7 @@ export class Engine {
   private update(dt: number) {
     const h = this.hero; if (h.dead) return;
     h.inv = Math.max(0, h.inv - dt); h.cd = Math.max(0, h.cd - dt); h.flaskCd = Math.max(0, h.flaskCd - dt);
-    h.soleCd -= dt; h.pierceCd -= dt; h.critCd -= dt; h.watchCd -= dt; h.echoCd -= dt; h.reloadCd -= dt; h.regenCd -= dt; h.stopCd -= dt;
+    h.soleCd -= dt; h.pierceCd -= dt; h.watchCd -= dt; h.echoCd -= dt; h.reloadCd -= dt; h.regenCd -= dt; h.stopCd -= dt;
     this.zaps = this.zaps.filter((z) => (z.t -= dt) > 0);
     for (const q of this.parts) { q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= 0.9; q.vy *= 0.9; q.t -= dt; }
     this.parts = this.parts.filter((q) => q.t > 0);
@@ -301,14 +340,17 @@ export class Engine {
     if (h.shieldT > 0) { h.shieldT -= dt; if (h.shieldT <= 0) h.shield = 0; }
 
     // Гистерезис гасит дрожание пальца: 8 для старта, 5 для остановки.
-    if (this.inPillar(h.x, h.y, 0.25)) { h.y = ROWS - 0.6; }
+    this.freeHero();
+    this.dodgeCd = Math.max(0, this.dodgeCd - dt); this.releaseT = Math.max(0, this.releaseT - dt);
     const s = this.stick; const mag = Math.hypot(s.dx, s.dy);
     const speed = 3.6 * Math.min(1.15, this.stats.moveMul + (this.perks.has('swift') ? 0.08 : 0));
     const deadZone = h.still > 0 ? 8 : 5;
     if (s.on && mag > deadZone) {
-      const k = Math.min(1, (mag - 5) / 30), tx = (s.dx / mag) * k * speed, ty = (s.dy / mag) * k * speed;
-      const a = (speed / 0.09) * dt;
-      h.vx += Math.max(-a, Math.min(a, tx - h.vx)); h.vy += Math.max(-a, Math.min(a, ty - h.vy));
+      const k = Math.min(1, (mag - 5) / 30) ** 1.45;
+      const tx = s.dx / mag * k * speed, ty = s.dy / mag * k * speed;
+      const response = Math.hypot(h.vx, h.vy) > 0.05 && h.vx * tx + h.vy * ty < 0 ? 0.043 : 0.09;
+      const blend = Math.min(1, dt / response);
+      h.vx += (tx - h.vx) * blend; h.vy += (ty - h.vy) * blend;
       const ox = h.x, oy = h.y; this.moveCircle(h, h.vx * dt, h.vy * dt, 0.25);
       h.run += dist(ox, oy, h.x, h.y); h.still = 0; h.aim = Math.atan2(ty, tx);
       if (h.frag && h.shield > 0) { h.shield = 0; h.shieldT = 0; } h.frag = false;
@@ -347,10 +389,10 @@ export class Engine {
     if (!this.cleared) {
       if (this.enemies.length <= 1 && this.waveIdx < this.spec.waves.length && this.enemies.every((e) => e.st !== 'spawn')) this.spawnWave();
       if (!this.enemies.length && this.waveIdx >= this.spec.waves.length) {
-        this.cleared = true; this.shots = []; this.hazards = []; this.clearT = 1.6;
+        this.cleared = true; this.shots = []; this.hazards = []; this.clearT = 0.85;
       }
     } else if (this.clearT > 0) {
-      this.clearT -= dt; if (this.clearT <= 0 || (this.drops.length === 0 && this.clearT < 1)) { this.clearT = 0; this.emitHud(); this.cb.onClear(this.kills); }
+      this.clearT -= dt; if (this.clearT <= 0 || (this.drops.length === 0 && this.clearT < 0.42)) { this.clearT = 0; this.emitHud(); this.cb.onClear(this.kills); }
     }
   }
 
@@ -368,15 +410,18 @@ export class Engine {
   private fire(t: Enemy) {
     const h = this.hero, st = this.stats;
     const crit = Math.random() < Math.min(0.3, st.crit + (this.perks.has('eye') ? 0.1 : 0));
-    const stance = this.stanceReady ? 1.30 : this.bowStyle === 'focus' && this.focusId === t.id && this.focusTime > 0 ? 1.18 : 1;
+    const stride = this.stanceReady;
+    const marked = this.bowStyle === 'focus' && this.focusId === t.id && this.focusTime > 0;
+    this.releaseT = 0.10;
+    const stance = stride ? 1.30 : marked ? 1.18 : 1;
     this.stanceReady = false;
     const base = st.dmg * stance * dmgCrit(crit) * (this.charged ? 1.2 : 1) * (this.stopBuff ? 1.25 : 1); this.charged = false; this.stopBuff = false;
     const ang = Math.atan2(t.y - h.y, t.x - h.x); h.aim = ang;
-    const pierce = (this.perks.has('pierce') ? 1 : 0) + (h.pierceCd === -99 ? 1 : 0);
+    const pierce = (this.perks.has('pierce') ? (stride ? 2 : 1) : 0) + (h.pierceCd === -99 ? 1 : 0);
     if (h.pierceCd === -99) h.pierceCd = 4;
     const mk = (a: number, mul: number): Arrow => ({
       x: h.x, y: h.y, vx: Math.cos(a) * st.arrowSpeed, vy: Math.sin(a) * st.arrowSpeed, dist: 0,
-      dmg: base * mul, crit, pierce, hit: new Set(), target: t.id, ranged: 0,
+      dmg: base * mul, crit, pierce, hit: new Set(), target: t.id, ranged: 0, fracture: marked && this.perks.has('fracture'),
     });
     if (this.perks.has('split')) {
       const px = -Math.sin(ang) * 0.2, py = Math.cos(ang) * 0.2;
@@ -421,7 +466,7 @@ export class Engine {
     let dmg = a.dmg;
     if (e.type === 'watcher' && e.st !== 'stun') {
       const dot = (a.vx * e.fx + a.vy * e.fy) / Math.hypot(a.vx, a.vy);
-      if (dot < -0.2) dmg *= 0.4;
+      if (dot < -0.2) { dmg *= a.fracture && e.id === a.target ? 0.75 : 0.4; if (this.sound) sfx('block'); }
     }
     if (this.markDmg > 0 && a.ranged === 0) {
       e.marks++; const need = this.branch === 'hunt' ? 3 : 4;
@@ -430,10 +475,9 @@ export class Engine {
     if (this.perks.has('ember')) { e.dot = 9; e.dotT = 3; }
     if (e.type === 'binder' && e.st === 'sig') { e.st = 'rec'; e.t = 0.6; e.cd = 6; e.link = 0; this.addFx(e.x, e.y - 1, 'ЛЕЧЕНИЕ СОРВАНО', '#f2b544'); }
     const nm = this.stats.named;
-    if (a.crit && nm.includes('critShield') && this.hero.critCd <= 0) { this.giveShield(6, 2); this.hero.critCd = 4; }
     if (a.crit && nm.includes('critReload') && this.hero.reloadCd <= 0) { this.hero.cd = 0; this.hero.reloadCd = 3; this.addFx(this.hero.x, this.hero.y - 0.8, 'отдача', '#f2b544'); }
     if (this.bowStyle === 'focus' && e.id === a.target) { this.focusId = e.id; this.focusTime = 2.5; }
-    this.damageEnemy(e, dmg, a.crit);
+    this.damageEnemy(e, dmg, a.crit, a.fracture && e.id === a.target ? 2 : 1);
     if (a.ranged === 0) this.spark(e, a.dmg);
   }
 
@@ -467,9 +511,19 @@ export class Engine {
     if (nm.includes('bellShield')) this.giveShield(6, 2);
   }
 
-  private damageEnemy(e: Enemy, dmg: number, crit = false) {
-    if (e.shield > 0) { const ab = Math.min(e.shield, dmg); e.shield -= ab; dmg -= ab; }
-    e.hp -= dmg; if (dmg > 0) { e.flash = 0.1; this.burst(e.x, e.y, crit ? '#f2b544' : '#ece6da', 3); } this.addFx(e.x, e.y - 0.6, `${Math.round(dmg)}`, crit ? '#f2b544' : '#ece6da');
+  private damageEnemy(e: Enemy, dmg: number, crit = false, shieldMul = 1) {
+    if (e.shield > 0 && dmg > 0) {
+      const absorbed = Math.min(e.shield, dmg * shieldMul);
+      e.shield -= absorbed; dmg -= absorbed / shieldMul;
+      this.addFx(e.x - 0.26, e.y - 0.88, `◇${Math.round(absorbed)}`, '#a8d7fb');
+      if (this.sound) sfx(e.shield <= 0 ? 'break' : 'block');
+      if (e.shield <= 0) this.burst(e.x, e.y, '#a8d7fb', 4);
+    }
+    e.hp -= dmg;
+    if (dmg > 0) {
+      e.flash = 0.10;
+      this.addFx(e.x, e.y - 0.6, `${Math.max(1, Math.round(dmg))}`, crit ? '#f2b544' : '#ece6da');
+    }
     if (e.hp <= 0) {
       this.kills++; if (this.sound) sfx('kill'); this.killFx(e.x, e.y);
       if (e.type === 'watcher' && e.st === 'stun') this.wallKills++;
@@ -523,9 +577,9 @@ export class Engine {
     const h = this.hero; if (h.inv > 0 || h.dead || this.cleared) return;
     let d = raw * dmgMulH(this.spec.horizon);
     d = Math.round(d * Math.max(0.55, 100 / (100 + this.stats.armor)));
-    if (h.shield > 0) { const ab = Math.min(h.shield, d); h.shield -= ab; d -= ab; }
-    h.hp -= d; h.inv = 0.75; if (this.sound) sfx('hurt'); this.dmgBy[src] = (this.dmgBy[src] ?? 0) + d;
-    this.addFx(h.x, h.y - 0.7, `-${d}`, '#d9543f'); if (this.shake) this.shakeT = 0.15;
+    if (h.shield > 0) { const ab = Math.min(h.shield, d); h.shield -= ab; d -= ab; this.addFx(h.x - 0.24, h.y - 0.95, `◇${ab}`, '#a8d7fb'); if (this.sound) sfx(h.shield ? 'block' : 'break'); }
+    h.hp -= d; h.inv = 0.75; if (this.sound && d > 0) sfx('hurt'); this.dmgBy[src] = (this.dmgBy[src] ?? 0) + d;
+    if (d > 0) this.addFx(h.x, h.y - 0.7, `−${d}`, '#ff836c'); if (this.shake && d > 0) this.shakeT = 0.15;
     if (h.hp <= 0) { h.hp = 0; h.dead = true; this.emitHud(); this.deadTimer = window.setTimeout(() => this.cb.onDeath(src), 600); }
   }
 
@@ -752,13 +806,17 @@ export class Engine {
         }
         return z.R! < 15;
       }
-      z.t -= dt; if (z.t > 0) return true;
+      z.t -= dt;
       const dd = dist(h.x, h.y, z.x, z.y);
-      if (z.kind === 'circle' && dd < z.r + 0.25) this.hurt(z.dmg, z.src);
-      if (z.kind === 'rect') { if (this.sound) sfx('bell'); if (h.x > z.x && h.x < z.x + z.w! && h.y > z.y && h.y < z.y + z.h!) this.hurt(z.dmg, z.src); }
-      if (z.kind === 'arc' && dd < z.r + 0.25) {
-        let a = Math.atan2(h.y - z.y, h.x - z.x) - z.dir; a = Math.atan2(Math.sin(a), Math.cos(a));
-        if (Math.abs(a) < z.half) this.hurt(z.dmg, z.src);
+      const angle = Math.atan2(h.y - z.y, h.x - z.x) - z.dir;
+      const exposed = z.kind === 'rect' ? h.x > z.x && h.x < z.x + z.w! && h.y > z.y && h.y < z.y + z.h!
+        : dd < z.r + 0.25 && (z.kind !== 'arc' || Math.abs(Math.atan2(Math.sin(angle), Math.cos(angle))) < z.half);
+      if (exposed && z.t <= 0.65) z.threatened = true;
+      if (z.t > 0) return true;
+      if (z.kind === 'rect' && this.sound) sfx('bell');
+      if (exposed) this.hurt(z.dmg, z.src);
+      else if (z.threatened && this.dodgeCd <= 0 && this.stats.named.includes('dodgeShield')) {
+        this.giveShield(8, 2); this.dodgeCd = 6; this.addFx(h.x, h.y - 0.8, '◇ +8', '#a8d7fb');
       }
       return false;
     });
@@ -829,7 +887,7 @@ export class Engine {
         continue;
       }
       g.fillStyle = (z.echo ? this.hatchV : this.hatch) ?? '#d9543f55';
-      g.strokeStyle = z.echo ? '#b27ad9' : '#d9543f'; g.lineWidth = 1.5;
+      g.strokeStyle = z.t < 0.25 ? '#ffd2a0' : z.echo ? '#b27ad9' : '#d9543f'; g.lineWidth = z.t < 0.25 ? 2.6 : 1.5;
       g.beginPath();
       if (z.kind === 'circle') g.arc(z.x * C, z.y * C, Math.max(0, z.r * C), 0, Math.PI * 2);
       else if (z.kind === 'arc') { g.moveTo(z.x * C, z.y * C); g.arc(z.x * C, z.y * C, Math.max(0, z.r * C), z.dir - z.half, z.dir + z.half); g.closePath(); }
@@ -872,6 +930,10 @@ export class Engine {
     const marked = this.focusTime > 0 && this.enemies.find((e) => e.id === this.focusId);
     if (marked) { g.fillStyle = '#f2b544'; g.fillRect(marked.x * C - 3, (marked.y - marked.r) * C - 10, 6, 4); }
     const h = this.hero;
+    if (this.releaseT > 0) {
+      const x = (h.x + 0.57 * Math.cos(h.aim)) * C, y = (h.y + 0.57 * Math.sin(h.aim)) * C;
+      g.fillStyle = '#ffd48a'; g.beginPath(); g.arc(x, y, 2 + this.releaseT * 25, 0, Math.PI * 2); g.fill();
+    }
     if (this.stanceReady) { g.fillStyle = '#f2b544'; g.fillRect(h.x * C - 4, h.y * C - 23, 8, 4); }
     if (!(h.inv > 0 && Math.floor(h.inv * 20) % 2)) {
       const lg = g.createRadialGradient(h.x * C, h.y * C, 2, h.x * C, h.y * C, 70);
@@ -918,10 +980,11 @@ export class Engine {
     for (const s of this.shots) {
       if (s.ribbon) { g.strokeStyle = '#f2d27a'; g.lineWidth = 3; g.beginPath(); g.moveTo(s.x * C, s.y * C); g.lineTo((s.x - s.vx * 0.12) * C, (s.y - s.vy * 0.12) * C); g.stroke(); }
       g.fillStyle = '#2b1d3a'; g.strokeStyle = s.src === 'copper' ? '#e0905a' : '#b27ad9'; g.lineWidth = 2;
-      g.beginPath(); g.arc(s.x * C, s.y * C, 5, 0, Math.PI * 2); g.fill(); g.stroke();
+      const x = s.x * C, y = s.y * C;
+      g.beginPath(); g.moveTo(x, y - 6); g.lineTo(x + 6, y); g.lineTo(x, y + 6); g.lineTo(x - 6, y); g.closePath(); g.fill(); g.stroke();
     }
-    g.font = '600 12px Rubik, sans-serif'; g.textAlign = 'center';
-    for (const f of this.fx) { g.globalAlpha = Math.min(1, f.t * 2); g.fillStyle = f.color; g.fillText(f.text, f.x * C, (f.y - (0.8 - f.t)) * C); }
+    g.font = '700 13px Rubik, sans-serif'; g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = '#121014';
+    for (const f of this.fx) { g.globalAlpha = Math.min(1, f.t * 2); g.fillStyle = f.color; const y = Math.max(13, (f.y - (0.8 - f.t)) * C); g.strokeText(f.text, f.x * C, y); g.fillText(f.text, f.x * C, y); }
     g.globalAlpha = 1;
     g.restore();
   }
@@ -1054,6 +1117,10 @@ export function makeRoom(node: number, horizon: number, route: Route = 'standard
   const arrange = (ps: Rect[]) => ps.map((p) => ({ ...p, x: flip ? COLS - p.x - p.w : p.x }));
   const meta = { node, horizon, route, seed };
   if (kind === 'boss') { const b = BOSS_ROOM[biome](); return { ...meta, kind, waves: [[{ type: b.boss }]], pillars: b.pillars }; }
+  if (kind === 'rest') {
+    const pair = ELITE_PAIR[biome];
+    return { ...meta, kind: 'elite', name: 'Испытание элиты', waves: [[{ type: pair[0], mod: 'sealed' }], [{ type: pair[1], mod: 'echo' }]], pillars: arrange(TEMPLATES[2]) };
+  }
   if (kind === 'elite') {
     const mods: ('echo' | 'sealed')[] = random() < 0.5 ? ['echo', 'sealed'] : ['sealed', 'echo'];
     const pair = ELITE_PAIR[biome];

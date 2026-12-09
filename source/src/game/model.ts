@@ -84,7 +84,7 @@ export const ROUTES = {
   ricochet: { name: 'Каменное эхо', risk: 'Тесные проходы и медные стрелки. Их заряды отражаются дважды.', reward: 'Чертёж именного трофея этого биома и +1 материал за победу.' },
   siege: { name: 'Осада', risk: 'Тесные проходы и связка Стража с Переплётчиком, который лечит союзников.', reward: '+2 материала биома за победу.' },
 } as const;
-export interface RunSave { route?: Route; seed?: number; h: number; node: number; cleared: boolean; perks: string[]; hp: number; max: number; flask: number; roll: Roll | null; total: Reward }
+export interface RunSave { junction?: 'elite' | 'rest'; route?: Route; seed?: number; h: number; node: number; cleared: boolean; perks: string[]; hp: number; max: number; flask: number; roll: Roll | null; total: Reward }
 
 export type School = 'mark' | 'echo' | 'watch';
 export const SCHOOL_IDS: School[] = ['mark', 'echo', 'watch'];
@@ -249,7 +249,7 @@ export function lawsOf(h: number): Law[] {
 
 /** Именные свойства: [основная надпись, реликтовая надпись]. */
 export const NAMED_FX: Record<string, [string, string, string][]> = {
-  'Соляной заряд': [['critShield', 'Соляной заряд', 'Крит даёт щит 6 на 2 с (раз в 4 с).'], ['critReload', 'Соляная отдача', 'Крит мгновенно перезаряжает выстрел (раз в 3 с).']],
+  'Соляной заряд': [['dodgeShield', 'Соляной дозор', 'Выйди из отмеченной зоны атаки перед ударом: щит 8 на 2 с (раз в 6 с).'], ['critReload', 'Соляная отдача', 'Крит мгновенно перезаряжает выстрел (раз в 3 с).']],
   'Живой переплёт': [['killHeal', 'Живой переплёт', 'Каждое убийство лечит на 3.'], ['killShield', 'Тугой переплёт', 'Каждое убийство даёт щит 6 на 1,5 с.']],
   'Глухая медь': [['bellDmg', 'Глухая медь', 'Молния (или каждая 5-я стрела): следующая стрела +20% ATK.'], ['bellShield', 'Обратный звон', 'Молния (или каждая 5-я стрела): щит 6 на 2 с.']],
 };
@@ -409,6 +409,13 @@ const pay = (p: Profile, c: Cost): Err => {
 };
 
 export const TROPHY_COST = { coins: 450, material: 6 } as const;
+export function trophyProgress(p: Profile, biome: Biome) {
+  const b = BIOMES[biome];
+  return {
+    owned: trophyOwned(p, biome), blueprint: p.blueprints.includes(biome),
+    materials: Math.max(0, TROPHY_COST.material - p[b.mat]), coins: Math.max(0, TROPHY_COST.coins - p.coins),
+  };
+}
 export function trophyOwned(p: Profile, biome: Biome) { return p.items.some((i) => i.named === BIOMES[biome].named); }
 export function craftTrophy(p: Profile, biome: Biome): Err {
   const b = BIOMES[biome];

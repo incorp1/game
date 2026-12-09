@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  ROUTES, BOW_STYLES, TROPHY_COST, craftTrophy, trophyOwned, type Route, type BowStyle, BASES, SLOTS, SLOT_NAMES, SLOT_PROPS, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
+  ROUTES, BOW_STYLES, TROPHY_COST, craftTrophy, trophyProgress, type Biome, type Route, type BowStyle, BASES, SLOTS, SLOT_NAMES, SLOT_PROPS, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
   craftBlank, craftPattern, craftEpic, craftRelic, setInscription, NAMED_FX, MAT_ICON, MAT_NAME, SCHOOLS, SCHOOL_IDS, schoolPower, CONTRACTS, lawsOf, LAWS, isAtlas, type Mat, type School, craftPotion, craftScroll, craftSeal, temper, temperCost, disassemble, dustValue,
   sharpInfo, sharpen, bookUpgrade, bookUpgradeCost, bookBind, setBranch, notch, NOTCH, xpNeed, freePoints,
   saveProfile, importProfile, newProfile, biomeOf, BIOMES, type Profile, type Item, type PropKey, type Err, type Slot,
@@ -50,10 +50,10 @@ const Title = ({ children, right }: { children: React.ReactNode; right?: React.R
   <div className="mb-1.5 flex items-center justify-between"><h2 className="font-display text-[15px]">{children}</h2>{right && <span className="text-[11px] text-[#a59d92]">{right}</span>}</div>;
 
 type Start = (training: boolean, resume?: boolean, horizon?: number) => void;
-export default function Camp({ profile, onStart }: { profile: Profile; onStart: Start }) {
+export default function Camp({ profile, onStart, hunt }: { profile: Profile; onStart: Start; hunt?: Biome }) {
   const [pwa, setPwa] = useState<PwaState>({ offline: false, update: false });
   useEffect(() => subscribePwa(setPwa), []);
-  const [tab, setTab] = useState<Tab>('run');
+  const [tab, setTab] = useState<Tab>(hunt ? 'bestiary' : 'run');
   const [, force] = useState(0);
   const [msg, setMsg] = useState('');
   const [tip, setTip] = useState<string | null>(null);
@@ -94,7 +94,7 @@ export default function Camp({ profile, onStart }: { profile: Profile; onStart: 
         {tab === 'forge' && <ForgeTab p={p} act={act} />}
         {tab === 'school' && <SchoolTab p={p} act={act} />}
         {tab === 'hero' && <HeroTab p={p} act={act} />}
-        {tab === 'bestiary' && <BestiaryTab p={p} onStart={onStart} />}
+        {tab === 'bestiary' && <BestiaryTab p={p} onStart={onStart} hunt={hunt} act={act} />}
       </main>
       {msg && <div className="pointer-events-none absolute left-1/2 top-12 z-50 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#27232b]/95 px-3 py-1 text-[11.5px] font-semibold shadow ring-1 ring-[#3a3440]">{msg}</div>}
       <nav className="grid grid-cols-6 border-t border-[#2a2530] bg-[#17141a] px-1">
@@ -113,7 +113,7 @@ export default function Camp({ profile, onStart }: { profile: Profile; onStart: 
 
 function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
   const st = heroStats(p); const b = biomeOf(p.horizon); const B = BIOMES[b];
-  const pity = p[B.pity]; const trophy = trophyOwned(p, b); const blueprint = p.blueprints.includes(b);
+  const pity = p[B.pity]; const trophy = trophyProgress(p, b).owned;
   const bow = findItem(p, p.equip.weapon)?.base === 'bow'; const mat = p[B.mat]; const book = p.books[p.school]; const laws = lawsOf(p.horizon);
   return (<>
     <div className={`relative overflow-hidden rounded-xl p-3.5 ${b === 'salt' ? 'bg-gradient-to-br from-[#3a2a1a] via-[#1d1a20] to-[#121014]' : 'bg-gradient-to-br from-[#1f3322] via-[#1a1d1a] to-[#121014]'}`}>
@@ -170,12 +170,7 @@ function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
       <Goal icon={B.matIcon} text={`Крафт редкой вещи: ${B.matName}`} v={Math.min(mat, 2)} max={2} />
       <Goal icon={B.matIcon} text={`Крафт эпика: ${B.matName}`} v={Math.min(mat, 3)} max={3} />
       <Goal icon="coin" text={trophy ? `${B.legend}: уже в коллекции` : p.legendTarget ? `${B.legend} · гарант через ${12 - pity} побед(ы) в этом биоме или раньше` : `${B.legend} · охота выключена`} v={trophy ? 11 : pity} max={11} />
-      {!trophy && <div className="mt-2 rounded border border-[#3a3440] p-2 text-xs">
-        <b className="text-[#f2b544]">Гарантированный крафт: {B.legend}</b>
-        <p className="mt-1 text-[#cbbdaf]">{blueprint ? 'Чертёж получен.' : 'Чертёж за победу в «Каменном эхе» в этом биоме (Атлас).'} {TROPHY_COST.coins} монет · {TROPHY_COST.material} материалов.</p>
-        <p className="mt-1 text-[#cbbdaf]">Материалы: {Math.min(mat, TROPHY_COST.material)}/{TROPHY_COST.material}{mat < TROPHY_COST.material ? ` · ещё ${TROPHY_COST.material - mat} побед(ы) обычным маршрутом` : ''}.</p>
-        <button className="btn-sec mt-2 w-full" disabled={!blueprint || p.coins < TROPHY_COST.coins || mat < TROPHY_COST.material} onClick={() => act(() => craftTrophy(p, b), `Создан трофей: ${B.legend}`)}>Выковать трофей</button>
-      </div>}
+      <TrophyGuide p={p} biome={b} act={act} />
       <Goal icon="page" text={book.rank ? `Навык «${SCHOOLS[p.school].name}», ранг ${book.rank + 1}` : `Навык «${SCHOOLS[p.school].name}»: дроп с босса или изучение`} v={book.rank ? Math.min(p.pages, book.rank + 1) : Math.min(p.pages, 6)} max={book.rank ? book.rank + 1 : 6} />
       {p.lastLesson && LESSONS[p.lastLesson] && <p className="mt-1.5 rounded bg-[#d9543f]/10 p-1.5 text-[11.5px] text-[#e8a597]"><b>{ATTACK_NAMES[p.lastLesson]}:</b> {LESSONS[p.lastLesson]}</p>}
     </Card>
@@ -510,7 +505,24 @@ function HeroTab({ p, act }: { p: Profile; act: Act }) {
   </>);
 }
 
-function BestiaryTab({ p, onStart }: { p: Profile; onStart: Start }) {
+function TrophyGuide({ p, biome, act }: { p: Profile; biome: Biome; act: Act }) {
+  const b = BIOMES[biome]; const goal = trophyProgress(p, biome);
+  const atlas = Array.from({ length: p.maxHorizon }, (_, i) => i + 1).find((h) => isAtlas(h) && biomeOf(h) === biome);
+  return <div className="mt-2 space-y-1 rounded border border-[#3a3440] p-2 text-xs text-[#cbbdaf]">
+    <h3 className="font-semibold text-[#f2b544]">Охота: {b.legend}</h3>
+    <p>{b.boss} · {b.name}</p>
+    <p className="text-[#ece6da]">{NAMED_FX[b.named][0][2]}</p>
+    {goal.owned ? <p className="text-[#a5e4ad]">Трофей получен.</p> : <>
+      <p>Чертёж: {goal.blueprint ? 'получен' : 'победа в «Каменном эхе» в этом биоме'}.</p>
+      <p>Материал «{b.matName}»: {TROPHY_COST.material - goal.materials}/{TROPHY_COST.material}. За победу над боссом: 1 на обычном маршруте, 2 в «Каменном эхе», 3 в «Осаде».</p>
+      <p>Монеты: {goal.coins ? `не хватает ${goal.coins}` : 'собраны'} ({TROPHY_COST.coins} для крафта).</p>
+      <button className="btn-sec mt-1 w-full" disabled={!goal.blueprint || !!goal.materials || !!goal.coins} onClick={() => act(() => craftTrophy(p, biome), `Создан трофей: ${b.legend}`)}>Выковать трофей</button>
+    </>}
+    {!goal.owned && !goal.blueprint && !atlas && <p className="text-[#a59d92]">Сначала открой горизонт Атласа в этом биоме.</p>}
+  </div>;
+}
+
+function BestiaryTab({ p, onStart, hunt, act }: { p: Profile; onStart: Start; hunt?: Biome; act: Act }) {
   const [open, setOpen] = useState<string | null>(null);
   const bosses = [
     { k: 'bull', hp: 960, seen: p.flags.seenBull, h: 1, text: [LESSONS.bullCharge, LESSONS.bullStomp] },
@@ -519,7 +531,10 @@ function BestiaryTab({ p, onStart }: { p: Profile; onStart: Start }) {
   ];
   const list: [string, number][] = [['salt', 60], ['moth', 45], ['watcher', 90], ['root', 75], ['binder', 60], ['copper', 80]];
   const tip = open && (bosses.find((b) => b.k === open)?.text ?? [LESSONS[open]]);
+  const selected = bosses.find((b) => b.k === open);
   return (<>
+    {hunt && !selected && <TrophyGuide p={p} biome={hunt} act={act} />}
+    {selected && <TrophyGuide p={p} biome={biomeOf(selected.h)} act={act} />}
     <div className="grid grid-cols-3 gap-1.5">
       {bosses.map((b) => (
         <Card key={b.k} className={`!p-1.5 text-center ${open === b.k ? 'ring-1 ring-[#f2b544]' : ''}`}>

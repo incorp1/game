@@ -1,17 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
-import { Engine, H, W, ROWS, setRows, PERKS, ATTACK_NAMES, LESSONS, makeRoom, NODE_KINDS, loadSprites, type Hud, type RoomSpec } from './engine';
+import { Engine, H, W, ROWS, setRows, PERKS, ATTACK_NAMES, LESSONS, makeRoom, NODE_KINDS, loadSprites, perkOptions, type Hud, type RoomSpec } from './engine';
 import { sfx, unlockAudio } from './sfx';
-import { rollRoom, commitRoom, biomeOf, BIOMES, MAX_OPEN_HORIZON, lawsOf, LAWS, contractEvent, schoolPower, SCHOOLS, type Roll, heroStats, mergeReward, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward, type RunSave, isAtlas, ROUTES, findItem } from './model';
+import { rollRoom, commitRoom, biomeOf, BIOMES, MAX_OPEN_HORIZON, lawsOf, LAWS, contractEvent, schoolPower, SCHOOLS, type Roll, heroStats, mergeReward, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward, type RunSave, isAtlas, ROUTES, findItem, trophyProgress, type Biome } from './model';
 import { skinOf, ENGRAVINGS } from './model';
 
 type Overlay =
   | { k: 'none' } | { k: 'perk'; opts: typeof PERKS } | { k: 'rest' }
-  | { k: 'checkpoint' } | { k: 'end'; win: boolean; src?: string } | { k: 'pause' };
+  | { k: 'junction' } | { k: 'end'; win: boolean; src?: string } | { k: 'pause' };
 
 
 const NODE_LABEL: Record<string, string> = { fight: 'Бой', elite: 'Элита', rest: 'Отдых', boss: 'Босс' };
 
-export default function Run({ profile, training, trainingHorizon, resume, onExit, onTrain }: { profile: Profile; training: boolean; trainingHorizon?: number; resume?: RunSave | null; onExit: (p: Profile) => void; onTrain: (h: number) => void }) {
+export default function Run({ profile, training, trainingHorizon, resume, onExit, onTrain, onHunt }: { profile: Profile; training: boolean; trainingHorizon?: number; resume?: RunSave | null; onExit: (p: Profile) => void; onTrain: (h: number) => void; onHunt: (p: Profile, b: Biome) => void }) {
   const cv = useRef<HTMLCanvasElement>(null);
   const eng = useRef<Engine | null>(null);
   const [node, setNode] = useState(training ? 9 : resume?.node ?? 1);
@@ -24,6 +24,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   const thumb = useRef<HTMLDivElement>(null);
   const pointer = useRef<{ id: number; x: number; y: number; scale: number } | null>(null);
   const [roomName, setRoomName] = useState('');
+  const junction = useRef(resume?.junction);
   const nodeRef = useRef(node);
   const taken = useRef(new Set<string>(resume?.perks ?? []));
   const p = profile;
@@ -31,6 +32,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   const [horizon] = useState(training ? trainingHorizon ?? p.horizon : resume?.h ?? p.horizon);
   const [route] = useState(() => !training && isAtlas(horizon) ? resume ? resume.route ?? 'standard' : p.route : 'standard');
   const [seed] = useState(() => resume?.seed ?? (Math.random() * 2 ** 32) >>> 0);
+  const [bowStyle] = useState(() => findItem(p, p.equip.weapon)?.base === 'bow' ? p.bowStyle : null);
   const biome = biomeOf(horizon); const B = BIOMES[biome]; const laws = lawsOf(horizon);
   const room = (n: number) => makeRoom(n, horizon, route, seed);
   // Поле занимает всю высоту под HUD: ширина 12 клеток, высота 16–22 клетки по пропорциям экрана.
@@ -42,7 +44,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   /** Снимок на границе комнаты: приёмы, здоровье и предопределённый дроп. */
   const snap = (n: number, cleared: boolean, t: Reward = totalRef.current) => {
     if (training) return; const e = eng.current!;
-    p.run = { h: horizon, route, seed, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, flask: e.flask, roll: cleared ? null : roll.current, total: t };
+    p.run = { h: horizon, route, seed, junction: junction.current, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, flask: e.flask, roll: cleared ? null : roll.current, total: t };
     saveProfile(p);
   };
   const startRoom = (spec: RoomSpec, saved?: Roll | null) => {
@@ -54,17 +56,21 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
     eng.current!.startRoom(spec);
   };
 
-  const nextOverlay = (n: number) => {
-    if ([2, 3, 5].includes(n) && !training) {
-      const pool = PERKS.filter((x) => !taken.current.has(x.id)).sort(() => Math.random() - 0.5).slice(0, 3);
-      setOv({ k: 'perk', opts: pool });
-    } else setOv({ k: 'checkpoint' });
+  const offer = (n: number) => setOv({ k: 'perk', opts: perkOptions(taken.current, bowStyle, (seed + n * 268582165) >>> 0) });
+  const showRoom = (next: number) => {
+    setNode(next); nodeRef.current = next; setOv({ k: 'none' });
+    startRoom(room(next));
   };
   const advance = (n: number) => {
     const next = n + 1;
-    if (next === 6) { setNode(6); nodeRef.current = 6; setOv({ k: 'rest' }); snap(6, false); return; }
-    setNode(next); nodeRef.current = next; setOv({ k: 'none' }); setRoomGain(null);
-    startRoom(room(next));
+    if (next === 6) {
+      setNode(6); nodeRef.current = 6; setOv({ k: 'junction' }); snap(6, false); return;
+    }
+    showRoom(next);
+  };
+  const nextOverlay = (n: number) => {
+    if ([2, 3, 5, 6].includes(n) && perkOptions(taken.current, bowStyle, seed).length) offer(n);
+    else advance(n);
   };
 
   useEffect(() => {
@@ -75,7 +81,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
         const n = nodeRef.current;
         if (training) { setOv({ k: 'end', win: true }); return; }
         p.stats.kills = (p.stats.kills ?? 0) + kills;
-        const kind = NODE_KINDS[n - 1] as 'fight' | 'elite' | 'boss';
+        const kind = roll.current!.kind;
         const r = commitRoom(p, roll.current!);
         const cn = contractEvent(p, { wallKills: e.wallKills }); if (cn) r.notes.push(cn);
         if (kind === 'boss') {
@@ -104,14 +110,15 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
     }, p.shake);
     const book = p.books[p.school];
     e.school = p.school; e.schoolPow = book.rank > 0 ? schoolPower(p, p.school) : 0; e.branch = book.branch; e.sound = p.sound;
-    e.bowStyle = findItem(p, p.equip.weapon)?.base === 'bow' ? p.bowStyle : null;
+    e.bowStyle = bowStyle;
     e.markDmg = p.school === 'mark' ? e.schoolPow : 0;
     e.trail = p.trail; e.skin = skinOf(p.trail); { const en = ENGRAVINGS.find((x) => x.id === p.engraving); e.engr = en ? { c: en.c, rune: en.rune } : null; } loadSprites(); eng.current = e;
     if (resume && !training) {
       for (const id of resume.perks) e.addPerk(id);
       e.hero.max = resume.max; e.hero.hp = resume.hp; e.flask = resume.flask;
+      e.heal(0);
       if (resume.cleared) { nextOverlay(resume.node); }
-      else if (resume.node === 6) setOv({ k: 'rest' });
+      else if (resume.node === 6 && junction.current !== 'elite') setOv({ k: junction.current === 'rest' ? 'rest' : 'junction' });
       else startRoom(room(resume.node), resume.roll);
     } else {
       e.flask = 1 + (p.takePotion && !training && p.potions > 0 ? 1 : 0);
@@ -168,10 +175,17 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
     return k ? `${ATTACK_NAMES[k] ?? k} — ${d[k]} урона` : 'Без попаданий!';
   };
   const restHeal = () => { eng.current!.heal(0.3); setOv({ k: 'none' }); advance(6); };
-  const restPerk = () => setOv({ k: 'perk', opts: PERKS.filter((x) => !taken.current.has(x.id)).sort(() => Math.random() - 0.5).slice(0, 3) });
+  const restPerk = () => offer(6);
+  const restHealAmount = Math.round(hud.max * 0.30);
+  const goal = trophyProgress(p, biome);
 
   const hpPct = (hud.hp / hud.max) * 100;
-  const kind = NODE_KINDS[node - 1];
+  const kind = node === 6 && junction.current === 'elite' ? 'elite' : NODE_KINDS[node - 1];
+  useEffect(() => {
+    if (!roomGain || ov.k !== 'none') return;
+    const timer = window.setTimeout(() => setRoomGain(null), 1550);
+    return () => clearTimeout(timer);
+  }, [roomGain, ov.k]);
 
   return (
     <div ref={root} className="relative flex h-full flex-col bg-[#121014] select-none" style={{ touchAction: 'none' }}
@@ -201,11 +215,13 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
       </div>
       <div className="relative mx-auto w-full shrink-0" style={{ maxWidth: `min(100%, calc((100vh - 80px) * ${W / H}))` }}>
         <canvas ref={cv} className="block w-full" style={{ aspectRatio: `${W}/${H}` }} />
-        <button aria-label="Зелье" onClick={() => eng.current?.useFlask()} disabled={hud.flask <= 0 || hud.flaskCd > 0}
+        <button aria-label={hud.flaskCd > 0 ? `Зелье: ещё ${Math.ceil(hud.flaskCd)} с` : 'Зелье'} onClick={() => eng.current?.useFlask()} disabled={hud.flask <= 0 || hud.flaskCd > 0}
           className={`absolute bottom-2 ${p.flaskLeft ? 'left-2' : 'right-2'} h-12 w-12 rounded-full border-2 border-[#6fbf73] bg-[#1d1a20]/85 text-sm font-semibold text-[#6fbf73] disabled:opacity-40`}>
-          🧪{hud.flask}
+          {hud.flaskCd > 0 && <svg viewBox="0 0 44 44" className="pointer-events-none absolute inset-0 h-full w-full -rotate-90" aria-hidden="true"><circle cx="22" cy="22" r="18" pathLength="100" fill="none" stroke="#a5e4ad" strokeWidth="2" strokeDasharray={`${100 * (1 - hud.flaskCd / 4)} 100`} /></svg>}
+          {hud.flaskCd > 0 ? `${Math.ceil(hud.flaskCd)}с` : `🧪${hud.flask}`}
         </button>
       </div>
+      {ov.k === 'none' && roomGain && <div className="pointer-events-none absolute inset-x-14 bottom-3 rounded bg-[#121014]/95 p-1 text-center"><GainLine r={roomGain} title="Добыча" /></div>}
       {node === 1 && !training && p.stats.runs <= 1 && <div className="pointer-events-none absolute inset-x-0 bottom-3 text-center text-[11px] text-[#a59d92]">Тяни палец где угодно. Стой — стреляешь.</div>}
       <div ref={stickUi} hidden className="pointer-events-none absolute z-10 h-[70px] w-[70px] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#ece6da]/30">
         <div ref={thumb} className="absolute left-1/2 top-1/2 h-7 w-7 rounded-full bg-[#f2b544]/60" />
@@ -221,16 +237,17 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
               <button className="btn-sec mt-2 w-full" onClick={() => onExit(p)}>{training ? 'На базу' : 'На базу · сохранить забег'}</button>
               {!training && <p className="mt-2 text-xs text-[#a59d92]">При возвращении текущая комната начнётся заново. Добыча пройденных комнат сохранена.</p>}
             </>)}
-            {ov.k === 'checkpoint' && (<>
-              <h2 className="font-display text-xl">Комната пройдена</h2>
-              {roomGain && <GainLine r={roomGain} title="Награда" />}
-              <button className="btn-primary mt-4 w-full" onClick={() => advance(nodeRef.current)}>Дальше</button>
+            {ov.k === 'junction' && (<>
+              <h2 className="font-display text-xl">Развилка</h2>
+              <p className="mt-1 text-sm text-[#cbbdaf]">Один путь до следующей комнаты.</p>
+              <button className="btn-primary mt-3 w-full" onClick={() => { junction.current = 'rest'; snap(6, false); setOv({ k: 'rest' }); }}>Привал · лечение или навык</button>
+              <button className="btn-sec mt-2 w-full" onClick={() => { junction.current = 'elite'; showRoom(6); }}>Элита · бой за свитки и навык</button>
             </>)}
             {ov.k === 'rest' && (<>
               <h2 className="font-display text-xl">Отдых</h2>
               <p className="mt-1 text-sm text-[#a59d92]">Выбери одно:</p>
-              <button className="btn-primary mt-4 w-full" disabled={hud.hp >= hud.max} onClick={restHeal}>❤ +30% HP</button>
-              <button className="btn-sec mt-2 w-full" onClick={restPerk}>✦ Ещё одно умение</button>
+              <button className="btn-primary mt-4 w-full" disabled={hud.hp >= hud.max && perkOptions(taken.current, bowStyle, seed).length > 0} onClick={restHeal}>❤ Восстановить до {restHealAmount} HP</button>
+              <button className="btn-sec mt-2 w-full" disabled={!perkOptions(taken.current, bowStyle, seed).length} onClick={restPerk}>✦ Ещё одно умение</button>
             </>)}
             {ov.k === 'perk' && (<>
               {roomGain && <GainLine r={roomGain} />}
@@ -242,11 +259,13 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
                     onClick={() => { taken.current.add(o.id); eng.current!.addPerk(o.id); setOv({ k: 'none' }); advance(nodeRef.current); }}>
                     <div className="font-semibold text-[#f2b544]">{o.name}</div>
                     <div className="text-xs text-[#a59d92]">{o.desc}</div>
+                    {bowStyle === 'stride' && o.id === 'pierce' && <div className="mt-1 text-xs text-[#f2b544]">Перебежка: заряженный выстрел пробивает двух врагов.</div>}
+                    {bowStyle === 'focus' && o.id === 'fracture' && <div className="mt-1 text-xs text-[#f2b544]">Связка с «Пристрелкой».</div>}
                   </button>
                 ))}
               </div>
             </>)}
-            {(ov.k === 'checkpoint' || ov.k === 'perk' || ov.k === 'rest') && <button className="btn-sec mt-2 w-full" onClick={() => onExit(p)}>На базу · сохранить забег</button>}
+            {(ov.k === 'junction' || ov.k === 'perk' || ov.k === 'rest') && <button className="btn-sec mt-2 w-full" onClick={() => onExit(p)}>На базу · сохранить забег</button>}
             {ov.k === 'end' && (<>
               <h2 className="font-display text-2xl" style={{ color: ov.win ? '#f2b544' : '#d9543f' }}>
                 {training ? (ov.win ? `${BIOMES[biome].boss} повержен(а)` : 'Тренировка окончена') : ov.win ? 'Победа!' : 'Поражение'}
@@ -264,9 +283,11 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
                   <span key={it.id} className="rounded border px-1.5 py-0.5 text-xs" style={{ borderColor: Q_COLORS[it.q], color: Q_COLORS[it.q] }}>{itemName(it)} · {Q_NAMES[it.q]}</span>
                 ))}</div>
               )}
-              {ov.win && !training && (
-                <p className="mt-3 text-sm text-[#ece6da]">{B.matName}: {p[B.mat]} (выкройка — 2, клеймо — 3). {p.legendTarget && `${B.legend}: ${p[B.pity]}/12 побед без трофея; осталось не более ${12 - p[B.pity]}.`}</p>
-              )}
+              {!training && <div className="mt-3 rounded border border-[#3a3440] p-2 text-xs text-[#cbbdaf]">
+                <b className="text-[#f2b544]">{B.legend}</b>
+                <p className="mt-1">{goal.owned ? 'Трофей получен.' : `${goal.blueprint ? 'Чертёж есть' : 'Нужен чертёж «Каменного эха»'} · ${goal.materials ? `ещё ${goal.materials} ед. (${B.matName})` : 'материалы собраны'}${goal.coins ? ` · ещё ${goal.coins} монет` : ''}.`}</p>
+                <button className="btn-sec mt-2 w-full" onClick={() => onHunt(p, biome)}>Источники в бестиарии</button>
+              </div>}
               {!training && <p className="mt-1 text-xs text-[#a59d92]">Навык: {SCHOOLS[p.school].name}{p.books[p.school].rank ? `, ранг ${p.books[p.school].rank}` : ' (не изучена)'}</p>}
               {total.notes.map((n, i) => <p key={i} className="mt-1 text-xs text-[#f2b544]">✦ {n}</p>)}
               {(training || (!ov.win && node === 9)) && <button className="btn-primary mt-4 w-full" onClick={() => { if (training) retryTraining(); else onTrain(horizon); }}>Тренировать {B.boss === 'Шахтный Бык' ? 'Быка' : 'босса'} · без наград</button>}
