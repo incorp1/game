@@ -51,17 +51,28 @@ export const EPICS: Record<string, [string, string]> = {
   toll: ['Звонкая стойка', 'После 2 клеток пути первая стрела с остановки +25% урона (перерыв 4 с).'],
 };
 const MAT_EPIC: Record<string, string> = { horns: 'pierce', leaves: 'regen', tongues: 'toll' };
-export const TRAILS: [string, string][] = [['#ece6da', 'Кость'], ['#f2b544', 'Янтарь'], ['#7fb3d9', 'Лазурь'], ['#6fbf73', 'Изумруд'], ['#e07a5f', 'Киноварь'], ['#c8a2ff', 'Звезда']];
-/** Скины стрел открываются подвигами (как трофеи в топовых играх); каждый открытый даёт +2 HP коллекции. */
-export const TRAIL_FEATS: Record<string, { icon: string; goal: string; need: number; cur: (p: Profile) => number }> = {
-  '#f2b544': { icon: 'tab-run', goal: 'Победы', need: 5, cur: (p) => p.stats.wins },
-  '#7fb3d9': { icon: 'tab-bestiary', goal: 'Убито монстров', need: 300, cur: (p) => p.stats.kills ?? 0 },
-  '#6fbf73': { icon: 'horn', goal: 'Разные хранители', need: 3, cur: (p) => [p.flags.seenBull, p.flags.seenMother, p.flags.seenBell].filter(Boolean).length },
-  '#e07a5f': { icon: 'scroll', goal: 'Вещь заточена до', need: 7, cur: (p) => Math.max(0, ...p.items.map((i) => i.sharp)) },
-  '#c8a2ff': { icon: 'tab-forge', goal: 'Этаж', need: 13, cur: (p) => p.maxHorizon },
-};
-export const trailOpen = (p: Profile, c: string) => c === TRAILS[0][0] || p.cosmetics.includes(c) || (TRAIL_FEATS[c] && TRAIL_FEATS[c].cur(p) >= TRAIL_FEATS[c].need);
-export const collectionHp = (p: Profile) => TRAILS.filter(([c]) => c !== TRAILS[0][0] && trailOpen(p, c)).length * 2;
+export type SkinShape = 'line' | 'bolt' | 'feather' | 'flame' | 'star' | 'frost';
+export type SkinTrail = 'none' | 'spark' | 'ember' | 'leaf' | 'frost' | 'star';
+export type SkinKill = 'blood' | 'coins' | 'shatter' | 'wisp' | 'nova' | 'flame';
+export interface Skin { id: string; name: string; rar: number; price: { coins: number; dust: number }; c: string; c2: string; shape: SkinShape; trail: SkinTrail; kill: SkinKill; fx: string; feat?: { icon: string; goal: string; need: number; cur: (p: Profile) => number } }
+export const RAR = [['Обычный', '#a59d92'], ['Редкий', '#5f9fd9'], ['Эпический', '#b27ad9'], ['Легендарный', '#f2b544'], ['Мифический', '#e05f7a']] as const;
+/** Скины стрел: у каждого — своя форма, след, эффект убийства. Мифик и легенда требуют подвига до покупки. */
+export const SKINS: Skin[] = [
+  { id: '#ece6da', name: 'Кость', rar: 0, price: { coins: 0, dust: 0 }, c: '#ece6da', c2: '#ece6da', shape: 'line', trail: 'none', kill: 'blood', fx: 'Простая стрела' },
+  { id: '#6fbf73', name: 'Ивовый лист', rar: 1, price: { coins: 250, dust: 5 }, c: '#6fbf73', c2: '#bfe8a0', shape: 'feather', trail: 'leaf', kill: 'wisp', fx: 'Перьевое древко, кружащиеся листья; враг уходит духом' },
+  { id: '#7fb3d9', name: 'Иней', rar: 2, price: { coins: 450, dust: 12 }, c: '#9fd6ff', c2: '#e8f6ff', shape: 'frost', trail: 'frost', kill: 'shatter', fx: 'Ледяной наконечник; враг рассыпается кристаллами' },
+  { id: '#e07a5f', name: 'Горн', rar: 2, price: { coins: 450, dust: 12 }, c: '#ff8a3d', c2: '#ffd36b', shape: 'flame', trail: 'ember', kill: 'flame', fx: 'Горящая стрела, искры углей; враг сгорает вспышкой' },
+  { id: '#f2b544', name: 'Златоструй', rar: 3, price: { coins: 900, dust: 25 }, c: '#f2b544', c2: '#fff2b0', shape: 'bolt', trail: 'spark', kill: 'coins', fx: 'Сияющий болт; из врага сыплются золотые монеты',
+    feat: { icon: 'tab-run', goal: 'Победы', need: 5, cur: (p) => p.stats.wins } },
+  { id: '#c8a2ff', name: 'Погасший маяк', rar: 4, price: { coins: 1500, dust: 40 }, c: '#c8a2ff', c2: '#ffffff', shape: 'star', trail: 'star', kill: 'nova', fx: 'Звёздный луч со шлейфом света; убийство — сверхновая',
+    feat: { icon: 'horn', goal: 'Все хранители', need: 3, cur: (p) => [p.flags.seenBull, p.flags.seenMother, p.flags.seenBell].filter(Boolean).length } },
+];
+export const skinOf = (id: string) => SKINS.find((s) => s.id === id) ?? SKINS[0];
+export const TRAILS: [string, string][] = SKINS.map((s) => [s.id, s.name]);
+export const skinOwned = (p: Profile, id: string) => id === SKINS[0].id || p.cosmetics.includes(id);
+export const skinFeatOk = (p: Profile, s: Skin) => !s.feat || s.feat.cur(p) >= s.feat.need;
+export const trailOpen = skinOwned;
+export const collectionHp = (p: Profile) => SKINS.reduce((a, s) => a + (s.rar && skinOwned(p, s.id) ? s.rar * 2 : 0), 0);
 export interface RunSave { h: number; node: number; cleared: boolean; perks: string[]; hp: number; max: number; flask: number; roll: Roll | null; total: Reward }
 
 export type School = 'mark' | 'echo' | 'watch';
@@ -384,10 +395,13 @@ export function setInscription(p: Profile, id: string, ins: number): Err {
   const it = findItem(p, id); if (!it?.alt) return 'Нет второй надписи'; it.ins = ins; return null;
 }
 /** Скины: цвет следа стрелы, 600 монет + 20 пыли, только после 12-го горизонта. */
-export function buyTrail(p: Profile, c: string): Err {
-  if (!trailOpen(p, c)) return '🔒 Выполни подвиг';
-  if (!p.cosmetics.includes(c) && c !== TRAILS[0][0]) p.cosmetics.push(c);
-  p.trail = c; return null;
+export function buyTrail(p: Profile, id: string): Err {
+  const s = skinOf(id);
+  if (!skinOwned(p, id)) {
+    if (!skinFeatOk(p, s)) return `🔒 ${s.feat!.goal} ${s.feat!.cur(p)}/${s.feat!.need}`;
+    const e = pay(p, s.price); if (e) return e; p.cosmetics.push(id);
+  }
+  p.trail = id; return null;
 }
 export function craftPotion(p: Profile): Err { const e = pay(p, { coins: 20, ore: 1 }); if (e) return e; p.potions++; return null; }
 export function craftScroll(p: Profile): Err { const e = pay(p, { coins: 35, dust: 2 }); if (e) return e; p.scrolls++; return null; }

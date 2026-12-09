@@ -19,6 +19,22 @@ export function setRows(r: number) { ROWS = Math.max(16, Math.min(22, Math.floor
 const isBoss = (t: string) => t === 'bull' || t === 'mother' || t === 'bell';
 const STEP = 1 / 30;
 
+import { skinOf, type Skin } from './model';
+/** Отрисовка стрелы по скину — общая для боя и превью в лагере. */
+export function drawArrow(g: CanvasRenderingContext2D, x: number, y: number, ang: number, s: Skin, crit = false) {
+  const c = crit ? '#f2b544' : s.c, cs = Math.cos(ang), sn = Math.sin(ang);
+  if (s.shape === 'line') { g.strokeStyle = c; g.lineWidth = 2; g.beginPath(); g.moveTo(x, y); g.lineTo(x - cs * 10, y - sn * 10); g.stroke(); return; }
+  g.save(); g.translate(x, y); g.rotate(ang);
+  g.globalAlpha = 0.3; g.fillStyle = s.c; g.beginPath(); g.ellipse(-8, 0, 14, 4, 0, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1;
+  g.strokeStyle = c; g.lineWidth = 2; g.beginPath(); g.moveTo(0, 0); g.lineTo(-13, 0); g.stroke();
+  g.fillStyle = s.c2;
+  if (s.shape === 'feather') { g.fillStyle = s.c; g.beginPath(); g.moveTo(-9, 0); g.lineTo(-14, -4); g.lineTo(-12, 0); g.lineTo(-14, 4); g.closePath(); g.fill(); g.fillStyle = s.c2; g.beginPath(); g.moveTo(2, 0); g.lineTo(-3, -2.5); g.lineTo(-3, 2.5); g.fill(); }
+  else if (s.shape === 'frost') { g.beginPath(); g.moveTo(4, 0); g.lineTo(-1, -3.5); g.lineTo(-3, 0); g.lineTo(-1, 3.5); g.closePath(); g.fill(); }
+  else if (s.shape === 'flame') { g.fillStyle = '#ffd36b'; g.beginPath(); g.arc(0, 0, 3.5, 0, Math.PI * 2); g.fill(); g.fillStyle = 'rgba(255,138,61,0.6)'; g.beginPath(); g.moveTo(-2, -3); g.quadraticCurveTo(-12, 0, -2, 3); g.fill(); }
+  else if (s.shape === 'bolt') { g.lineWidth = 3; g.strokeStyle = s.c2; g.beginPath(); g.moveTo(3, 0); g.lineTo(-10, 0); g.stroke(); g.beginPath(); g.moveTo(5, 0); g.lineTo(-1, -3.5); g.lineTo(-1, 3.5); g.fill(); }
+  else { g.beginPath(); for (let i = 0; i < 10; i++) { const r = i % 2 ? 1.8 : 4.5, a = (i / 10) * Math.PI * 2; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); } g.fill(); }
+  g.restore();
+}
 export type EType = 'salt' | 'moth' | 'watcher' | 'root' | 'binder' | 'bull' | 'mother' | 'copper' | 'bell';
 export const ENAMES: Record<EType, string> = {
   salt: 'Солевик', moth: 'Мольписец', watcher: 'Щитоносец', root: 'Корневик', binder: 'Переплётчик', bull: 'Шахтный Бык', mother: 'Мать Страниц', copper: 'Медник', bell: 'Звонарь',
@@ -98,14 +114,14 @@ export class Engine {
   private ctx: CanvasRenderingContext2D; private hatch: CanvasPattern | null = null; private hatchV: CanvasPattern | null = null;
   private raf = 0; private last = 0; private acc = 0; private running = false; paused = false;
   private spec!: RoomSpec; private pillars: Rect[] = [];
-  private enemies: Enemy[] = []; private arrows: Arrow[] = []; private shots: Shot[] = []; private hazards: Hazard[] = []; private fx: Fx[] = [];
+  private nova: { x: number; y: number; t: number; c: string }[] = []; private enemies: Enemy[] = []; private arrows: Arrow[] = []; private shots: Shot[] = []; private hazards: Hazard[] = []; private fx: Fx[] = [];
   private waveIdx = 0; private kills = 0; private nextId = 1; private cleared = false; private clearT = 0;
   hero = { regenCd: 0, stopCd: 0, watchCd: 0, echoCd: 0, reloadCd: 0, shotN: 0, frag: false, x: 6, y: 13, vx: 0, vy: 0, hp: 120, max: 120, inv: 0, still: 0, cd: 0, shield: 0, shieldT: 0, run: 0, soleCd: 0, pierceCd: 0, critCd: 0, flaskCd: 0, aim: -Math.PI / 2, target: -1, dead: false };
   flask = 1; perks = new Set<string>(); dmgBy: Record<string, number> = {};
   school: string = 'mark'; schoolPow = 0; laws: Law[] = []; sound = true; flaskUsed = false; wallKills = 0;
   private charged = false; private zaps: Zap[] = [];
   private parts: { x: number; y: number; vx: number; vy: number; t: number; c: string }[] = [];
-  private safe: { x: number; t: number } | null = null; private stopBuff = false; trail = '#ece6da';
+  private safe: { x: number; t: number } | null = null; private stopBuff = false; trail = '#ece6da'; skin: Skin = skinOf('#ece6da');
   private stick = { on: false, id: -1, ox: 0, oy: 0, dx: 0, dy: 0 };
   private shakeT = 0; private hudT = 0;
   biome: Biome = 'salt'; private drops: Pickup[] = []; private dropQueue: DropVis[] = []; private delayed: { t: number; fn: () => void }[] = [];
@@ -144,7 +160,7 @@ export class Engine {
 
   startRoom(spec: RoomSpec) {
     this.spec = spec; this.pillars = spec.pillars.map((p) => ({ ...p }));
-    this.enemies = []; this.arrows = []; this.shots = []; this.hazards = []; this.fx = [];
+    this.nova = []; this.enemies = []; this.arrows = []; this.shots = []; this.hazards = []; this.fx = [];
     this.waveIdx = 0; this.kills = 0; this.cleared = false; this.clearT = 0;
     this.biome = biomeOf(spec.horizon); this.drops = []; this.delayed = []; this.laws = lawsOf(spec.horizon); this.zaps = []; this.parts = []; this.safe = null; this.stopBuff = false;
     Object.assign(this.hero, { x: 6, y: ROWS - 1.8, vx: 0, vy: 0, inv: 0, still: 0, cd: 0, shield: 0, run: 0, target: -1 });
@@ -418,7 +434,7 @@ export class Engine {
     if (e.shield > 0) { const ab = Math.min(e.shield, dmg); e.shield -= ab; dmg -= ab; }
     e.hp -= dmg; if (dmg > 0) { e.flash = 0.1; this.burst(e.x, e.y, crit ? '#f2b544' : '#ece6da', 3); } this.addFx(e.x, e.y - 0.6, `${Math.round(dmg)}`, crit ? '#f2b544' : '#ece6da');
     if (e.hp <= 0) {
-      this.kills++; if (this.sound) sfx('kill'); this.burst(e.x, e.y, this.trail !== '#ece6da' ? this.trail : '#d9543f', 8);
+      this.kills++; if (this.sound) sfx('kill'); this.killFx(e.x, e.y);
       if (e.type === 'watcher' && e.st === 'stun') this.wallKills++;
       if (this.stats.named.includes('killShield')) this.giveShield(6, 1.5);
       if (this.branch === 'trail' && e.marks > 0) {
@@ -714,6 +730,16 @@ export class Engine {
       this.parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, t: 0.35, c });
     }
   }
+  /** Эффект убийства по скину: монеты, осколки, дух, сверхновая, вспышка. */
+  private killFx(x: number, y: number) {
+    const k = this.skin.kill, c = this.skin.c;
+    if (k === 'blood') { this.burst(x, y, '#d9543f', 8); return; }
+    if (k === 'coins') { this.burst(x, y, '#f2b544', 6); this.burst(x, y, '#fff2b0', 3); this.addFx(x, y - 0.4, '✦', '#f2b544'); return; }
+    if (k === 'shatter') { this.burst(x, y, '#e8f6ff', 5); this.burst(x, y, c, 5); return; }
+    if (k === 'wisp') { for (let i = 0; i < 4; i++) { if (this.parts.length >= 24) this.parts.shift(); this.parts.push({ x: x + (Math.random() - 0.5) * 0.4, y, vx: (Math.random() - 0.5), vy: -2.5 - Math.random() * 2, t: 0.35, c }); } this.burst(x, y, '#bfe8a0', 3); return; }
+    if (k === 'flame') { this.burst(x, y, '#ff8a3d', 5); this.burst(x, y, '#ffd36b', 4); this.nova.push({ x, y, t: 0.25, c: '#ff8a3d' }); return; }
+    this.burst(x, y, c, 6); this.burst(x, y, '#ffffff', 3); this.nova.push({ x, y, t: 0.4, c });
+  }
   private addFx(x: number, y: number, text: string, color: string) { this.fx.push({ x, y, t: 0.8, text, color }); }
 
   // ——— Отрисовка ———
@@ -819,11 +845,14 @@ export class Engine {
     g.globalAlpha = 1;
     for (const a of this.arrows) {
       const ang = Math.atan2(a.vy, a.vx);
-      const fancy = this.trail !== '#ece6da';
-      if (fancy) { g.globalAlpha = 0.35; g.strokeStyle = this.trail; g.lineWidth = 5; g.beginPath(); g.moveTo(a.x * C, a.y * C); g.lineTo(a.x * C - Math.cos(ang) * 18, a.y * C - Math.sin(ang) * 18); g.stroke(); g.globalAlpha = 1; }
-      g.strokeStyle = a.crit ? '#f2b544' : this.trail; g.lineWidth = 2; g.beginPath();
-      g.moveTo(a.x * C, a.y * C); g.lineTo(a.x * C - Math.cos(ang) * 10, a.y * C - Math.sin(ang) * 10); g.stroke();
+      drawArrow(g, a.x * C, a.y * C, ang, this.skin, !!a.crit);
+      if (this.skin.trail !== 'none' && this.parts.length < 22 && Math.random() < 0.4) {
+        const col = this.skin.trail === 'ember' ? (Math.random() < 0.5 ? '#ff8a3d' : '#ffd36b') : Math.random() < 0.5 ? this.skin.c : this.skin.c2;
+        this.parts.push({ x: a.x - Math.cos(ang) * 0.3, y: a.y - Math.sin(ang) * 0.3, vx: (Math.random() - 0.5) * 1.2, vy: (Math.random() - 0.5) * 1.2 + (this.skin.trail === 'ember' ? -1 : this.skin.trail === 'leaf' ? 0.8 : 0), t: 0.3, c: col });
+      }
     }
+    for (const n of this.nova) { n.t -= 1 / 60; g.globalAlpha = Math.max(0, n.t * 2); g.strokeStyle = n.c; g.lineWidth = 3; g.beginPath(); g.arc(n.x * C, n.y * C, (0.45 - n.t) * C * 3, 0, Math.PI * 2); g.stroke(); }
+    g.globalAlpha = 1; this.nova = this.nova.filter((n) => n.t > 0);
     for (const z of this.zaps) {
       g.strokeStyle = `rgba(127,224,255,${z.t * 4})`; g.lineWidth = 2; g.beginPath(); g.moveTo(z.x1 * C, z.y1 * C);
       g.lineTo(((z.x1 + z.x2) / 2 + 0.2) * C, ((z.y1 + z.y2) / 2 - 0.2) * C); g.lineTo(z.x2 * C, z.y2 * C); g.stroke();

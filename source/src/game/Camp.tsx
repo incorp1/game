@@ -8,7 +8,9 @@ import {
 import { ENAMES, LESSONS, ATTACK_NAMES } from './engine';
 import { useEffect } from 'react';
 import { subscribePwa, applyUpdate, type PwaState } from './pwa';
-import { EPICS, TRAILS, buyTrail, TRAIL_FEATS, trailOpen, collectionHp } from './model';
+import { EPICS, buyTrail, collectionHp, SKINS, RAR, skinOf, skinOwned, skinFeatOk, type Skin } from './model';
+import { drawArrow } from './engine';
+import { useRef } from 'react';
 import { createContext, useContext } from 'react';
 
 type Tab = 'run' | 'gear' | 'forge' | 'school' | 'hero' | 'bestiary';
@@ -433,21 +435,7 @@ function HeroTab({ p, act }: { p: Profile; act: Act }) {
         p.respecs++; p.attr = { str: 0, vit: 0, dex: 0 }; return null;
       }, 'Сброшено')}>Сброс очков {p.respecs ? '· 120' : '· бесплатно'}</button>
     </Card>
-    <Card>
-      <Title right={<span className="text-[#6fbf73]">♥ +{collectionHp(p)}</span>}>Стрелы</Title>
-      <div className="grid grid-cols-3 gap-1.5">{TRAILS.map(([c, n]) => {
-        const f = TRAIL_FEATS[c]; const open = trailOpen(p, c); const cur = f ? Math.min(f.cur(p), f.need) : 1;
-        return (
-          <button key={c} aria-label={n} onClick={() => act(() => buyTrail(p, c), open ? `✓ ${n}` : `🔒 ${f.goal}: ${cur}/${f.need}`)}
-            className={`relative flex flex-col items-center gap-1 rounded-md bg-[#27232b] p-1.5 text-[10.5px] ${p.trail === c ? 'ring-2 ring-[#f2b544]' : ''} ${open ? '' : 'opacity-70'}`}>
-            <span className="relative h-2 w-10"><span className="absolute inset-0 rounded blur-[3px]" style={{ background: c, opacity: open ? 0.6 : 0.2 }} /><span className="absolute inset-y-[3px] inset-x-0 rounded" style={{ background: c }} /></span>
-            <span className="font-semibold">{n}</span>
-            {f && !open && <span className="flex w-full items-center gap-1"><Ico n={f.icon} s={12} /><span className="h-1 flex-1 rounded bg-[#121014]"><span className="block h-full rounded bg-[#f2b544]" style={{ width: `${(cur / f.need) * 100}%` }} /></span></span>}
-            {f && !open && <span className="text-[9.5px] text-[#a59d92]">{f.goal} {cur}/{f.need}</span>}
-            {open && c !== TRAILS[0][0] && <span className="text-[9.5px] text-[#6fbf73]">♥ +2</span>}
-          </button>);
-      })}</div>
-    </Card>
+    <SkinShop p={p} act={act} />
     <Card>
       <Title>Настройки</Title>
       {([['shake', 'Тряска'], ['flaskLeft', 'Зелье слева'], ['sound', 'Звук']] as const).map(([k, n]) => (
@@ -571,5 +559,57 @@ function Compare({ p, it }: { p: Profile; it: Item }) {
         return <div key={n} className="flex justify-between"><span>{n}</span><span>{x.toFixed(d)} → <b style={{ color: better ? '#6fbf73' : '#d9543f' }}>{y.toFixed(d)} ({y > x ? '+' : ''}{(y - x).toFixed(d)})</b></span></div>;
       })}
     </div>
+  );
+}
+
+/** Живое превью скина: стрела летит по кругу, оставляя след, и «убивает» манекен. */
+function SkinPreview({ s }: { s: Skin }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const cv = ref.current!; const g = cv.getContext('2d')!; let raf = 0; let t = 0; let last = performance.now();
+    const parts: { x: number; y: number; vx: number; vy: number; t: number; c: string }[] = [];
+    const loop = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000); last = now; t += dt; raf = requestAnimationFrame(loop);
+      g.clearRect(0, 0, 300, 90); g.fillStyle = '#17141a'; g.fillRect(0, 0, 300, 90);
+      const k = (t % 1.4) / 1.1, x = 20 + Math.min(1, k) * 230, y = 45;
+      g.fillStyle = '#3a3440'; g.beginPath(); g.arc(265, 45, 10, 0, Math.PI * 2); g.fill();
+      if (k < 1) {
+        drawArrow(g, x, y, 0, s);
+        if (s.trail !== 'none' && Math.random() < 0.7) parts.push({ x: x - 8, y, vx: -20 + (Math.random() - 0.5) * 20, vy: (Math.random() - 0.5) * 25 + (s.trail === 'ember' ? -15 : s.trail === 'leaf' ? 15 : 0), t: 0.5, c: Math.random() < 0.5 ? s.c : s.c2 });
+      } else if (k < 1.03) for (let i = 0; i < 14; i++) { const a = Math.random() * 6.3, v = 30 + Math.random() * 50; parts.push({ x: 265, y: 45, vx: Math.cos(a) * v, vy: Math.sin(a) * v - (s.kill === 'wisp' ? 40 : 0), t: 0.6, c: s.kill === 'blood' ? '#d9543f' : s.kill === 'coins' ? '#f2b544' : i % 2 ? s.c : s.c2 }); }
+      else if (k < 1.2 && (s.kill === 'nova' || s.kill === 'flame')) { g.strokeStyle = s.c; g.lineWidth = 3; g.globalAlpha = 1.2 - k; g.beginPath(); g.arc(265, 45, (k - 1) * 200, 0, Math.PI * 2); g.stroke(); g.globalAlpha = 1; }
+      for (let i = parts.length - 1; i >= 0; i--) { const q = parts[i]; q.t -= dt; if (q.t <= 0) { parts.splice(i, 1); continue; } q.x += q.vx * dt; q.y += q.vy * dt; g.globalAlpha = q.t * 2; g.fillStyle = q.c; g.fillRect(q.x - 1.5, q.y - 1.5, 3, 3); }
+      g.globalAlpha = 1;
+    };
+    raf = requestAnimationFrame(loop); return () => cancelAnimationFrame(raf);
+  }, [s]);
+  return <canvas ref={ref} width={300} height={90} className="h-[72px] w-full rounded-md" />;
+}
+
+function SkinShop({ p, act }: { p: Profile; act: Act }) {
+  const [sel, setSel] = useState(p.trail); const s = skinOf(sel); const own = skinOwned(p, s.id); const featOk = skinFeatOk(p, s);
+  const [rn, rc] = RAR[s.rar];
+  return (
+    <Card>
+      <Title right={<span className="text-[#6fbf73]">♥ +{collectionHp(p)}</span>}>Стрелы</Title>
+      <div className="rounded-lg p-1.5" style={{ background: `linear-gradient(135deg, ${rc}33, #121014 70%)`, boxShadow: `inset 0 0 0 1px ${rc}66` }}>
+        <SkinPreview s={s} />
+        <div className="mt-1 flex items-center justify-between">
+          <div><div className="font-display text-[15px]" style={{ color: rc }}>{s.name}</div><div className="text-[10px] uppercase tracking-wider" style={{ color: rc }}>{rn}{s.rar ? ` · ♥ +${s.rar * 2}` : ''}</div></div>
+          {p.trail === s.id ? <span className="text-[13px] text-[#6fbf73]">✓</span>
+            : own ? <button className="btn-primary !min-h-[36px] px-4 text-[13px]" onClick={() => act(() => buyTrail(p, s.id), `✓ ${s.name}`)}>Надеть</button>
+            : featOk ? <button className="btn-primary !min-h-[36px] px-3 text-[13px]" onClick={() => act(() => buyTrail(p, s.id), `✦ ${s.name}!`)}><Cost c={[['coin', s.price.coins], ['dust', s.price.dust]]} /></button>
+            : <span className="flex items-center gap-1 text-[11px] text-[#a59d92]">🔒 <Ico n={s.feat!.icon} s={14} />{s.feat!.cur(p)}/{s.feat!.need}</span>}
+        </div>
+        <p className="mt-0.5 text-[11px] leading-snug text-[#a59d92]">{s.fx}{s.feat && !own ? ` · ${s.feat.goal}: ${s.feat.need}` : ''}</p>
+      </div>
+      <div className="mt-1.5 grid grid-cols-6 gap-1">{SKINS.map((k) => { const c = RAR[k.rar][1]; return (
+        <button key={k.id} aria-label={k.name} onClick={() => setSel(k.id)}
+          className={`relative flex h-11 items-center justify-center rounded-md bg-[#27232b] ${sel === k.id ? 'ring-2' : ''}`} style={{ boxShadow: `inset 0 -3px 0 ${c}`, ['--tw-ring-color' as string]: c }}>
+          <span className="h-1.5 w-6 rounded" style={{ background: k.c, boxShadow: k.rar >= 2 ? `0 0 6px ${k.c}` : undefined, opacity: skinOwned(p, k.id) ? 1 : 0.35 }} />
+          {!skinOwned(p, k.id) && <span className="absolute right-0.5 top-0 text-[9px]">🔒</span>}
+          {p.trail === k.id && <span className="absolute bottom-0.5 right-0.5 text-[9px] text-[#6fbf73]">✓</span>}
+        </button>); })}</div>
+    </Card>
   );
 }
