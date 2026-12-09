@@ -106,7 +106,7 @@ const PATTERNS = ['Соляная насечка', 'Корневой узор', 
 
 export interface Profile {
   v: 1;
-  level: number; xp: number; mastery: number;
+  level: number; xp: number; mastery: number; rng?: number; engraving?: string | null;
   attr: { str: number; vit: number; dex: number }; respecs: number;
   coins: number; ore: number; dust: number; scrolls: number; seals: number; potions: number; horns: number; leaves: number; pages: number;
   maxHorizon: number; pityArchive: number;
@@ -127,7 +127,31 @@ export const xpNeed = (l: number) => 80 + 20 * l;
 export const hpMul = (h: number) => 1 + 0.12 * Math.min(h - 1, 11);
 export const dmgMulH = (h: number) => 1 + 0.045 * Math.min(h - 1, 11);
 
-const rnd = Math.random;
+/** Детерминированный ГСЧ (mulberry32); состояние хранится в профиле — перезагрузка не перебрасывает исход. */
+let rngP: Profile | null = null;
+export function bindRng(p: Profile) { if (!Number.isFinite(p.rng)) p.rng = (Math.random() * 2 ** 31) | 0; rngP = p; }
+const rnd = () => {
+  if (!rngP) return Math.random();
+  let t = (rngP.rng = ((rngP.rng ?? 1) + 0x6d2b79f5) | 0);
+  t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+/** Гравировки мастерства: открываются каждые 1000 опыта после 30-го уровня; только облик, не сила. */
+export const ENGRAVINGS: { id: string; name: string; c: string; rune: string }[] = [
+  { id: 'salt', name: 'Соляной круг', c: '#d9e2e6', rune: '◇' },
+  { id: 'root', name: 'Корневая вязь', c: '#6fbf73', rune: '❦' },
+  { id: 'bell', name: 'Бронзовый звон', c: '#e0b070', rune: '♫' },
+  { id: 'ink', name: 'Чернильный знак', c: '#b27ad9', rune: '✒' },
+  { id: 'ember', name: 'Тлеющий уголь', c: '#ff8a3d', rune: '✹' },
+  { id: 'frost', name: 'Иней колодца', c: '#9fd6ff', rune: '❄' },
+  { id: 'beacon', name: 'Свет маяка', c: '#f2b544', rune: '✦' },
+  { id: 'void', name: 'Погасший свет', c: '#e05f7a', rune: '☾' },
+];
+export const engravingsOpen = (p: Profile) => Math.min(ENGRAVINGS.length, Math.floor(p.mastery / 1000));
+export function setEngraving(p: Profile, id: string | null): Err {
+  if (id && ENGRAVINGS.findIndex((e) => e.id === id) >= engravingsOpen(p)) return '🔒 Мастерство';
+  p.engraving = id; return null;
+}
 const pick = <T,>(a: T[]) => a[Math.floor(rnd() * a.length)];
 
 function mkItem(p: Profile, base: string, q: number, props: PropKey[] = []): Item {
@@ -155,9 +179,9 @@ const KEY = 'kpm_profile_v1';
 export function loadProfile(): Profile {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) { const p = JSON.parse(raw); if (p && p.v === 1) return migrate({ ...newProfile(), ...p }); }
+    if (raw) { const p = JSON.parse(raw); if (p && p.v === 1) { const m = migrate({ ...newProfile(), ...p }); bindRng(m); return m; } }
   } catch { /* повреждённое сохранение — новый профиль */ }
-  return newProfile();
+  const n = newProfile(); bindRng(n); return n;
 }
 function migrate(p: Profile): Profile {
   const d = newProfile();
@@ -338,7 +362,7 @@ export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: nu
     }
     vis.push({ coins: 70, ore: 6, xp: r.xp, item: top, extra: 'mat' });
   }
-  return { enc: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`, r, vis, biome, kind, eff };
+  return { enc: `${Date.now().toString(36)}-${Math.floor(rnd() * 1e9).toString(36)}`, r, vis, biome, kind, eff };
 }
 
 /** Одной операцией фиксирует награду комнаты в профиле. */
@@ -407,6 +431,16 @@ export function craftPotion(p: Profile): Err { const e = pay(p, { coins: 20, ore
 export function craftScroll(p: Profile): Err { const e = pay(p, { coins: 35, dust: 2 }); if (e) return e; p.scrolls++; return null; }
 export function craftSeal(p: Profile): Err { const e = pay(p, { coins: 60, dust: 4 }); if (e) return e; p.seals++; return null; }
 
+/** Перенос закалки на другую вещь того же слота: 80 монет, старая вещь теряет все ступени. */
+export const TRANSFER_COST = 80;
+export function transferTemper(p: Profile, fromId: string, toId: string): Err {
+  const a = findItem(p, fromId), b = findItem(p, toId);
+  if (!a || !b || a === b) return 'Нет вещи';
+  if (baseOf(a.base).slot !== baseOf(b.base).slot) return 'Только тот же слот';
+  if (a.temper <= b.temper) return 'Нечего переносить';
+  const e = pay(p, { coins: TRANSFER_COST }); if (e) return e;
+  b.temper = a.temper; a.temper = 0; return null;
+}
 export function temperCost(it: Item) { const k = it.temper + 1; return { coins: 50 * k, ore: 4 * k }; }
 export function temper(p: Profile, id: string): Err {
   const it = findItem(p, id); if (!it) return 'Нет вещи'; if (it.temper >= 5) return 'Улучшение максимальное';

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Engine, H, W, ROWS, setRows, PERKS, ATTACK_NAMES, LESSONS, makeRoom, NODE_KINDS, loadSprites, type Hud, type RoomSpec } from './engine';
 import { sfx, unlockAudio } from './sfx';
 import { rollRoom, commitRoom, biomeOf, BIOMES, MAX_OPEN_HORIZON, lawsOf, LAWS, contractEvent, schoolPower, SCHOOLS, type Roll, heroStats, mergeReward, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward, type RunSave } from './model';
-import { skinOf } from './model';
+import { skinOf, ENGRAVINGS } from './model';
 
 type Overlay =
   | { k: 'none' } | { k: 'perk'; opts: typeof PERKS } | { k: 'rest' }
@@ -89,7 +89,7 @@ export default function Run({ profile, training, resume, onExit }: { profile: Pr
     const book = p.books[p.school];
     e.school = p.school; e.schoolPow = book.rank > 0 ? schoolPower(p, p.school) : 0; e.branch = book.branch; e.sound = p.sound;
     e.markDmg = p.school === 'mark' ? e.schoolPow : 0;
-    e.trail = p.trail; e.skin = skinOf(p.trail); loadSprites(); eng.current = e;
+    e.trail = p.trail; e.skin = skinOf(p.trail); { const en = ENGRAVINGS.find((x) => x.id === p.engraving); e.engr = en ? { c: en.c, rune: en.rune } : null; } loadSprites(); eng.current = e;
     if (resume && !training) {
       for (const id of resume.perks) e.addPerk(id);
       e.hero.max = resume.max; e.hero.hp = resume.hp; e.flask = resume.flask;

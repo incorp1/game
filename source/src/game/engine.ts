@@ -121,7 +121,7 @@ export class Engine {
   school: string = 'mark'; schoolPow = 0; laws: Law[] = []; sound = true; flaskUsed = false; wallKills = 0;
   private charged = false; private zaps: Zap[] = [];
   private parts: { x: number; y: number; vx: number; vy: number; t: number; c: string }[] = [];
-  private safe: { x: number; t: number } | null = null; private stopBuff = false; trail = '#ece6da'; skin: Skin = skinOf('#ece6da');
+  private safe: { x: number; t: number } | null = null; private stopBuff = false; trail = '#ece6da'; engr: { c: string; rune: string } | null = null; skin: Skin = skinOf('#ece6da');
   private stick = { on: false, id: -1, ox: 0, oy: 0, dx: 0, dy: 0 };
   private shakeT = 0; private hudT = 0;
   biome: Biome = 'salt'; private drops: Pickup[] = []; private dropQueue: DropVis[] = []; private delayed: { t: number; fn: () => void }[] = [];
@@ -826,6 +826,13 @@ export class Engine {
       const lg = g.createRadialGradient(h.x * C, h.y * C, 2, h.x * C, h.y * C, 70);
       lg.addColorStop(0, 'rgba(242,181,68,0.18)'); lg.addColorStop(1, 'rgba(242,181,68,0)');
       g.fillStyle = lg; g.fillRect(h.x * C - 70, h.y * C - 70, 140, 140);
+      if (this.engr) {
+        const t = performance.now() / 1600; g.save(); g.translate(h.x * C, h.y * C + 2); g.scale(1, 0.55);
+        g.strokeStyle = this.engr.c; g.globalAlpha = 0.55; g.lineWidth = 1.5; g.beginPath(); g.arc(0, 0, 20, 0, Math.PI * 2); g.stroke();
+        g.fillStyle = this.engr.c; g.font = '700 8px Rubik, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+        for (let i = 0; i < 4; i++) { const a = t + (i * Math.PI) / 2; g.fillText(this.engr.rune, Math.cos(a) * 20, Math.sin(a) * 20); }
+        g.restore(); g.globalAlpha = 1; g.textBaseline = 'alphabetic';
+      }
       if (ok(SPR.hero)) {
         g.save(); g.translate(h.x * C, h.y * C); g.rotate(h.aim + Math.PI / 2); const bob = h.still === 0 ? 1 + Math.sin(performance.now() / 70) * 0.06 : 1; g.drawImage(SPR.hero, -17 * bob, -17 * bob, 34 * bob, 34 * bob); g.restore();
       } else {

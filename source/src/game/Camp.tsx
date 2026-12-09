@@ -8,6 +8,7 @@ import {
 import { ENAMES, LESSONS, ATTACK_NAMES } from './engine';
 import { useEffect } from 'react';
 import { subscribePwa, applyUpdate, type PwaState } from './pwa';
+import { ENGRAVINGS, engravingsOpen, setEngraving, transferTemper, TRANSFER_COST, bindRng } from './model';
 import { EPICS, buyTrail, collectionHp, SKINS, RAR, skinOf, skinOwned, skinFeatOk, type Skin } from './model';
 import { drawArrow } from './engine';
 import { useRef } from 'react';
@@ -309,6 +310,21 @@ function ForgeTab({ p, act }: { p: Profile; act: Act }) {
         <div className="mt-1 text-center text-[13px]"><span className="text-[#a59d92]">{TEMPER_FX[baseOf(it.base).slot][0]} </span>
           <b>+{it.temper * TEMPER_FX[baseOf(it.base).slot][1]}{TEMPER_FX[baseOf(it.base).slot][2]}</b>{it.temper < 5 && <> → <b className="text-[#6fbf73]">+{(it.temper + 1) * TEMPER_FX[baseOf(it.base).slot][1]}{TEMPER_FX[baseOf(it.base).slot][2]}</b></>}</div>
         <p className="mt-1 text-center text-[11.5px] text-[#6fbf73]">✓ 100%</p>
+        {(() => {
+          const slot = baseOf(it.base).slot;
+          const donors = p.items.filter((d) => d.id !== it.id && baseOf(d.base).slot === slot && d.temper > it.temper).sort((a, b) => b.temper - a.temper);
+          if (!donors.length) return null;
+          return (
+            <div className="mt-2 rounded-md bg-[#121014] p-1.5">
+              <div className="mb-1 flex items-center gap-1 text-[11px] text-[#a59d92]">⇄ ◆ <span className="ml-auto"><Cost c={[['coin', TRANSFER_COST]]} /></span></div>
+              <div className="flex gap-1.5 overflow-x-auto">{donors.map((d) => (
+                <button key={d.id} onClick={() => act(() => transferTemper(p, d.id, it.id), `◆${d.temper} → ${itemName(it)}`)}
+                  className="flex shrink-0 items-center gap-1 rounded-md bg-[#27232b] px-1.5 py-1 text-[12px]" style={{ boxShadow: `inset 0 0 0 1px ${Q_COLORS[d.q]}` }}>
+                  <ItemImg base={d.base} s={24} /><span className="text-[#7fb3d9]">◆{d.temper}</span><span className="text-[#6f675f]">→</span><span className="text-[#6fbf73]">◆{d.temper}</span>
+                </button>))}</div>
+              <p className="mt-1 text-[10px] text-[#6f675f]">Старая вещь теряет закалку. Редкость и заточка не переносятся.</p>
+            </div>);
+        })()}
         {it.temper < 5 && <button className="btn-primary mt-2 w-full" onClick={() => act(() => temper(p, it.id), 'Улучшено')}>Улучшить · <Cost c={[['coin', temperCost(it).coins], ['ore', temperCost(it).ore]]} /></button>}
         {it.q === 2 && <button className="btn-sec mt-1.5 w-full" onClick={() => act(() => craftEpic(p, it.id, mat), 'Эпик создан!')}>→ Эпик · <Cost c={[['coin', 250], ['dust', 15], [matIcon, 3]]} /></button>}
         {it.q === 4 && it.named && (() => { const bm = Object.values(BIOMES).find((x) => x.named === it.named)!; return (
@@ -421,7 +437,7 @@ function HeroTab({ p, act }: { p: Profile; act: Act }) {
         <div className="flex-1">
           <Title right={`пунктов: ${fp}`}>Уровень {p.level}</Title>
           <div className="h-1.5 rounded bg-[#27232b]"><div className="h-full rounded bg-[#7fe0c0]" style={{ width: `${p.level >= 30 ? 100 : (p.xp / xpNeed(p.level)) * 100}%` }} /></div>
-          <div className="mt-0.5 text-[10.5px] text-[#6f675f]">{p.level >= 30 ? `Мастерство ${p.mastery}` : `${p.xp} / ${xpNeed(p.level)} опыта`}</div>
+          <div className="mt-0.5 text-[10.5px] text-[#6f675f]">{p.level >= 30 ? `✦ ${p.mastery % 1000} / 1000` : `${p.xp} / ${xpNeed(p.level)} опыта`}</div>
         </div>
       </div>
       {attrs.map(([k, n, d]) => (
@@ -436,6 +452,7 @@ function HeroTab({ p, act }: { p: Profile; act: Act }) {
       }, 'Сброшено')}>Сброс очков {p.respecs ? '· 120' : '· бесплатно'}</button>
     </Card>
     <SkinShop p={p} act={act} />
+    <EngravingCard p={p} act={act} />
     <Card>
       <Title>Настройки</Title>
       {([['shake', 'Тряска'], ['flaskLeft', 'Зелье слева'], ['sound', 'Звук']] as const).map(([k, n]) => (
@@ -450,15 +467,15 @@ function HeroTab({ p, act }: { p: Profile; act: Act }) {
           const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([s], { type: 'application/json' }));
           a.download = `mayaki-${new Date().toISOString().slice(0, 10)}.json`; a.click();
         }}>Экспорт в файл</button>
-        <button className="btn-sec !min-h-[38px] text-[12px]" onClick={() => act(() => { const n = importProfile(text); if (!n) return 'Ошибочный импорт: профиль не изменён'; Object.assign(p, n); return null; }, 'Импортировано')}>Импорт</button>
+        <button className="btn-sec !min-h-[38px] text-[12px]" onClick={() => act(() => { const n = importProfile(text); if (!n) return 'Ошибочный импорт: профиль не изменён'; Object.assign(p, n); bindRng(p); return null; }, 'Импортировано')}>Импорт</button>
       </div>
       <label className="btn-sec mt-1.5 flex !min-h-[38px] w-full cursor-pointer items-center justify-center text-[12px]">Импорт из файла
         <input type="file" accept=".json,application/json,text/plain" className="hidden" onChange={(e) => {
           const f = e.target.files?.[0]; if (!f) return;
-          void f.text().then((t) => act(() => { const n = importProfile(t); if (!n) return 'Ошибочный импорт: профиль не изменён'; Object.assign(p, n); return null; }, 'Импортировано'));
+          void f.text().then((t) => act(() => { const n = importProfile(t); if (!n) return 'Ошибочный импорт: профиль не изменён'; Object.assign(p, n); bindRng(p); return null; }, 'Импортировано'));
         }} /></label>
       <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder="Сохранение для импорта" className="mt-1.5 h-14 w-full rounded-md bg-[#27232b] p-1.5 text-[10px]" />
-      <button className="mt-1 w-full py-1.5 text-[11.5px] text-[#d9543f]" onClick={() => { if (confirm('Начать заново? Прогресс будет удалён.')) act(() => { Object.assign(p, newProfile()); return null; }, 'Новый стрелок'); }}>Начать заново</button>
+      <button className="mt-1 w-full py-1.5 text-[11.5px] text-[#d9543f]" onClick={() => { if (confirm('Начать заново? Прогресс будет удалён.')) act(() => { Object.assign(p, newProfile()); p.rng = undefined; bindRng(p); return null; }, 'Новый стрелок'); }}>Начать заново</button>
     </Card>
   </>);
 }
@@ -610,6 +627,32 @@ function SkinShop({ p, act }: { p: Profile; act: Act }) {
           {!skinOwned(p, k.id) && <span className="absolute right-0.5 top-0 text-[9px]">🔒</span>}
           {p.trail === k.id && <span className="absolute bottom-0.5 right-0.5 text-[9px] text-[#6fbf73]">✓</span>}
         </button>); })}</div>
+    </Card>
+  );
+}
+
+/** Журнал мастерства: после 30-го уровня опыт открывает гравировки — руны вокруг героя в бою. */
+function EngravingCard({ p, act }: { p: Profile; act: Act }) {
+  const open = engravingsOpen(p); const maxed = p.level >= 30;
+  const pct = maxed ? (p.mastery % 1000) / 10 : (p.level / 30) * 100;
+  return (
+    <Card>
+      <Title right={`${open}/${ENGRAVINGS.length}`}>Гравировки</Title>
+      <div className="mb-1.5 flex items-center gap-2 text-[11px] text-[#a59d92]">
+        <span>{maxed ? '✦' : '🔒 30'}</span>
+        <div className="h-1.5 flex-1 rounded bg-[#27232b]"><div className="h-full rounded bg-[#b27ad9]" style={{ width: `${open >= ENGRAVINGS.length ? 100 : pct}%` }} /></div>
+        <span>{maxed ? (open >= ENGRAVINGS.length ? '✓' : `${p.mastery % 1000}/1000`) : `ур. ${p.level}/30`}</span>
+      </div>
+      <div className="grid grid-cols-4 gap-1.5">
+        <button onClick={() => act(() => setEngraving(p, null), '✓')} className={`flex h-14 flex-col items-center justify-center rounded-md bg-[#27232b] text-[10px] text-[#6f675f] ${!p.engraving ? 'ring-2 ring-[#f2b544]' : ''}`}><span className="text-[18px]">○</span>Нет</button>
+        {ENGRAVINGS.slice(0, 7).map((e, i) => { const ok = i < open; return (
+          <button key={e.id} aria-label={e.name} onClick={() => act(() => setEngraving(p, e.id), ok ? `✓ ${e.name}` : `🔒 ✦ ${(i + 1) * 1000}`)}
+            className={`flex h-14 flex-col items-center justify-center rounded-md bg-[#27232b] text-[9.5px] leading-tight ${p.engraving === e.id ? 'ring-2 ring-[#f2b544]' : ''}`}>
+            <span className="text-[18px]" style={{ color: ok ? e.c : '#4a4450', textShadow: ok ? `0 0 6px ${e.c}` : undefined }}>{ok ? e.rune : '🔒'}</span>
+            <span className={ok ? '' : 'text-[#6f675f]'}>{ok ? e.name : `✦ ${(i + 1) * 1000}`}</span>
+          </button>); })}
+      </div>
+      {ENGRAVINGS.length > 7 && open >= 8 && <button onClick={() => act(() => setEngraving(p, ENGRAVINGS[7].id), `✓ ${ENGRAVINGS[7].name}`)} className={`mt-1.5 w-full rounded-md bg-[#27232b] py-1.5 text-[12px] ${p.engraving === ENGRAVINGS[7].id ? 'ring-2 ring-[#f2b544]' : ''}`} style={{ color: ENGRAVINGS[7].c }}>{ENGRAVINGS[7].rune} {ENGRAVINGS[7].name}</button>}
     </Card>
   );
 }
