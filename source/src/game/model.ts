@@ -73,7 +73,18 @@ export const skinOwned = (p: Profile, id: string) => id === SKINS[0].id || p.cos
 export const skinFeatOk = (p: Profile, s: Skin) => !s.feat || s.feat.cur(p) >= s.feat.need;
 export const trailOpen = skinOwned;
 export const collectionHp = (p: Profile) => SKINS.reduce((a, s) => a + (s.rar && skinOwned(p, s.id) ? s.rar * 2 : 0), 0);
-export interface RunSave { h: number; node: number; cleared: boolean; perks: string[]; hp: number; max: number; flask: number; roll: Roll | null; total: Reward }
+export type BowStyle = 'stride' | 'focus';
+export const BOW_STYLES = {
+  stride: { name: 'Перебежка', desc: 'После пробежки в 2 клетки первый выстрел наносит +30% урона. Заряд сохраняется до выстрела.' },
+  focus: { name: 'Пристрелка', desc: 'Первое попадание отмечает цель; дальнейшие выстрелы по ней в течение 2,5 с наносят +18% урона.' },
+} as const;
+export type Route = 'standard' | 'ricochet' | 'siege';
+export const ROUTES = {
+  standard: { name: 'Обычный спуск', risk: 'Знакомые комнаты.', reward: 'Материал биома и обычная добыча босса.' },
+  ricochet: { name: 'Каменное эхо', risk: 'Тесные проходы и медные стрелки. Их заряды отражаются дважды.', reward: 'Чертёж именного трофея этого биома и +1 материал за победу.' },
+  siege: { name: 'Осада', risk: 'Тесные проходы и связка Стража с Переплётчиком, который лечит союзников.', reward: '+2 материала биома за победу.' },
+} as const;
+export interface RunSave { route?: Route; seed?: number; h: number; node: number; cleared: boolean; perks: string[]; hp: number; max: number; flask: number; roll: Roll | null; total: Reward }
 
 export type School = 'mark' | 'echo' | 'watch';
 export const SCHOOL_IDS: School[] = ['mark', 'echo', 'watch'];
@@ -113,6 +124,7 @@ export interface Profile {
   items: Item[]; equip: Record<Slot, string | null>; nextId: number;
   horizon: number; bookRank?: number; branch?: string | null; notches?: number;
   pity: number; legendTarget: boolean; sharpFails: Record<string, number>;
+  bowStyle: BowStyle; route: Route; blueprints: Biome[];
   takePotion: boolean; flaskLeft: boolean; shake: boolean; sound: boolean;
   run?: RunSave | null; lastEnc?: string; trail: string; cosmetics: string[];
   tongues: number; pityBronze: number; books: Record<School, Book>; school: School;
@@ -164,6 +176,7 @@ export function newProfile(): Profile {
     coins: 0, ore: 0, dust: 0, scrolls: 0, seals: 0, potions: 0, horns: 0, leaves: 0, pages: 0, maxHorizon: 1, pityArchive: 0,
     items: [], equip: { weapon: null, armor: null, boots: null, ring: null, amulet: null }, nextId: 1,
     horizon: 1, pity: 0, legendTarget: true, sharpFails: {},
+    bowStyle: 'stride', route: 'standard', blueprints: [],
     takePotion: false, flaskLeft: false, shake: true, sound: true, trail: '#ece6da', cosmetics: [], run: null, tongues: 0, pityBronze: 0,
     books: { mark: { rank: 0, branch: null, notches: 0 }, echo: { rank: 0, branch: null, notches: 0 }, watch: { rank: 0, branch: null, notches: 0 } },
     school: 'mark', contract: null, cProg: { biomes: [], school: 'mark' }, records: 0, patterns: [],
@@ -395,6 +408,20 @@ const pay = (p: Profile, c: Cost): Err => {
   return null;
 };
 
+export const TROPHY_COST = { coins: 450, material: 6 } as const;
+export function trophyOwned(p: Profile, biome: Biome) { return p.items.some((i) => i.named === BIOMES[biome].named); }
+export function craftTrophy(p: Profile, biome: Biome): Err {
+  const b = BIOMES[biome];
+  if (!p.blueprints.includes(biome)) return 'Нужен чертёж испытания «Каменное эхо»';
+  if (trophyOwned(p, biome)) return 'Именной трофей уже есть';
+  const err = pay(p, { coins: TROPHY_COST.coins, [b.mat]: TROPHY_COST.material });
+  if (err) return err;
+  const base = b.legendSlot === 'weapon' ? 'bow' : b.legendSlot;
+  const it = mkItem(p, base, 4, SLOT_PROPS[b.legendSlot].slice(0, 2));
+  it.named = b.named; it.crafted = true; p.items.push(it);
+  return null;
+}
+
 export function craftBlank(p: Profile, base: string): Err {
   const e = pay(p, { coins: 40, ore: 4 }); if (e) return e;
   const it = mkItem(p, base, 0); it.crafted = true; p.items.push(it); return null;
@@ -469,7 +496,7 @@ export function sharpInfo(p: Profile, it: Item): SharpInfo | null {
 export function sharpen(p: Profile, id: string, useSeal: boolean): { err: Err; ok?: boolean; msg?: string } {
   const it = findItem(p, id); if (!it) return { err: 'Нет вещи' };
   const info = sharpInfo(p, it); if (!info) return { err: 'Максимальная заточка' };
-  const seal = useSeal && info.rollback;
+  const seal = useSeal && info.rollback && !info.guaranteed;
   if (seal && p.seals < 1) return { err: 'Нет печати сохранения' };
   const e = pay(p, { coins: info.coins, scrolls: info.scrolls }); if (e) return { err: e };
   if (seal) p.seals--;

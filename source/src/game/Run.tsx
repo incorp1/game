@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { Engine, H, W, ROWS, setRows, PERKS, ATTACK_NAMES, LESSONS, makeRoom, NODE_KINDS, loadSprites, type Hud, type RoomSpec } from './engine';
 import { sfx, unlockAudio } from './sfx';
-import { rollRoom, commitRoom, biomeOf, BIOMES, MAX_OPEN_HORIZON, lawsOf, LAWS, contractEvent, schoolPower, SCHOOLS, type Roll, heroStats, mergeReward, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward, type RunSave } from './model';
+import { rollRoom, commitRoom, biomeOf, BIOMES, MAX_OPEN_HORIZON, lawsOf, LAWS, contractEvent, schoolPower, SCHOOLS, type Roll, heroStats, mergeReward, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward, type RunSave, isAtlas, ROUTES, findItem } from './model';
 import { skinOf, ENGRAVINGS } from './model';
 
 type Overlay =
   | { k: 'none' } | { k: 'perk'; opts: typeof PERKS } | { k: 'rest' }
-  | { k: 'end'; win: boolean; src?: string } | { k: 'pause' };
+  | { k: 'checkpoint' } | { k: 'end'; win: boolean; src?: string } | { k: 'pause' };
+
+const AIM = { moving: 'Остановись для выстрела', ready: 'Выстрел готов', wait: 'Натяжение тетивы', cover: 'Цель за укрытием', range: 'Цель вне дальности' };
 
 const NODE_LABEL: Record<string, string> = { fight: 'Бой', elite: 'Элита', rest: 'Отдых', boss: 'Босс' };
 
-export default function Run({ profile, training, resume, onExit }: { profile: Profile; training: boolean; resume?: RunSave | null; onExit: (p: Profile) => void }) {
+export default function Run({ profile, training, trainingHorizon, resume, onExit, onTrain }: { profile: Profile; training: boolean; trainingHorizon?: number; resume?: RunSave | null; onExit: (p: Profile) => void; onTrain: (h: number) => void }) {
   const cv = useRef<HTMLCanvasElement>(null);
   const eng = useRef<Engine | null>(null);
   const [node, setNode] = useState(training ? 9 : resume?.node ?? 1);
@@ -19,25 +21,33 @@ export default function Run({ profile, training, resume, onExit }: { profile: Pr
   const [total, setTotal] = useState<Reward>(resume?.total ?? emptyReward());
   const totalRef = useRef(total); totalRef.current = total;
   const [roomGain, setRoomGain] = useState<Reward | null>(null);
-  const [stickUi, setStickUi] = useState<{ x: number; y: number; dx: number; dy: number } | null>(null);
+  const stickUi = useRef<HTMLDivElement>(null);
+  const thumb = useRef<HTMLDivElement>(null);
+  const pointer = useRef<{ id: number; x: number; y: number; scale: number } | null>(null);
+  const [roomName, setRoomName] = useState('');
   const nodeRef = useRef(node);
   const taken = useRef(new Set<string>(resume?.perks ?? []));
   const p = profile;
   const roll = useRef<Roll | null>(null);
-  const biome = biomeOf(p.horizon); const B = BIOMES[biome]; const laws = lawsOf(p.horizon);
+  const [horizon] = useState(training ? trainingHorizon ?? p.horizon : resume?.h ?? p.horizon);
+  const [route] = useState(() => !training && isAtlas(horizon) ? resume ? resume.route ?? 'standard' : p.route : 'standard');
+  const [seed] = useState(() => resume?.seed ?? (Math.random() * 2 ** 32) >>> 0);
+  const biome = biomeOf(horizon); const B = BIOMES[biome]; const laws = lawsOf(horizon);
+  const room = (n: number) => makeRoom(n, horizon, route, seed);
   // Поле занимает всю высоту под HUD: ширина 12 клеток, высота 16–22 клетки по пропорциям экрана.
   const [rows] = useState(() => {
-    const w = Math.min(window.innerWidth, 480), h = window.innerHeight - 58;
+    const w = Math.min(window.innerWidth, 430), h = window.innerHeight - 80;
     setRows(h / (w / 12)); return ROWS;
   });
   void rows;
   /** Снимок на границе комнаты: приёмы, здоровье и предопределённый дроп. */
   const snap = (n: number, cleared: boolean, t: Reward = totalRef.current) => {
     if (training) return; const e = eng.current!;
-    p.run = { h: p.horizon, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, flask: e.flask, roll: cleared ? null : roll.current, total: t };
+    p.run = { h: horizon, route, seed, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, flask: e.flask, roll: cleared ? null : roll.current, total: t };
     saveProfile(p);
   };
   const startRoom = (spec: RoomSpec, saved?: Roll | null) => {
+    setRoomName(spec.name ?? '');
     const kills = spec.waves.reduce((n, w) => n + w.length, 0);
     roll.current = training ? null : saved ?? rollRoom(p, spec.kind, kills, spec.node, biome);
     snap(spec.node, false);
@@ -49,13 +59,13 @@ export default function Run({ profile, training, resume, onExit }: { profile: Pr
     if ([2, 3, 5].includes(n) && !training) {
       const pool = PERKS.filter((x) => !taken.current.has(x.id)).sort(() => Math.random() - 0.5).slice(0, 3);
       setOv({ k: 'perk', opts: pool });
-    } else advance(n);
+    } else setOv({ k: 'checkpoint' });
   };
   const advance = (n: number) => {
     const next = n + 1;
     if (next === 6) { setNode(6); nodeRef.current = 6; setOv({ k: 'rest' }); snap(6, false); return; }
     setNode(next); nodeRef.current = next; setOv({ k: 'none' }); setRoomGain(null);
-    startRoom(makeRoom(next, p.horizon));
+    startRoom(room(next));
   };
 
   useEffect(() => {
@@ -70,6 +80,13 @@ export default function Run({ profile, training, resume, onExit }: { profile: Pr
         const r = commitRoom(p, roll.current!);
         const cn = contractEvent(p, { wallKills: e.wallKills }); if (cn) r.notes.push(cn);
         if (kind === 'boss') {
+          if (route === 'ricochet' || route === 'siege') {
+            const bonus = route === 'ricochet' ? 1 : 2;
+            p[B.mat] += bonus; r[B.mat] += bonus;
+            if (route === 'ricochet' && !p.blueprints.includes(biome)) {
+              p.blueprints.push(biome); r.notes.push(`Чертёж: ${B.legend}. Ищи рецепт в целях похода.`);
+            }
+          }
           p.stats.wins++; if (p.sound) sfx('win');
           const seenBefore = !!p.flags[B.seen]; p.flags[B.seen] = true;
           const cb = contractEvent(p, { boss: biome, seenBefore, flaskUsed: e.flaskUsed }); if (cb) r.notes.push(cb);
@@ -82,25 +99,26 @@ export default function Run({ profile, training, resume, onExit }: { profile: Pr
         if (kind === 'boss') setOv({ k: 'end', win: true }); else nextOverlay(n);
       },
       onDeath: (src) => {
-        p.lastLesson = src; if (nodeRef.current === 9) p.flags[B.seen] = true; if (!training) p.run = null; saveProfile(p);
+        if (!training) { p.lastLesson = src; if (nodeRef.current === 9) p.flags[B.seen] = true; p.run = null; saveProfile(p); }
         setOv({ k: 'end', win: false, src });
       },
     }, p.shake);
     const book = p.books[p.school];
     e.school = p.school; e.schoolPow = book.rank > 0 ? schoolPower(p, p.school) : 0; e.branch = book.branch; e.sound = p.sound;
+    e.bowStyle = findItem(p, p.equip.weapon)?.base === 'bow' ? p.bowStyle : null;
     e.markDmg = p.school === 'mark' ? e.schoolPow : 0;
     e.trail = p.trail; e.skin = skinOf(p.trail); { const en = ENGRAVINGS.find((x) => x.id === p.engraving); e.engr = en ? { c: en.c, rune: en.rune } : null; } loadSprites(); eng.current = e;
     if (resume && !training) {
       for (const id of resume.perks) e.addPerk(id);
       e.hero.max = resume.max; e.hero.hp = resume.hp; e.flask = resume.flask;
-      if (resume.cleared) { setTimeout(() => nextOverlay(resume.node), 0); }
+      if (resume.cleared) { nextOverlay(resume.node); }
       else if (resume.node === 6) setOv({ k: 'rest' });
-      else startRoom(makeRoom(resume.node, p.horizon), resume.roll);
+      else startRoom(room(resume.node), resume.roll);
     } else {
       e.flask = 1 + (p.takePotion && !training && p.potions > 0 ? 1 : 0);
       if (e.flask === 2) { p.potions--; saveProfile(p); }
       if (!training) p.stats.runs++;
-      startRoom(makeRoom(training ? 9 : 1, p.horizon));
+      startRoom(room(training ? 9 : 1));
     }
     const vis = () => { if (document.hidden) setOv((o) => (o.k === 'none' ? { k: 'pause' } : o)); };
     document.addEventListener('visibilitychange', vis);
@@ -108,24 +126,43 @@ export default function Run({ profile, training, resume, onExit }: { profile: Pr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => { if (eng.current) eng.current.paused = ov.k !== 'none'; }, [ov]);
+  useEffect(() => {
+    if (!eng.current) return;
+    eng.current.paused = ov.k !== 'none';
+    if (ov.k !== 'none') { pointer.current = null; eng.current.resetPointer(); if (stickUi.current) stickUi.current.hidden = true; }
+  }, [ov]);
+
+  const retryTraining = () => {
+    const e = eng.current!;
+    e.hero.hp = e.hero.max; e.hero.dead = false; e.hero.flaskCd = 0; e.flask = 1; e.dmgBy = {};
+    setOv({ k: 'none' }); startRoom(room(9));
+  };
 
   const root = useRef<HTMLDivElement>(null);
-  const toWorld = (ev: React.PointerEvent) => {
-    const r = root.current!.getBoundingClientRect(), c = cv.current!.getBoundingClientRect();
-    return { x: ev.clientX - r.left, y: ev.clientY - r.top, s: W / c.width };
-  };
   const down = (ev: React.PointerEvent) => {
     unlockAudio();
-    if (ov.k !== 'none' || (ev.target as HTMLElement).closest('button')) return;
+    if (eng.current?.hero.dead || pointer.current || ov.k !== 'none' || (ev.target as HTMLElement).closest('button')) return;
+    const bounds = root.current!.getBoundingClientRect();
+    const x = ev.clientX, y = ev.clientY, scale = W / cv.current!.getBoundingClientRect().width;
+    pointer.current = { id: ev.pointerId, x, y, scale };
     try { root.current!.setPointerCapture(ev.pointerId); } catch { /* iOS */ }
-    const w = toWorld(ev); eng.current?.pointerDown(ev.pointerId, w.x * w.s, w.y * w.s); setStickUi({ x: w.x, y: w.y, dx: 0, dy: 0 });
+    eng.current?.pointerDown(ev.pointerId, 0, 0);
+    const ui = stickUi.current!;
+    ui.style.left = `${x - bounds.left}px`; ui.style.top = `${y - bounds.top}px`; ui.hidden = false;
+    thumb.current!.style.transform = 'translate(-50%, -50%)';
   };
   const move = (ev: React.PointerEvent) => {
-    const w = toWorld(ev); eng.current?.pointerMove(ev.pointerId, w.x * w.s, w.y * w.s);
-    setStickUi((s) => s && { ...s, dx: Math.max(-35, Math.min(35, w.x - s.x)), dy: Math.max(-35, Math.min(35, w.y - s.y)) });
+    const ptr = pointer.current;
+    if (!ptr || ptr.id !== ev.pointerId) return;
+    const dx = ev.clientX - ptr.x, dy = ev.clientY - ptr.y;
+    eng.current?.pointerMove(ev.pointerId, dx * ptr.scale, dy * ptr.scale);
+    const k = Math.min(1, 35 / (Math.hypot(dx, dy) || 1));
+    thumb.current!.style.transform = `translate(calc(-50% + ${dx * k}px), calc(-50% + ${dy * k}px))`;
   };
-  const up = (ev: React.PointerEvent) => { eng.current?.pointerUp(ev.pointerId); setStickUi(null); };
+  const up = (ev: React.PointerEvent) => {
+    if (pointer.current?.id !== ev.pointerId) return;
+    pointer.current = null; eng.current?.pointerUp(ev.pointerId); stickUi.current!.hidden = true;
+  };
 
   const worst = () => {
     const d = eng.current?.dmgBy ?? {}; const k = Object.keys(d).sort((a, b) => d[b] - d[a])[0];
@@ -141,7 +178,7 @@ export default function Run({ profile, training, resume, onExit }: { profile: Pr
     <div ref={root} className="relative flex h-full flex-col bg-[#121014] select-none" style={{ touchAction: 'none' }}
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up}>
       <div className="flex items-center gap-2 px-2 py-1">
-        <button aria-label="Пауза" onClick={() => setOv({ k: 'pause' })} className="h-11 w-11 shrink-0 rounded-md border border-[#3a3440] bg-[#27232b] text-[#ece6da]">II</button>
+        <button aria-label="Пауза" disabled={hud.hp <= 0 || ov.k !== 'none'} onClick={() => setOv({ k: 'pause' })} className="h-11 w-11 shrink-0 rounded-md border border-[#3a3440] bg-[#27232b] text-[#ece6da]">II</button>
         <div className="flex-1">
           <div className="relative h-4 overflow-hidden rounded bg-[#27232b]">
             <div className="h-full bg-[#d9543f] transition-all" style={{ width: `${hpPct}%` }} />
@@ -149,8 +186,8 @@ export default function Run({ profile, training, resume, onExit }: { profile: Pr
             <span className="absolute inset-0 text-center text-[11px] font-semibold leading-4 text-[#ece6da]">{hud.hp} / {hud.max}</span>
           </div>
           <div className="mt-1 flex justify-between text-[11px] text-[#a59d92]">
-            <span>{training ? 'Тренировка' : `${node}/9 · ${NODE_LABEL[kind]}`}</span>
-            <span>{B.name} · {p.horizon}{laws.length ? ` · ${laws.map((l) => LAWS[l].name).join(', ')}` : ''}</span>
+            <span>{training ? 'Тренировка' : `${node}/9 · ${roomName || NODE_LABEL[kind]}`}</span>
+            <span>{route === 'standard' ? `Этаж ${horizon}` : ROUTES[route].name}{laws.length ? ` · ${laws.map((l) => LAWS[l].name).join(', ')}` : ''}</span>
           </div>
         </div>
       </div>
@@ -162,7 +199,8 @@ export default function Run({ profile, training, resume, onExit }: { profile: Pr
       {hud.boss && (
         <div className="mx-2 mb-1 h-2 overflow-hidden rounded bg-[#27232b]"><div className="h-full bg-[#a8573f]" style={{ width: `${(hud.boss.hp / hud.boss.max) * 100}%` }} /></div>
       )}
-      <div className="relative mx-auto w-full" style={{ maxWidth: `min(100%, calc((100dvh - 58px) * ${W / H}))` }}>
+      <div className="h-5 px-2 text-center text-[11px] leading-5 text-[#cbbdaf]" style={{ color: hud.aim === 'ready' ? '#f2b544' : undefined }}>{hud.aim ? AIM[hud.aim] : ''}</div>
+      <div className="relative mx-auto w-full" style={{ maxWidth: `min(100%, calc((100vh - 80px) * ${W / H}))` }}>
         <canvas ref={cv} className="block w-full" style={{ aspectRatio: `${W}/${H}` }} />
         <button aria-label="Зелье" onClick={() => eng.current?.useFlask()} disabled={hud.flask <= 0 || hud.flaskCd > 0}
           className={`absolute bottom-2 ${p.flaskLeft ? 'left-2' : 'right-2'} h-12 w-12 rounded-full border-2 border-[#6fbf73] bg-[#1d1a20]/85 text-sm font-semibold text-[#6fbf73] disabled:opacity-40`}>
@@ -170,20 +208,24 @@ export default function Run({ profile, training, resume, onExit }: { profile: Pr
         </button>
       </div>
       {node === 1 && !training && p.stats.runs <= 1 && <div className="pointer-events-none absolute inset-x-0 bottom-3 text-center text-[11px] text-[#a59d92]">Тяни палец где угодно. Стой — стреляешь.</div>}
-        {stickUi && (
-          <div className="pointer-events-none absolute z-10 h-[70px] w-[70px] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#ece6da]/30" style={{ left: stickUi.x, top: stickUi.y }}>
-            <div className="absolute left-1/2 top-1/2 h-7 w-7 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#f2b544]/60" style={{ transform: `translate(calc(-50% + ${stickUi.dx}px), calc(-50% + ${stickUi.dy}px))` }} />
-          </div>
-        )}
+      <div ref={stickUi} hidden className="pointer-events-none absolute z-10 h-[70px] w-[70px] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#ece6da]/30">
+        <div ref={thumb} className="absolute left-1/2 top-1/2 h-7 w-7 rounded-full bg-[#f2b544]/60" />
+      </div>
 
       {ov.k !== 'none' && (
         <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/80 p-4">
-          <div className="w-full max-w-[360px] rounded-lg border border-[#3a3440] bg-[#1d1a20] p-4 text-[#ece6da]">
+          <div className="w-full max-w-[360px] max-h-full overflow-y-auto rounded-lg border border-[#3a3440] bg-[#1d1a20] p-4 text-[#ece6da]">
             {ov.k === 'pause' && (<>
               <h2 className="font-display text-xl">Пауза</h2>
               <p className="mt-1 text-sm text-[#a59d92]">Время остановлено.</p>
               <button className="btn-primary mt-4 w-full" onClick={() => setOv({ k: 'none' })}>Продолжить</button>
-              <button className="btn-sec mt-2 w-full" onClick={() => { if (!training) { p.run = null; saveProfile(p); } setOv({ k: 'end', win: false, src: '' }); }}>Выйти из забега</button>
+              <button className="btn-sec mt-2 w-full" onClick={() => onExit(p)}>{training ? 'На базу' : 'На базу · сохранить забег'}</button>
+              {!training && <p className="mt-2 text-xs text-[#a59d92]">При возвращении текущая комната начнётся заново. Добыча пройденных комнат сохранена.</p>}
+            </>)}
+            {ov.k === 'checkpoint' && (<>
+              <h2 className="font-display text-xl">Комната пройдена</h2>
+              {roomGain && <GainLine r={roomGain} title="Награда" />}
+              <button className="btn-primary mt-4 w-full" onClick={() => advance(nodeRef.current)}>Дальше</button>
             </>)}
             {ov.k === 'rest' && (<>
               <h2 className="font-display text-xl">Отдых</h2>
@@ -205,6 +247,7 @@ export default function Run({ profile, training, resume, onExit }: { profile: Pr
                 ))}
               </div>
             </>)}
+            {(ov.k === 'checkpoint' || ov.k === 'perk' || ov.k === 'rest') && <button className="btn-sec mt-2 w-full" onClick={() => onExit(p)}>На базу · сохранить забег</button>}
             {ov.k === 'end' && (<>
               <h2 className="font-display text-2xl" style={{ color: ov.win ? '#f2b544' : '#d9543f' }}>
                 {training ? (ov.win ? `${BIOMES[biome].boss} повержен(а)` : 'Тренировка окончена') : ov.win ? 'Победа!' : 'Поражение'}
@@ -227,7 +270,8 @@ export default function Run({ profile, training, resume, onExit }: { profile: Pr
               )}
               {!training && <p className="mt-1 text-xs text-[#a59d92]">Навык: {SCHOOLS[p.school].name}{p.books[p.school].rank ? `, ранг ${p.books[p.school].rank}` : ' (не изучена)'}</p>}
               {total.notes.map((n, i) => <p key={i} className="mt-1 text-xs text-[#f2b544]">✦ {n}</p>)}
-              <button className="btn-primary mt-4 w-full" onClick={() => { saveProfile(p); onExit(p); }}>На базу</button>
+              {(training || (!ov.win && node === 9)) && <button className="btn-primary mt-4 w-full" onClick={() => { if (training) retryTraining(); else onTrain(horizon); }}>Тренировать {B.boss === 'Шахтный Бык' ? 'Быка' : 'босса'} · без наград</button>}
+              <button className={`${training || (!ov.win && node === 9) ? 'btn-sec mt-2' : 'btn-primary mt-4'} w-full`} onClick={() => onExit(p)}>На базу</button>
             </>)}
           </div>
         </div>

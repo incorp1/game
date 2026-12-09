@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  BASES, SLOTS, SLOT_NAMES, SLOT_PROPS, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
+  ROUTES, BOW_STYLES, TROPHY_COST, craftTrophy, trophyOwned, type Route, type BowStyle, BASES, SLOTS, SLOT_NAMES, SLOT_PROPS, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
   craftBlank, craftPattern, craftEpic, craftRelic, setInscription, NAMED_FX, MAT_ICON, MAT_NAME, SCHOOLS, SCHOOL_IDS, schoolPower, CONTRACTS, lawsOf, LAWS, isAtlas, type Mat, type School, craftPotion, craftScroll, craftSeal, temper, temperCost, disassemble, dustValue,
   sharpInfo, sharpen, bookUpgrade, bookUpgradeCost, bookBind, setBranch, notch, NOTCH, xpNeed, freePoints,
   saveProfile, importProfile, newProfile, biomeOf, BIOMES, type Profile, type Item, type PropKey, type Err, type Slot,
@@ -49,7 +49,7 @@ const Card = ({ children, className = '' }: { children: React.ReactNode; classNa
 const Title = ({ children, right }: { children: React.ReactNode; right?: React.ReactNode }) =>
   <div className="mb-1.5 flex items-center justify-between"><h2 className="font-display text-[15px]">{children}</h2>{right && <span className="text-[11px] text-[#a59d92]">{right}</span>}</div>;
 
-type Start = (training: boolean, resume?: boolean) => void;
+type Start = (training: boolean, resume?: boolean, horizon?: number) => void;
 export default function Camp({ profile, onStart }: { profile: Profile; onStart: Start }) {
   const [pwa, setPwa] = useState<PwaState>({ offline: false, update: false });
   useEffect(() => subscribePwa(setPwa), []);
@@ -113,7 +113,8 @@ export default function Camp({ profile, onStart }: { profile: Profile; onStart: 
 
 function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
   const st = heroStats(p); const b = biomeOf(p.horizon); const B = BIOMES[b];
-  const pity = p[B.pity]; const mat = p[B.mat]; const book = p.books[p.school]; const laws = lawsOf(p.horizon);
+  const pity = p[B.pity]; const trophy = trophyOwned(p, b); const blueprint = p.blueprints.includes(b);
+  const bow = findItem(p, p.equip.weapon)?.base === 'bow'; const mat = p[B.mat]; const book = p.books[p.school]; const laws = lawsOf(p.horizon);
   return (<>
     <div className={`relative overflow-hidden rounded-xl p-3.5 ${b === 'salt' ? 'bg-gradient-to-br from-[#3a2a1a] via-[#1d1a20] to-[#121014]' : 'bg-gradient-to-br from-[#1f3322] via-[#1a1d1a] to-[#121014]'}`}>
       <img src={`./assets/spr/${{ salt: 'bull', archive: 'mother', bronze: 'bell' }[b]}.png`} alt="" className="absolute -right-3 -top-2 h-28 w-28 opacity-80 [image-rendering:pixelated]" />
@@ -127,8 +128,18 @@ function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
             className={`h-8 min-w-8 rounded-md text-[12px] font-semibold ${h === p.horizon ? 'bg-[#f2b544] text-[#121014]' : { salt: 'bg-[#2a2420] text-[#d9cbb8]', archive: 'bg-[#1f2a20] text-[#a9c99a]', bronze: 'bg-[#2e2416] text-[#e0b070]' }[biomeOf(h)]}`}>{h}</button>
         ))}
       </div>
-      {p.run && p.run.h === p.horizon && <button className="btn-primary mt-3 w-full text-[15px]" onClick={() => onStart(false, true)}>Продолжить забег · комната {p.run.node}/9</button>}
-      <button className={`${p.run ? 'btn-sec' : 'btn-primary'} mt-${p.run ? 1.5 : 3} w-full text-[15px]`} onClick={() => act(() => { p.run = null; onStart(false); return null; })}>{p.run ? 'Новый забег' : 'В бой'}</button>
+      {p.run && <button className="btn-primary mt-3 w-full text-[15px]" onClick={() => act(() => { p.horizon = p.run!.h; onStart(false, true); return null; })}>Продолжить · этаж {p.run.h}, комната {p.run.node}/9</button>}
+      {isAtlas(p.horizon) && <fieldset className="mt-3 space-y-1.5">
+        <legend className="mb-1 text-xs font-semibold text-[#f2b544]">Маршрут нового забега</legend>
+        {(Object.keys(ROUTES) as Route[]).map((id) => <label key={id} className={`flex min-h-11 cursor-pointer items-start gap-2 rounded-md border p-2 text-xs ${p.route === id ? 'border-[#f2b544] bg-[#27232b]' : 'border-[#3a3440] bg-[#1d1a20]'}`}>
+          <input className="mt-0.5 accent-[#f2b544]" type="radio" name="atlas-route" checked={p.route === id} onChange={() => act(() => { p.route = id; return null; }, ROUTES[id].name)} />
+          <span><b className="text-[#ece6da]">{ROUTES[id].name}</b><br /><span className="text-[#cbbdaf]">{ROUTES[id].risk}</span> <span className="text-[#f2b544]">{ROUTES[id].reward}</span></span>
+        </label>)}
+      </fieldset>}
+      {!p.run && <button className="btn-primary mt-3 w-full text-[15px]" onClick={() => onStart(false)}>В бой</button>}
+      {p.run && <button className="btn-sec mt-2 w-full" onClick={() => {
+        if (window.confirm('Заменить сохранённый забег? Уже полученная добыча останется.')) act(() => { p.run = null; onStart(false); return null; });
+      }}>Начать новый забег</button>}
     </div>
     <Card>
       <div className="flex items-center justify-between">
@@ -144,13 +155,27 @@ function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
         ))}
       </div>
     </Card>
+    {bow && <Card>
+      <fieldset><legend className="mb-1 text-xs font-semibold text-[#f2b544]">Стойка короткого лука · для нового забега</legend>
+        {(Object.keys(BOW_STYLES) as BowStyle[]).map((id) => <label key={id} className="mt-1 flex min-h-11 cursor-pointer items-start gap-2 rounded border border-[#3a3440] p-2 text-xs">
+          <input className="mt-0.5 accent-[#f2b544]" type="radio" name="bow-style" checked={p.bowStyle === id} onChange={() => act(() => { p.bowStyle = id; return null; }, BOW_STYLES[id].name)} />
+          <span><b>{BOW_STYLES[id].name}</b><br /><span className="text-[#cbbdaf]">{BOW_STYLES[id].desc}</span></span>
+        </label>)}
+      </fieldset>
+    </Card>}
     <DropTable b={b} />
     <ContractCard p={p} act={act} />
     <Card>
       <Title>Цели</Title>
       <Goal icon={B.matIcon} text={`Крафт редкой вещи: ${B.matName}`} v={Math.min(mat, 2)} max={2} />
       <Goal icon={B.matIcon} text={`Крафт эпика: ${B.matName}`} v={Math.min(mat, 3)} max={3} />
-      <Goal icon="coin" text={`${B.legend}: гарант через ≤ ${12 - pity})`} v={pity} max={12} />
+      <Goal icon="coin" text={trophy ? `${B.legend}: уже в коллекции` : p.legendTarget ? `${B.legend} · гарант через ${12 - pity} побед(ы) в этом биоме или раньше` : `${B.legend} · охота выключена`} v={trophy ? 11 : pity} max={11} />
+      {!trophy && <div className="mt-2 rounded border border-[#3a3440] p-2 text-xs">
+        <b className="text-[#f2b544]">Гарантированный крафт: {B.legend}</b>
+        <p className="mt-1 text-[#cbbdaf]">{blueprint ? 'Чертёж получен.' : 'Чертёж за победу в «Каменном эхе» в этом биоме (Атлас).'} {TROPHY_COST.coins} монет · {TROPHY_COST.material} материалов.</p>
+        <p className="mt-1 text-[#cbbdaf]">Материалы: {Math.min(mat, TROPHY_COST.material)}/{TROPHY_COST.material}{mat < TROPHY_COST.material ? ` · ещё ${TROPHY_COST.material - mat} побед(ы) обычным маршрутом` : ''}.</p>
+        <button className="btn-sec mt-2 w-full" disabled={!blueprint || p.coins < TROPHY_COST.coins || mat < TROPHY_COST.material} onClick={() => act(() => craftTrophy(p, b), `Создан трофей: ${B.legend}`)}>Выковать трофей</button>
+      </div>}
       <Goal icon="page" text={book.rank ? `Навык «${SCHOOLS[p.school].name}», ранг ${book.rank + 1}` : `Навык «${SCHOOLS[p.school].name}»: дроп с босса или изучение`} v={book.rank ? Math.min(p.pages, book.rank + 1) : Math.min(p.pages, 6)} max={book.rank ? book.rank + 1 : 6} />
       {p.lastLesson && LESSONS[p.lastLesson] && <p className="mt-1.5 rounded bg-[#d9543f]/10 p-1.5 text-[11.5px] text-[#e8a597]"><b>{ATTACK_NAMES[p.lastLesson]}:</b> {LESSONS[p.lastLesson]}</p>}
     </Card>
@@ -267,6 +292,7 @@ function ForgeTab({ p, act }: { p: Profile; act: Act }) {
   const [prop, setProp] = useState<PropKey>('crit');
   const [mat, setMat] = useState<Mat>('horns');
   const [seal, setSeal] = useState(false);
+  const [pendingSharp, setPendingSharp] = useState<string | null>(null);
   const [result, setResult] = useState('');
   const it = findItem(p, sel); const info = it ? sharpInfo(p, it) : null;
   const matIcon = MAT_ICON[mat];
@@ -279,7 +305,7 @@ function ForgeTab({ p, act }: { p: Profile; act: Act }) {
     {mode !== 'craft' && (
       <div className="flex gap-1.5 overflow-x-auto pb-1">
         {[...p.items].sort((a, b) => Number(isEquipped(p, b.id)) - Number(isEquipped(p, a.id)) || b.q - a.q).map((i) => (
-          <div key={i.id} className="w-12 shrink-0"><SlotCell it={i} sel={sel === i.id} onClick={() => { setSel(i.id); setResult(''); }} /></div>
+          <div key={i.id} className="w-12 shrink-0"><SlotCell it={i} sel={sel === i.id} onClick={() => { setSel(i.id); setResult(''); setPendingSharp(null); }} /></div>
         ))}
       </div>
     )}
@@ -291,13 +317,17 @@ function ForgeTab({ p, act }: { p: Profile; act: Act }) {
           <div className="mt-1 text-center text-[13px]"><span className="text-[#a59d92]">{SHARP_FX[baseOf(it.base).slot][0]} </span>
             <b>+{it.sharp * SHARP_FX[baseOf(it.base).slot][1]}{SHARP_FX[baseOf(it.base).slot][2]}</b> → <b className="text-[#6fbf73]">+{info.target * SHARP_FX[baseOf(it.base).slot][1]}{SHARP_FX[baseOf(it.base).slot][2]}</b></div>
           <div className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[12px]">
-            <span className="text-[#a59d92]">🎲</span><b className="text-right">{Math.round(info.chance * 100)}%</b>
+            <span className="text-[#a59d92]">Шанс успеха</span><b className="text-right">{Math.round(info.chance * 100)}%</b>
             <span className="text-[#a59d92]"><Ico n="coin" s={14} /></span><span className="text-right"><Cost c={[['coin', info.coins], ['scroll', info.scrolls]]} /></span>
-            <span className="text-[#a59d92]">✗</span><span className="text-right">{info.rollback && !seal ? <span className="text-[#d9543f]">↓ +{Math.max(8, it.sharp - 1)}</span> : <span className="text-[#6fbf73]">🛡 +{it.sharp}</span>}</span>
-            <span className="text-[#a59d92]">🔒 100%</span><span className="text-right">{info.guaranteed ? <b className="text-[#6fbf73]">✓</b> : `${info.guaranteeIn} ⟳`}</span>
+            <span className="text-[#a59d92]">При неудаче</span><span className="text-right">{info.rollback && !seal ? <span className="text-[#d9543f]">↓ +{Math.max(8, it.sharp - 1)}</span> : <span className="text-[#6fbf73]">🛡 +{it.sharp}</span>}</span>
+            <span className="text-[#a59d92]">Гарантия ступени</span><span className="text-right">{info.guaranteed ? <b className="text-[#6fbf73]">✓</b> : `${info.guaranteeIn} ⟳`}</span>
           </div>
-          {info.rollback && <label className="mt-1.5 flex items-center gap-2 text-[12px]"><input type="checkbox" checked={seal} onChange={(e) => setSeal(e.target.checked)} /> 🛡 <Ico n="dust" s={14} />{p.seals}</label>}
-          <button className="btn-primary mt-2 w-full" onClick={() => act(() => { const r = sharpen(p, it.id, seal); setResult(r.msg ?? ''); return r.err ?? r.msg ?? null; })}>Точить</button>
+          {info.rollback && !info.guaranteed && <label className="mt-1.5 flex min-h-11 items-center gap-2 text-[12px]"><input type="checkbox" checked={seal} disabled={!p.seals} onChange={(e) => { setSeal(e.target.checked); setPendingSharp(null); }} /> Печать: сохраняет +{it.sharp} при провале ({p.seals} шт.)</label>}
+          {pendingSharp === `${it.id}:${info.target}` ? <div className="mt-2 rounded border border-[#3a3440] p-2 text-xs">
+            <p>Заточить до +{info.target} за {info.coins} монет и {info.scrolls} свит.? Шанс {Math.round(info.chance * 100)}%.{info.rollback && !info.guaranteed ? seal ? ' Будет потрачена печать.' : ` При провале — откат до +${Math.max(8, it.sharp - 1)}.` : ''}</p>
+            <div className="mt-2 flex gap-2"><button className="btn-sec flex-1" onClick={() => setPendingSharp(null)}>Отмена</button><button className="btn-primary flex-1" onClick={() => { setPendingSharp(null); act(() => { const r = sharpen(p, it.id, seal); setResult(r.msg ?? r.err ?? ''); return r.err ?? r.msg ?? null; }); }}>Подтвердить</button></div>
+          </div> : <button className="btn-primary mt-2 w-full" onClick={() => setPendingSharp(`${it.id}:${info.target}`)}>Точить</button>}
+
           {result && <p className={`mt-1.5 text-center text-[13px] font-semibold ${result.startsWith('Успех') ? 'text-[#f2b544]' : 'text-[#d9543f]'}`}>{result}</p>}
         </>) : <p className="mt-2 text-center text-[#f2b544]">Максимальная заточка</p>}
       </Card>
@@ -498,7 +528,7 @@ function BestiaryTab({ p, onStart }: { p: Profile; onStart: Start }) {
             <div className="truncate text-[11px] font-semibold">{b.seen ? ENAMES[b.k as keyof typeof ENAMES] : '???'}</div>
             <div className="text-[10.5px] text-[#d9543f]">♥ {b.hp}</div>
           </button>
-          <button aria-label="Тренировка" className="btn-sec mt-1 w-full !min-h-[34px] text-[13px]" disabled={!b.seen} onClick={() => { const keep = p.horizon; p.horizon = b.h; saveProfile(p); onStart(true); p.horizon = keep; }}>{b.seen ? '⚔' : '🔒'}</button>
+          <button aria-label="Тренировка" className="btn-sec mt-1 w-full !min-h-[34px] text-[13px]" disabled={!b.seen} onClick={() => onStart(true, false, b.h)}>{b.seen ? '⚔' : '🔒'}</button>
         </Card>
       ))}
     </div>

@@ -1,5 +1,5 @@
 // Боевой движок: один 2D-холст, мир 12×16 клеток, фиксированный шаг 1/30 с.
-import { dmgMulH, hpMul, biomeOf, lawsOf, Q_COLORS, type HeroStats, type DropVis, type Biome, type Law } from './model';
+import { dmgMulH, hpMul, biomeOf, lawsOf, Q_COLORS, type HeroStats, type DropVis, type Biome, type Law, type BowStyle, type Route } from './model';
 import { sfx } from './sfx';
 
 const SPR: Record<string, HTMLImageElement> = {};
@@ -62,7 +62,7 @@ export const LESSONS: Record<string, string> = {
 export interface Rect { x: number; y: number; w: number; h: number; hp?: number; leaf?: boolean }
 export interface RoomSpec {
   kind: 'fight' | 'elite' | 'boss'; node: number; horizon: number;
-  waves: { type: EType; mod?: 'echo' | 'sealed' }[][]; pillars: Rect[];
+  waves: { type: EType; mod?: 'echo' | 'sealed'; x?: number; y?: number }[][]; pillars: Rect[]; route?: Route; seed?: number; name?: string;
 }
 
 interface Enemy {
@@ -70,7 +70,7 @@ interface Enemy {
   st: 'spawn' | 'pos' | 'sig' | 'atk' | 'rec' | 'stun'; t: number; cd: number;
   fx: number; fy: number; dash: number; mod?: 'echo' | 'sealed'; elite: boolean;
   shield: number; attacks: number; marks: number; dot: number; dotT: number;
-  flash?: number; charges: number; back: boolean; ax: number; ay: number; hitHero: boolean; slow: number; link: number;
+  flash?: number; reverse?: boolean; charges: number; back: boolean; ax: number; ay: number; hitHero: boolean; slow: number; link: number;
 }
 interface Arrow { x: number; y: number; vx: number; vy: number; dist: number; dmg: number; crit: boolean; pierce: number; hit: Set<number>; target: number; ranged: number }
 interface Shot { x: number; y: number; vx: number; vy: number; dmg: number; src: string; bounce?: number; ribbon?: boolean }
@@ -88,7 +88,7 @@ export const PERKS = [
   { id: 'swift', name: 'Лёгкий шаг', desc: '+8% скорости бега (общий предел +15%).' },
 ];
 
-export interface Hud { hp: number; max: number; shield: number; flask: number; flaskCd: number; alive: number; boss?: { hp: number; max: number } }
+export interface Hud { aim?: 'moving' | 'ready' | 'cover' | 'range' | 'wait'; hp: number; max: number; shield: number; flask: number; flaskCd: number; alive: number; boss?: { hp: number; max: number } }
 export interface Zap { x1: number; y1: number; x2: number; y2: number; t: number }
 export interface EngineCb { onClear: (kills: number) => void; onDeath: (src: string) => void; onHud: (h: Hud) => void }
 
@@ -110,6 +110,30 @@ function segCircle(x0: number, y0: number, dx: number, dy: number, cx: number, c
   const t = (-b - Math.sqrt(D)) / (2 * a); return t >= 0 && t <= 1 ? t : Infinity;
 }
 
+function firstWall(x: number, y: number, dx: number, dy: number, pillars: Rect[]) {
+  let t = Infinity, flipX = false, flipY = false;
+  const contact = (v: number, fx: boolean, fy: boolean) => {
+    if (v < 0 || v > 1) return;
+    if (v < t - 1e-7) { t = v; flipX = fx; flipY = fy; }
+    else if (Math.abs(v - t) <= 1e-7) { flipX ||= fx; flipY ||= fy; }
+  };
+  if (dx) contact(((dx > 0 ? COLS - 0.1 : 0.1) - x) / dx, true, false);
+  if (dy) contact(((dy > 0 ? ROWS - 0.1 : 0.1) - y) / dy, false, true);
+  for (const p of pillars) {
+    const v = segRect(x, y, dx, dy, p, 0.1);
+    if (v > 1) continue;
+    const ax = dx ? ((dx > 0 ? p.x - 0.1 : p.x + p.w + 0.1) - x) / dx : -Infinity;
+    const ay = dy ? ((dy > 0 ? p.y - 0.1 : p.y + p.h + 0.1) - y) / dy : -Infinity;
+    contact(v, ax >= ay - 1e-7, ay >= ax - 1e-7);
+  }
+  return t <= 1 ? { t, flipX, flipY } : null;
+}
+
+function rng(seed: number) {
+  let state = seed >>> 0;
+  return () => { state = (Math.imul(1664525, state) + 1013904223) >>> 0; return state / 4294967296; };
+}
+
 export class Engine {
   private ctx: CanvasRenderingContext2D; private hatch: CanvasPattern | null = null; private hatchV: CanvasPattern | null = null;
   private raf = 0; private last = 0; private acc = 0; private running = false; paused = false;
@@ -121,6 +145,10 @@ export class Engine {
   school: string = 'mark'; schoolPow = 0; laws: Law[] = []; sound = true; flaskUsed = false; wallKills = 0;
   private charged = false; private zaps: Zap[] = [];
   private parts: { x: number; y: number; vx: number; vy: number; t: number; c: string }[] = [];
+  bowStyle: BowStyle | null = null;
+  private stanceReady = false; private focusId = -1; private focusTime = 0;
+  private aimState: Hud['aim']; private aimEnemy: Enemy | null = null; private deadTimer = 0;
+  private roomRandom = Math.random;
   private safe: { x: number; t: number } | null = null; private stopBuff = false; trail = '#ece6da'; engr: { c: string; rune: string } | null = null; skin: Skin = skinOf('#ece6da');
   private stick = { on: false, id: -1, ox: 0, oy: 0, dx: 0, dy: 0 };
   private shakeT = 0; private hudT = 0;
@@ -141,7 +169,8 @@ export class Engine {
     return this.ctx.createPattern(c, 'repeat');
   }
   private onVis = () => { if (document.hidden) this.paused = true; };
-  destroy() { this.running = false; cancelAnimationFrame(this.raf); document.removeEventListener('visibilitychange', this.onVis); }
+  resetPointer() { this.pointerUp(this.stick.id); }
+  destroy() { clearTimeout(this.deadTimer); this.running = false; cancelAnimationFrame(this.raf); document.removeEventListener('visibilitychange', this.onVis); }
 
   // ——— Ввод: плавающий стик ———
   pointerDown(id: number, x: number, y: number) { if (this.stick.on || !Number.isFinite(x) || !Number.isFinite(y)) return; this.stick = { on: true, id, ox: x, oy: y, dx: 0, dy: 0 }; }
@@ -159,7 +188,7 @@ export class Engine {
   }
 
   startRoom(spec: RoomSpec) {
-    this.spec = spec; this.pillars = spec.pillars.map((p) => ({ ...p }));
+    this.spec = spec; this.roomRandom = rng(spec.seed ?? 1); this.aimEnemy = null; this.aimState = undefined; this.stanceReady = false; this.focusId = -1; this.focusTime = 0; this.pillars = spec.pillars.map((p) => ({ ...p }));
     this.nova = []; this.enemies = []; this.arrows = []; this.shots = []; this.hazards = []; this.fx = [];
     this.waveIdx = 0; this.kills = 0; this.cleared = false; this.clearT = 0;
     this.biome = biomeOf(spec.horizon); this.drops = []; this.delayed = []; this.laws = lawsOf(spec.horizon); this.zaps = []; this.parts = []; this.safe = null; this.stopBuff = false;
@@ -175,15 +204,15 @@ export class Engine {
       let x = 6, y = 4;
       for (let k = 0; k < 40; k++) {
         const bell = this.laws.includes('bell');
-        x = bell ? 3 + Math.random() * 6 : 1 + Math.random() * 10;
-        y = isBoss(w.type) ? 3 : bell ? 4 + Math.random() * 5 : 1 + Math.random() * (ROWS * 0.55);
+        x = k === 0 && w.x !== undefined ? w.x : bell ? 3 + this.roomRandom() * 6 : 1 + this.roomRandom() * 10;
+        y = k === 0 && w.y !== undefined ? w.y : isBoss(w.type) ? 3 : bell ? 4 + this.roomRandom() * 5 : 1 + this.roomRandom() * (ROWS * 0.55);
         if (dist(x, y, this.hero.x, this.hero.y) >= 3 && !this.inPillar(x, y, 0.6)) break;
       }
       const base = { salt: 60, moth: 45, watcher: 90, root: 75, binder: 60, bull: 960, mother: 880, copper: 80, bell: 1040 }[w.type];
       const elite = !!w.mod; const max = Math.round(base * hpMul(h) * (elite ? 2.5 : 1));
       this.enemies.push({
         id: this.nextId++, type: w.type, x, y, r: w.type === 'bull' ? 0.7 : w.type === 'mother' || w.type === 'bell' ? 0.85 : elite ? 0.45 : 0.36, hp: max, max,
-        st: 'spawn', t: this.laws.includes('bell') ? 3 : 1, cd: 1 + Math.random(), fx: 0, fy: 1, dash: 0, mod: w.mod, elite, shield: 0, attacks: 0,
+        st: 'spawn', t: this.laws.includes('bell') ? 3 : 1, cd: (w.type === 'copper' ? 2.4 : 1) + this.roomRandom(), fx: 0, fy: 1, dash: 0, mod: w.mod, elite, shield: 0, attacks: 0,
         marks: 0, dot: 0, dotT: 0, charges: 0, back: false, ax: 0, ay: 0, hitHero: false, slow: 0, link: 0,
       });
     }
@@ -241,7 +270,7 @@ export class Engine {
     const b = this.enemies.find((e) => isBoss(e.type) || e.elite);
     this.cb.onHud({
       hp: Math.max(0, Math.ceil(this.hero.hp)), max: this.hero.max, shield: this.hero.shield, flask: this.flask,
-      flaskCd: this.hero.flaskCd, alive: this.enemies.length, boss: b ? { hp: Math.max(0, b.hp), max: b.max } : undefined,
+      flaskCd: this.hero.flaskCd, aim: this.aimState, alive: this.enemies.length, boss: b ? { hp: Math.max(0, b.hp), max: b.max } : undefined,
     });
   }
 
@@ -271,12 +300,13 @@ export class Engine {
     if (this.safe && (this.safe.t -= dt) <= 0) this.safe = null; this.shakeT = Math.max(0, this.shakeT - dt);
     if (h.shieldT > 0) { h.shieldT -= dt; if (h.shieldT <= 0) h.shield = 0; }
 
-    // Движение: мёртвая зона 6, полный ход 35, разгон 0,09 с, отпускание — мгновенная остановка
+    // Гистерезис гасит дрожание пальца: 8 для старта, 5 для остановки.
     if (this.inPillar(h.x, h.y, 0.25)) { h.y = ROWS - 0.6; }
     const s = this.stick; const mag = Math.hypot(s.dx, s.dy);
     const speed = 3.6 * Math.min(1.15, this.stats.moveMul + (this.perks.has('swift') ? 0.08 : 0));
-    if (s.on && mag > 6) {
-      const k = Math.min(1, (mag - 6) / 29), tx = (s.dx / mag) * k * speed, ty = (s.dy / mag) * k * speed;
+    const deadZone = h.still > 0 ? 8 : 5;
+    if (s.on && mag > deadZone) {
+      const k = Math.min(1, (mag - 5) / 30), tx = (s.dx / mag) * k * speed, ty = (s.dy / mag) * k * speed;
       const a = (speed / 0.09) * dt;
       h.vx += Math.max(-a, Math.min(a, tx - h.vx)); h.vy += Math.max(-a, Math.min(a, ty - h.vy));
       const ox = h.x, oy = h.y; this.moveCircle(h, h.vx * dt, h.vy * dt, 0.25);
@@ -292,14 +322,19 @@ export class Engine {
       if (h.still === 0 && h.run >= 2 && this.stats.pierceMove && h.pierceCd <= 0) h.pierceCd = -99;
       if (h.still === 0 && h.run >= 2 && this.stats.epics.includes('regen') && h.regenCd <= 0) { h.hp = Math.min(h.max, h.hp + 4); h.regenCd = 4; this.addFx(h.x, h.y - 0.8, '+4', '#6fbf73'); }
       if (h.still === 0 && h.run >= 2 && this.stats.epics.includes('toll') && h.stopCd <= 0) { this.stopBuff = true; h.stopCd = 4; }
+      if (h.still === 0 && h.run >= 2 && this.bowStyle === 'stride') this.stanceReady = true;
       h.vx = h.vy = 0; h.still += dt; if (h.still > 0.2) h.run = 0;
     }
 
     // Стрельба через 0,12 с покоя
     const alive = this.enemies.filter((e) => e.st !== 'spawn');
-    if (h.still >= 0.12 && h.cd <= 0 && alive.length) {
-      const t = this.pickTarget(alive);
-      if (t) { this.fire(t); if (this.sound) sfx('shot'); h.cd = this.stats.period * (this.perks.has('string') ? 0.88 : 1); }
+    this.focusTime = Math.max(0, this.focusTime - dt);
+    const target = h.still > 0 ? this.pickTarget(alive) : null;
+    this.aimEnemy = target;
+    this.aimState = !alive.length ? undefined : h.still === 0 ? 'moving' : target ? (h.cd <= 0 ? 'ready' : 'wait')
+      : alive.some((e) => dist(h.x, h.y, e.x, e.y) <= this.stats.range) ? 'cover' : 'range';
+    if (h.still >= 0.12 && h.cd <= 0 && target) {
+      this.fire(target); if (this.sound) sfx('shot'); h.cd = this.stats.period * (this.perks.has('string') ? 0.88 : 1);
     }
 
     this.updateArrows(dt);
@@ -334,7 +369,9 @@ export class Engine {
   private fire(t: Enemy) {
     const h = this.hero, st = this.stats;
     const crit = Math.random() < Math.min(0.3, st.crit + (this.perks.has('eye') ? 0.1 : 0));
-    const base = st.dmg * dmgCrit(crit) * (this.charged ? 1.2 : 1) * (this.stopBuff ? 1.25 : 1); this.charged = false; this.stopBuff = false;
+    const stance = this.stanceReady ? 1.30 : this.bowStyle === 'focus' && this.focusId === t.id && this.focusTime > 0 ? 1.18 : 1;
+    this.stanceReady = false;
+    const base = st.dmg * stance * dmgCrit(crit) * (this.charged ? 1.2 : 1) * (this.stopBuff ? 1.25 : 1); this.charged = false; this.stopBuff = false;
     const ang = Math.atan2(t.y - h.y, t.x - h.x); h.aim = ang;
     const pierce = (this.perks.has('pierce') ? 1 : 0) + (h.pierceCd === -99 ? 1 : 0);
     if (h.pierceCd === -99) h.pierceCd = 4;
@@ -396,6 +433,7 @@ export class Engine {
     const nm = this.stats.named;
     if (a.crit && nm.includes('critShield') && this.hero.critCd <= 0) { this.giveShield(6, 2); this.hero.critCd = 4; }
     if (a.crit && nm.includes('critReload') && this.hero.reloadCd <= 0) { this.hero.cd = 0; this.hero.reloadCd = 3; this.addFx(this.hero.x, this.hero.y - 0.8, 'отдача', '#f2b544'); }
+    if (this.bowStyle === 'focus' && e.id === a.target) { this.focusId = e.id; this.focusTime = 2.5; }
     this.damageEnemy(e, dmg, a.crit);
     if (a.ranged === 0) this.spark(e, a.dmg);
   }
@@ -489,7 +527,7 @@ export class Engine {
     if (h.shield > 0) { const ab = Math.min(h.shield, d); h.shield -= ab; d -= ab; }
     h.hp -= d; h.inv = 0.75; if (this.sound) sfx('hurt'); this.dmgBy[src] = (this.dmgBy[src] ?? 0) + d;
     this.addFx(h.x, h.y - 0.7, `-${d}`, '#d9543f'); if (this.shake) this.shakeT = 0.15;
-    if (h.hp <= 0) { h.hp = 0; h.dead = true; this.emitHud(); setTimeout(() => this.cb.onDeath(src), 600); }
+    if (h.hp <= 0) { h.hp = 0; h.dead = true; this.emitHud(); this.deadTimer = window.setTimeout(() => this.cb.onDeath(src), 600); }
   }
 
   private rangedActive() {
@@ -595,9 +633,9 @@ export class Engine {
         if (d > 2.5) this.moveCircle(e, nx * 1.2 * dt, ny * 1.2 * dt, e.r);
         if (e.cd <= 0) {
           if (e.charges >= 2) {
-            e.charges = 0; e.ax = Math.random() * Math.PI * 2; e.dash = -1; sig(1);
+            e.charges = 0; e.ax = this.roomRandom() * Math.PI * 2; e.dash = -1; sig(1);
           } else if (e.back) {
-            e.back = false; e.fx = -e.fx; e.fy = -e.fy; e.dash = -2; sig(0.9);
+            e.back = false; e.fx = -e.fx; e.fy = -e.fy; e.dash = -2; sig(1);
           } else { e.fx = nx; e.fy = ny; e.dash = 0; sig(1); }
         }
         break;
@@ -639,7 +677,7 @@ export class Engine {
       case 'bell':
         e.st = 'stun'; e.t = 1.6; e.cd = 1.2; this.addFx(e.x, e.y - 1.2, 'ОГЛУШЁН!', '#f2b544'); this.afterAttack(e, null); break;
       case 'copper':
-        this.shots.push({ x: e.x, y: e.y, vx: e.fx * 3.5, vy: e.fy * 3.5, dmg: 18 * em, src: 'copper', bounce: 1, ribbon: this.ribbon() });
+        this.shots.push({ x: e.x, y: e.y, vx: e.fx * 3.5, vy: e.fy * 3.5, dmg: 18 * em, src: 'copper', bounce: this.spec.route === 'ricochet' ? 2 : 1, ribbon: false });
         e.st = 'rec'; e.t = 0.6; e.cd = 2.6 + Math.random(); this.afterAttack(e, null); break;
       case 'moth':
         this.shots.push({ x: e.x, y: e.y, vx: e.fx * 4, vy: e.fy * 4, dmg: 16 * em, src: 'moth', ribbon: this.ribbon() });
@@ -649,7 +687,7 @@ export class Engine {
         if (e.type === 'bull' && e.dash === -1) {
           this.hazards.push({ kind: 'ring', x: e.x, y: e.y, r: 0.45, dir: 0, half: 0, t: 0, dmg: 22, src: 'bullStomp', R: 0.5, gap: e.ax });
           e.st = 'rec'; e.t = 1.2; e.cd = 1.5;
-        } else e.dash = e.type === 'bull' ? (e.dash === -2 ? 3 : 6) : 3;
+        } else { e.reverse = e.dash === -2; e.dash = e.type === 'bull' ? (e.dash === -2 ? 3 : 6) : 3; }
         this.afterAttack(e, null);
         break;
     }
@@ -657,27 +695,28 @@ export class Engine {
 
   private attackStep(e: Enemy, dt: number, em: number) {
     const sp = e.type === 'bull' ? 11 : 9, step = Math.min(e.dash, sp * dt);
+    const ox = e.x, oy = e.y;
     const bumped = this.moveCircle(e, e.fx * step, e.fy * step, e.r);
     e.dash -= step;
-    if (!e.hitHero && dist(e.x, e.y, this.hero.x, this.hero.y) < e.r + 0.3) {
-      e.hitHero = true; const back = e.type === 'bull' && e.dash < 3 && e.charges === -5;
+    if (!e.hitHero && segCircle(ox, oy, e.x - ox, e.y - oy, this.hero.x, this.hero.y, e.r + 0.25) <= 1) {
+      e.hitHero = true; const back = e.reverse;
       this.hurt((e.type === 'bull' ? 30 : 24) * em, e.type === 'bull' ? (back ? 'bullBack' : 'bullCharge') : 'watcher');
     }
     if (bumped) {
       if (e.type === 'watcher') { e.st = 'stun'; e.t = 1.5; e.cd = 2.5; this.addFx(e.x, e.y - 0.8, 'УЯЗВИМ!', '#f2b544'); return; }
       const hitP = this.pillars.find((p) => e.x + e.fx * (e.r + 0.2) > p.x - 0.1 && e.x + e.fx * (e.r + 0.2) < p.x + p.w + 0.1 && e.y + e.fy * (e.r + 0.2) > p.y - 0.1 && e.y + e.fy * (e.r + 0.2) < p.y + p.h + 0.1);
       if (hitP) { this.pillars = this.pillars.filter((p) => p !== hitP); e.st = 'stun'; e.t = 1.8; this.addFx(e.x, e.y - 1, 'ОГЛУШЁН!', '#f2b544'); }
-      else { e.st = 'rec'; e.t = 0.9; }
+      else { e.st = 'rec'; e.t = 1.25; this.addFx(e.x, e.y - 1, 'ОКНО ДЛЯ ВЫСТРЕЛА', '#f2b544'); }
       this.endCharge(e); return;
     }
     if (e.dash <= 0.001) {
       if (e.type === 'watcher') { e.st = 'rec'; e.t = 0.7; e.cd = 2.5; }
-      else { e.st = 'rec'; e.t = 0.9; this.endCharge(e); }
+      else { e.st = 'rec'; e.t = 1.25; this.addFx(e.x, e.y - 1, 'ОКНО ДЛЯ ВЫСТРЕЛА', '#f2b544'); this.endCharge(e); }
     }
   }
   private endCharge(e: Enemy) {
     e.cd = 0.6; e.charges++;
-    if (e.hp < e.max / 2 && !e.back && Math.random() < 0.6) e.back = true;
+    if (e.hp <= e.max / 2 && !e.reverse && e.charges < 2) e.back = true;
   }
 
   private ribbon() { return this.laws.includes('draft') && Math.random() < 0.5; }
@@ -685,16 +724,20 @@ export class Engine {
     const h = this.hero;
     this.shots = this.shots.filter((s) => {
       if (s.ribbon && s.y > ROWS * 0.4 && s.y < ROWS * 0.6) s.vx += 1.6 * dt;
-      const dx = s.vx * dt, dy = s.vy * dt;
-      for (const p of this.pillars) if (segRect(s.x, s.y, dx, dy, p, 0.1) <= 1) {
+      let time = dt;
+      for (let i = 0; i < 3 && time > 0; i++) {
+        const dx = s.vx * time, dy = s.vy * time;
+        const wall = firstWall(s.x, s.y, dx, dy, this.pillars);
+        const hit = segCircle(s.x, s.y, dx, dy, h.x, h.y, 0.37);
+        if (hit <= 1 && (!wall || hit < wall.t)) { this.hurt(s.dmg, s.src); return false; }
+        if (!wall) { s.x += dx; s.y += dy; return true; }
         if (!s.bounce) return false;
-        s.bounce--; if (this.inPillar(s.x + dx, s.y, 0.1)) s.vx = -s.vx; else s.vy = -s.vy; return true;
+        s.bounce--; time *= 1 - wall.t;
+        s.x += dx * wall.t; s.y += dy * wall.t;
+        if (wall.flipX) { s.vx = -s.vx; s.x += Math.sign(s.vx) * 0.001; }
+        if (wall.flipY) { s.vy = -s.vy; s.y += Math.sign(s.vy) * 0.001; }
       }
-      if (segCircle(s.x, s.y, dx, dy, h.x, h.y, 0.25 + 0.12) <= 1) { this.hurt(s.dmg, s.src); return false; }
-      if (s.bounce && (s.x + dx < 0.1 || s.x + dx > COLS - 0.1)) { s.bounce--; s.vx = -s.vx; return true; }
-      if (s.bounce && (s.y + dy < 0.1 || s.y + dy > ROWS - 0.1)) { s.bounce--; s.vy = -s.vy; return true; }
-      s.x += dx; s.y += dy;
-      return s.x > -1 && s.x < COLS + 1 && s.y > -1 && s.y < ROWS + 1;
+      return true;
     });
   }
 
@@ -772,7 +815,8 @@ export class Engine {
       const sx = this.safe.x * C;
       g.fillStyle = 'rgba(111,191,115,0.14)'; g.fillRect(sx + 2, 0, 3 * C - 4, ROWS * C);
       g.strokeStyle = '#6fbf73'; g.lineWidth = 2; g.setLineDash([6, 4]); g.strokeRect(sx + 3, 2, 3 * C - 6, ROWS * C - 4); g.setLineDash([]);
-      g.fillStyle = '#8fdf93'; g.font = '700 11px Rubik, sans-serif'; g.textAlign = 'center'; g.fillText('БЕЗОПАСНО', sx + 1.5 * C, ROWS * 0.72 * C);
+      g.fillStyle = '#8fdf93'; g.font = '700 11px Rubik, sans-serif'; g.textAlign = 'center'; g.fillText('↓ УКРЫТИЕ ↓', sx + 1.5 * C, ROWS * 0.72 * C);
+      for (const y of [0.32, 0.55, 0.83]) { const cy = ROWS * y * C, cx = sx + 1.5 * C; g.beginPath(); g.moveTo(cx - 7, cy - 3); g.lineTo(cx, cy + 4); g.lineTo(cx + 7, cy - 3); g.stroke(); }
     }
     // опасности: форма и направление штриховкой
     for (const z of this.hazards) {
@@ -820,8 +864,16 @@ export class Engine {
         else { g.fillStyle = p.kind === 'coin' ? '#f2b544' : '#a59d92'; g.beginPath(); g.arc(X, Y, 4, 0, Math.PI * 2); g.fill(); }
       }
     }
-    // герой
+    const target = this.aimEnemy;
+    if (target && this.enemies.includes(target)) {
+      g.strokeStyle = this.aimState === 'ready' ? '#f2b544' : '#ece6da';
+      g.lineWidth = 1.5; g.beginPath();
+      g.arc(target.x * C, target.y * C, target.r * C + 5, 0, Math.PI * 2); g.stroke();
+    }
+    const marked = this.focusTime > 0 && this.enemies.find((e) => e.id === this.focusId);
+    if (marked) { g.fillStyle = '#f2b544'; g.fillRect(marked.x * C - 3, (marked.y - marked.r) * C - 10, 6, 4); }
     const h = this.hero;
+    if (this.stanceReady) { g.fillStyle = '#f2b544'; g.fillRect(h.x * C - 4, h.y * C - 23, 8, 4); }
     if (!(h.inv > 0 && Math.floor(h.inv * 20) % 2)) {
       const lg = g.createRadialGradient(h.x * C, h.y * C, 2, h.x * C, h.y * C, 70);
       lg.addColorStop(0, 'rgba(242,181,68,0.18)'); lg.addColorStop(1, 'rgba(242,181,68,0)');
@@ -888,6 +940,7 @@ export class Engine {
       g.fillStyle = (e.dash === -2 ? this.hatchV : this.hatch) ?? '#d9543f55';
       g.fillRect(0, -r, len * C, r * 2); g.strokeStyle = e.dash === -2 ? '#b27ad9' : '#d9543f'; g.strokeRect(0, -r, len * C, r * 2);
       g.restore();
+      if (e.type === 'bull') { g.fillStyle = '#ffd2a0'; g.font = '700 11px Rubik'; g.textAlign = 'center'; g.fillText(e.dash === -2 ? 'ОБРАТНЫЙ РЫВОК' : 'РЫВОК', x, y - r - 9); }
     }
     if (e.st === 'sig' && e.type === 'bull' && e.dash === -1) {
       g.strokeStyle = '#6fbf73'; g.lineWidth = 2; g.setLineDash([6, 4]); g.beginPath();
@@ -899,16 +952,19 @@ export class Engine {
       g.moveTo(x, y); g.lineTo(x + e.fx * 9 * C, y + e.fy * 9 * C); g.stroke(); g.setLineDash([]);
     }
     if (e.st === 'sig' && e.type === 'copper') {
-      let px = e.x, py = e.y, vx = e.fx, vy = e.fy, seg = 0; const pts: [number, number, number][] = [[px, py, 0]];
-      for (let i = 0; i < 110; i++) {
-        px += vx * 0.1; py += vy * 0.1;
-        if (seg === 0 && (px < 0.1 || px > COLS - 0.1)) { vx = -vx; seg = 1; pts.push([px, py, 1]); }
-        else if (seg === 0 && (py < 0.1 || py > ROWS - 0.1)) { vy = -vy; seg = 1; pts.push([px, py, 1]); }
+      let x0 = e.x, y0 = e.y, dx = e.fx, dy = e.fy;
+      const bounces = this.spec.route === 'ricochet' ? 2 : 1;
+      for (let i = 0; i <= bounces; i++) {
+        const wall = firstWall(x0, y0, dx * 24, dy * 24, this.pillars);
+        const n = (wall?.t ?? 1) * 24;
+        g.setLineDash(i ? [6, 3] : [3, 4]); g.lineWidth = i ? 2.5 : 1.5;
+        g.strokeStyle = i ? '#e0905a' : '#aa7659';
+        g.beginPath(); g.moveTo(x0 * C, y0 * C); g.lineTo((x0 + dx * n) * C, (y0 + dy * n) * C); g.stroke();
+        if (!wall) break;
+        x0 += dx * n; y0 += dy * n;
+        if (wall.flipX) { dx = -dx; x0 += Math.sign(dx) * 0.001; }
+        if (wall.flipY) { dy = -dy; y0 += Math.sign(dy) * 0.001; }
       }
-      pts.push([px, py, 1]);
-      g.setLineDash([3, 4]); g.lineWidth = 1.5; g.strokeStyle = 'rgba(224,144,90,0.45)';
-      g.beginPath(); g.moveTo(pts[0][0] * C, pts[0][1] * C); g.lineTo(pts[1][0] * C, pts[1][1] * C); g.stroke();
-      if (pts.length > 2) { g.lineWidth = 3; g.strokeStyle = '#e0905a'; g.setLineDash([6, 3]); g.beginPath(); g.moveTo(pts[1][0] * C, pts[1][1] * C); g.lineTo(pts[2][0] * C, pts[2][1] * C); g.stroke(); }
       g.setLineDash([]);
     }
     if (e.st === 'sig' && e.type === 'binder' && e.link) {
@@ -976,7 +1032,6 @@ const TEMPLATES: Rect[][] = [
   [{ x: 4, y: 6, w: 1, h: 3 }, { x: 7, y: 9, w: 1, h: 3 }],
 ];
 const BULL_PILLARS: Rect[] = [{ x: 2.5, y: 6, w: 1.2, h: 1.2 }, { x: 8.3, y: 6, w: 1.2, h: 1.2 }, { x: 2.5, y: 10.5, w: 1.2, h: 1.2 }, { x: 8.3, y: 10.5, w: 1.2, h: 1.2 }];
-const mirror = (rs: Rect[]) => (Math.random() < 0.5 ? rs : rs.map((r) => ({ ...r, x: COLS - r.x - r.w })));
 
 export const NODE_KINDS = ['fight', 'fight', 'elite', 'fight', 'fight', 'rest', 'fight', 'fight', 'boss'] as const;
 
@@ -992,17 +1047,32 @@ const POOLS: Record<Biome, EType[][]> = {
   bronze: [['copper', 'salt'], ['copper', 'moth', 'watcher'], [], ['copper', 'root', 'watcher'], ['copper', 'binder', 'moth'], [], ['watcher', 'copper', 'root', 'binder'], ['copper', 'moth', 'salt', 'root']],
 };
 
-export function makeRoom(node: number, horizon: number): RoomSpec {
+export function makeRoom(node: number, horizon: number, route: Route = 'standard', runSeed = 0): RoomSpec {
   const kind = NODE_KINDS[node - 1]; const biome = biomeOf(horizon);
-  if (kind === 'boss') { const b = BOSS_ROOM[biome](); return { kind: 'boss', node, horizon, waves: [[{ type: b.boss }]], pillars: b.pillars }; }
+  const seed = (runSeed + horizon * 997 + node * 131) >>> 0;
+  const random = rng(seed);
+  const flip = random() < 0.5;
+  const arrange = (ps: Rect[]) => ps.map((p) => ({ ...p, x: flip ? COLS - p.x - p.w : p.x }));
+  const meta = { node, horizon, route, seed };
+  if (kind === 'boss') { const b = BOSS_ROOM[biome](); return { ...meta, kind, waves: [[{ type: b.boss }]], pillars: b.pillars }; }
   if (kind === 'elite') {
-    const mods: ('echo' | 'sealed')[] = Math.random() < 0.5 ? ['echo', 'sealed'] : ['sealed', 'echo'];
+    const mods: ('echo' | 'sealed')[] = random() < 0.5 ? ['echo', 'sealed'] : ['sealed', 'echo'];
     const pair = ELITE_PAIR[biome];
-    return { kind: 'elite', node, horizon, waves: [[{ type: pair[0], mod: mods[0] }], [{ type: pair[1], mod: mods[1] }]], pillars: mirror(TEMPLATES[1]) };
+    return { ...meta, kind, waves: [[{ type: pair[0], mod: mods[0] }], [{ type: pair[1], mod: mods[1] }]], pillars: arrange(TEMPLATES[1]) };
+  }
+  const narrow: Rect[] = [{ x: 0.8, y: 7, w: 3.4, h: 1.1 }, { x: 7.8, y: 9.5, w: 3.4, h: 1.1 }];
+  if ([2, 5, 7].includes(node) && (route !== 'standard' || (node === 5 && horizon > 1))) {
+    const siege = route === 'siege' || (route === 'standard' && biome === 'archive');
+    const waves: EType[][] = siege ? [['watcher', 'binder', 'moth'], ['root', 'salt']]
+      : route === 'ricochet' || biome === 'bronze' ? [['moth', 'copper', 'salt'], ['copper', 'moth']]
+      : [['watcher', 'moth', 'salt'], ['root', 'moth']];
+    return { ...meta, kind: 'fight', name: siege ? 'Осада' : waves[0][1] === 'copper' ? 'Перекрёстный огонь' : 'Засада у опор',
+      waves: waves.map((wave) => wave.map((type, i) => ({ type, x: flip ? 10 - i * 4 : 2 + i * 4, y: i === 1 ? 3.5 : 5.4 }))),
+      pillars: arrange(narrow) };
   }
   const pool = POOLS[biome][node - 1];
   const all: EType[] = Array.from({ length: 5 }, (_, i) => pool[i % pool.length]);
-  all.sort(() => Math.random() - 0.5);
+  for (let i = all.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [all[i], all[j]] = [all[j], all[i]]; }
   const tpl = node === 1 && horizon === 1 ? [] : node === 2 ? TEMPLATES[0] : TEMPLATES[(node + horizon) % 4];
-  return { kind: 'fight', node, horizon, waves: [all.slice(0, 3).map((type) => ({ type })), all.slice(3).map((type) => ({ type }))], pillars: mirror(tpl) };
+  return { ...meta, kind: 'fight', waves: [all.slice(0, 3).map((type) => ({ type })), all.slice(3).map((type) => ({ type }))], pillars: arrange(tpl) };
 }
