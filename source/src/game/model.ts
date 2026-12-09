@@ -52,7 +52,7 @@ export const EPICS: Record<string, [string, string]> = {
   regen: ['Корневой вдох', 'После 2 клеток пути остановка лечит 4 здоровья (перерыв 4 с).'],
   toll: ['Звонкая стойка', 'После 2 клеток пути первая стрела с остановки +25% урона (перерыв 4 с).'],
 };
-const MAT_EPIC: Record<string, string> = { horns: 'pierce', leaves: 'regen', tongues: 'toll' };
+export const MAT_EPIC: Record<Mat, string> = { horns: 'pierce', leaves: 'regen', tongues: 'toll' };
 export type SkinShape = 'line' | 'bolt' | 'feather' | 'flame' | 'star' | 'frost';
 export type SkinTrail = 'none' | 'spark' | 'ember' | 'leaf' | 'frost' | 'star';
 export type SkinKill = 'blood' | 'coins' | 'shatter' | 'wisp' | 'nova' | 'flame';
@@ -447,13 +447,19 @@ export function craftTrophy(p: Profile, biome: Biome): Err {
   return null;
 }
 
-export function craftBlank(p: Profile, base: string): Err {
-  const e = pay(p, { coins: 40, ore: 4 }); if (e) return e;
-  const it = mkItem(p, base, 0); it.crafted = true; p.items.push(it); return null;
-}
-export function craftPattern(p: Profile, base: string, prop: PropKey, mat: Mat = 'horns'): Err {
-  const e = pay(p, { coins: 140, ore: 12, [mat]: 2 }); if (e) return e;
-  const it = mkItem(p, base, 2, rollProps(baseOf(base).slot, 2, [prop])); it.crafted = true; p.items.push(it); return null;
+export const REFORGE_COST = { coins: 100, dust: 8 } as const;
+
+/** Заменяет одно обычное свойство, сохраняя саму находку. */
+export function reforgeItem(p: Profile, id: string, from: PropKey, to: PropKey): Err {
+  if (!p.flags.forge) return 'Сначала открой кузницу';
+  const it = findItem(p, id);
+  if (!it) return 'Нет вещи';
+  const index = it.props.indexOf(from);
+  if (index < 0 || it.props.includes(to) || !SLOT_PROPS[baseOf(it.base).slot].includes(to)) return 'Недопустимая замена свойства';
+  const err = pay(p, REFORGE_COST);
+  if (err) return err;
+  it.props = it.props.map((prop, i) => i === index ? to : prop);
+  return null;
 }
 export function craftEpic(p: Profile, id: string, mat: Mat = 'horns'): Err {
   const it = findItem(p, id); if (!it || it.q !== 2) return 'Нужна редкая вещь';

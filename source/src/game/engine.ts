@@ -42,13 +42,16 @@ export const ENAMES: Record<EType, string> = {
   salt: 'Солевик', moth: 'Мольписец', watcher: 'Щитоносец', root: 'Корневик', binder: 'Переплётчик', bull: 'Шахтный Бык', mother: 'Мать Страниц', copper: 'Медник', bell: 'Звонарь',
 };
 export const ATTACK_NAMES: Record<string, string> = {
+  contact: 'Касание врага', bossContact: 'Касание босса',
   salt: 'Кирка Солевика', moth: 'Чернильная капля', watcher: 'Рывок Щитоносца', root: 'Корень из-под пола',
   motherFan: 'Веер капель Матери', motherRoot: 'Корни Матери Страниц', bullCharge: 'Рывок Быка', bullStomp: 'Топот Быка', bullBack: 'Обратный рывок Быка', echo: 'Эхо элиты', copper: 'Рикошет Медника', bellToll: 'Звон Звонаря',
 };
 export const LESSONS: Record<string, string> = {
+  contact: 'Держи дистанцию: активные враги наносят урон при касании.',
+  bossContact: 'Не подходи вплотную к боссу, даже когда он не атакует. Оглушённые враги безопасны при касании.',
   salt: 'Солевик поднимает кирку на 0,6 с. Сделай шаг назад — и у тебя 0,9 с на выстрел.',
   moth: 'Мольписец фиксирует направление при раскрытии крыльев. Уходи вбок, а не назад, или прячься за колонну.',
-  watcher: 'Щит спереди. Уведи его рывок в стену — 1,5 с он уязвим.',
+  watcher: 'Щитоносец фиксирует полосу за 0,85 с. Шагни вбок или укройся за опорой — от столкновения он уязвим 1,5 с.',
   root: 'Корневик бьёт туда, где ты стоял. Короткий шаг в сторону, не беги через весь зал.',
   binder: 'Переплётчик тянет нить к раненому союзнику 2 с. Прямое попадание в него прерывает лечение.',
   motherFan: 'Мать Страниц раскрывает листы-укрытия, затем пускает веер из пяти капель. Встань за лист.',
@@ -104,6 +107,8 @@ export interface EngineCb { onClear: (kills: number) => void; onDeath: (src: str
 
 const dist = (ax: number, ay: number, bx: number, by: number) => Math.hypot(ax - bx, ay - by);
 
+const HERO_RADIUS = 0.25;
+
 function segRect(x0: number, y0: number, dx: number, dy: number, r: Rect, pad: number): number {
   let t0 = 0, t1 = 1;
   const ax = [r.x - pad, r.x + r.w + pad], ay = [r.y - pad, r.y + r.h + pad];
@@ -120,20 +125,20 @@ function segCircle(x0: number, y0: number, dx: number, dy: number, cx: number, c
   const t = (-b - Math.sqrt(D)) / (2 * a); return t >= 0 && t <= 1 ? t : Infinity;
 }
 
-function firstWall(x: number, y: number, dx: number, dy: number, pillars: Rect[]) {
+function firstWall(x: number, y: number, dx: number, dy: number, pillars: Rect[], pad = 0.1) {
   let t = Infinity, flipX = false, flipY = false;
   const contact = (v: number, fx: boolean, fy: boolean) => {
     if (v < 0 || v > 1) return;
     if (v < t - 1e-7) { t = v; flipX = fx; flipY = fy; }
     else if (Math.abs(v - t) <= 1e-7) { flipX ||= fx; flipY ||= fy; }
   };
-  if (dx) contact(((dx > 0 ? COLS - 0.1 : 0.1) - x) / dx, true, false);
-  if (dy) contact(((dy > 0 ? ROWS - 0.1 : 0.1) - y) / dy, false, true);
+  if (dx) contact(((dx > 0 ? COLS - pad : pad) - x) / dx, true, false);
+  if (dy) contact(((dy > 0 ? ROWS - pad : pad) - y) / dy, false, true);
   for (const p of pillars) {
-    const v = segRect(x, y, dx, dy, p, 0.1);
+    const v = segRect(x, y, dx, dy, p, pad);
     if (v > 1) continue;
-    const ax = dx ? ((dx > 0 ? p.x - 0.1 : p.x + p.w + 0.1) - x) / dx : -Infinity;
-    const ay = dy ? ((dy > 0 ? p.y - 0.1 : p.y + p.h + 0.1) - y) / dy : -Infinity;
+    const ax = dx ? ((dx > 0 ? p.x - pad : p.x + p.w + pad) - x) / dx : -Infinity;
+    const ay = dy ? ((dy > 0 ? p.y - pad : p.y + p.h + pad) - y) / dy : -Infinity;
     contact(v, ax >= ay - 1e-7, ay >= ax - 1e-7);
   }
   return t <= 1 ? { t, flipX, flipY } : null;
@@ -157,6 +162,7 @@ export class Engine {
   private parts: { x: number; y: number; vx: number; vy: number; t: number; c: string }[] = [];
   bowStyle: BowStyle | null = null;
   private stanceReady = false; private focusId = -1; private focusTime = 0;
+  private contactCd = 0; private shotAngle = 0;
   private aimReady = false; private dodgeCd = 0; private releaseT = 0; private aimEnemy: Enemy | null = null; private deadTimer = 0;
   private roomRandom = Math.random;
   private safe: { x: number; t: number } | null = null; private stopBuff = false; trail = '#ece6da'; engr: { c: string; rune: string } | null = null; skin: Skin = skinOf('#ece6da');
@@ -202,7 +208,7 @@ export class Engine {
 
   startRoom(spec: RoomSpec) {
     this.ability.reset();
-    this.spec = spec; this.roomRandom = rng(spec.seed ?? 1); this.aimEnemy = null; this.aimReady = false; this.shakeT = 0; this.releaseT = 0; this.stanceReady = false; this.focusId = -1; this.focusTime = 0; this.pillars = spec.pillars.map((p) => ({ ...p }));
+    this.spec = spec; this.contactCd = 0; this.roomRandom = rng(spec.seed ?? 1); this.aimEnemy = null; this.aimReady = false; this.shakeT = 0; this.releaseT = 0; this.stanceReady = false; this.focusId = -1; this.focusTime = 0; this.pillars = spec.pillars.map((p) => ({ ...p }));
     this.nova = []; this.enemies = []; this.arrows = []; this.shots = []; this.hazards = []; this.fx = [];
     this.waveIdx = 0; this.kills = 0; this.cleared = false; this.clearT = 0;
     this.biome = biomeOf(spec.horizon); this.drops = []; this.delayed = []; this.laws = lawsOf(spec.horizon); this.zaps = []; this.parts = []; this.safe = null; this.stopBuff = false;
@@ -319,7 +325,7 @@ export class Engine {
     return bumped;
   }
   private freeHero() {
-    const h = this.hero, r = 0.25;
+    const h = this.hero, r = HERO_RADIUS;
     if (!this.inPillar(h.x, h.y, r)) return;
     const xs = [h.x], ys = [h.y];
     for (const p of this.pillars) { xs.push(p.x - r - 0.001, p.x + p.w + r + 0.001); ys.push(p.y - r - 0.001, p.y + p.h + r + 0.001); }
@@ -358,7 +364,7 @@ export class Engine {
       const response = Math.hypot(h.vx, h.vy) > 0.05 && h.vx * tx + h.vy * ty < 0 ? 0.043 : 0.09;
       const blend = Math.min(1, dt / response);
       h.vx += (tx - h.vx) * blend; h.vy += (ty - h.vy) * blend;
-      const ox = h.x, oy = h.y; this.moveCircle(h, h.vx * dt, h.vy * dt, 0.25);
+      const ox = h.x, oy = h.y; this.moveCircle(h, h.vx * dt, h.vy * dt, HERO_RADIUS);
       const walked = dist(ox, oy, h.x, h.y);
       this.ability.walk(walked);
       h.run += walked; h.still = 0; h.aim = Math.atan2(ty, tx);
@@ -393,6 +399,7 @@ export class Engine {
     this.updateHazards(dt);
     this.fx = this.fx.filter((f) => (f.t -= dt) > 0).slice(-24);
     this.delayed = this.delayed.filter((d) => { d.t -= dt; if (d.t <= 0 && !this.cleared) { d.fn(); return false; } return d.t > 0; });
+    this.updateContact(dt);
     this.updateDrops(dt);
 
     if (!this.cleared) {
@@ -425,7 +432,7 @@ export class Engine {
     const stance = stride ? 1.30 : marked ? 1.18 : 1;
     this.stanceReady = false;
     const base = st.dmg * stance * dmgCrit(crit) * (this.charged ? 1.2 : 1) * (this.stopBuff ? 1.25 : 1); this.charged = false; this.stopBuff = false;
-    const ang = Math.atan2(t.y - h.y, t.x - h.x); h.aim = ang;
+    const ang = Math.atan2(t.y - h.y, t.x - h.x); h.aim = this.shotAngle = ang;
     const pierce = (this.perks.has('pierce') ? (stride ? 2 : 1) : 0) + (h.pierceCd === -99 ? 1 : 0);
     if (h.pierceCd === -99) h.pierceCd = 4;
     const mk = (a: number, mul: number): Arrow => ({
@@ -600,6 +607,20 @@ export class Engine {
     if (h.hp <= 0) { h.hp = 0; h.dead = true; this.emitHud(); this.deadTimer = window.setTimeout(() => this.cb.onDeath(src), 600); }
   }
 
+  private updateContact(dt: number) {
+    this.contactCd = Math.max(0, this.contactCd - dt);
+    const h = this.hero;
+    if (this.contactCd || h.inv > 0 || h.dead || this.cleared) return;
+    let raw = 0, src = 'contact';
+    for (const e of this.enemies) {
+      if (e.st === 'spawn' || e.st === 'stun' || e.st === 'atk') continue;
+      if (dist(h.x, h.y, e.x, e.y) > e.r + HERO_RADIUS || !this.los(e.x, e.y, h.x, h.y)) continue;
+      const boss = isBoss(e.type), damage = boss ? 12 : e.elite ? 8 : 6;
+      if (damage > raw) { raw = damage; src = boss ? 'bossContact' : 'contact'; }
+    }
+    if (raw) { this.hurt(raw, src); this.contactCd = 1.1; }
+  }
+
   private rangedActive() {
     return this.enemies.filter((e) => (e.type === 'moth' || e.type === 'copper') && e.st === 'sig').length + this.shots.length;
   }
@@ -643,9 +664,11 @@ export class Engine {
         break;
       }
       case 'watcher':
-        if (d > 3.5) this.moveCircle(e, nx * 1.5 * dt, ny * 1.5 * dt, e.r);
-        e.fx = nx; e.fy = ny;
-        if (d < 4.5 && e.cd <= 0) sig(0.85);
+        if (nx || ny) { e.fx = nx; e.fy = ny; }
+        if (d < 4.5 && e.cd <= 0) {
+          e.dash = Math.max(1, d + 0.35);
+          sig(0.85);
+        } else if (d > 3.5) this.moveCircle(e, nx * 1.5 * dt, ny * 1.5 * dt, e.r);
         break;
       case 'root':
         this.moveCircle(e, Math.cos(e.id + performance.now() / 900) * 0.5 * dt, Math.sin(e.id + performance.now() / 1100) * 0.5 * dt, e.r);
@@ -757,7 +780,7 @@ export class Engine {
         if (e.type === 'bull' && e.dash === -1) {
           this.hazards.push({ kind: 'ring', x: e.x, y: e.y, r: 0.45, dir: 0, half: 0, t: 0, dmg: 22, src: 'bullStomp', R: 0.5, gap: e.ax });
           e.st = 'rec'; e.t = 1.2; e.cd = 1.5;
-        } else { e.reverse = e.dash === -2; e.dash = e.type === 'bull' ? (e.dash === -2 ? 3 : 6) : 3; }
+        } else if (e.type === 'bull') { e.reverse = e.dash === -2; e.dash = e.reverse ? 3 : 6; }
         this.afterAttack(e, null);
         break;
     }
@@ -766,9 +789,17 @@ export class Engine {
   private attackStep(e: Enemy, dt: number, em: number) {
     const sp = e.type === 'bull' ? 11 : 9, step = Math.min(e.dash, sp * dt);
     const ox = e.x, oy = e.y;
-    const bumped = this.moveCircle(e, e.fx * step, e.fy * step, e.r);
+    let bumped: boolean;
+    if (e.type === 'watcher') {
+      const wall = firstWall(ox, oy, e.fx * step, e.fy * step, this.pillars, e.r);
+      bumped = wall !== null;
+      const travel = wall ? Math.max(0, step * wall.t - 0.0001) : step;
+      e.x += e.fx * travel; e.y += e.fy * travel;
+    } else bumped = this.moveCircle(e, e.fx * step, e.fy * step, e.r);
     e.dash -= step;
-    if (!e.hitHero && segCircle(ox, oy, e.x - ox, e.y - oy, this.hero.x, this.hero.y, e.r + 0.25) <= 1) {
+    const h = this.hero, dx = e.x - ox, dy = e.y - oy;
+    const hit = e.hitHero ? Infinity : segCircle(ox, oy, dx, dy, h.x, h.y, e.r + HERO_RADIUS);
+    if (hit <= 1 && (e.type === 'bull' || this.los(ox + dx * hit, oy + dy * hit, h.x, h.y))) {
       e.hitHero = true; const back = e.reverse;
       this.hurt((e.type === 'bull' ? 30 : 24) * em, e.type === 'bull' ? (back ? 'bullBack' : 'bullCharge') : 'watcher');
     }
@@ -947,10 +978,7 @@ export class Engine {
     const marked = this.focusTime > 0 && this.enemies.find((e) => e.id === this.focusId);
     if (marked) { g.fillStyle = '#f2b544'; g.fillRect(marked.x * C - 3, (marked.y - marked.r) * C - 10, 6, 4); }
     const h = this.hero;
-    if (this.releaseT > 0) {
-      const x = (h.x + 0.57 * Math.cos(h.aim)) * C, y = (h.y + 0.57 * Math.sin(h.aim)) * C;
-      g.fillStyle = '#ffd48a'; g.beginPath(); g.arc(x, y, 2 + this.releaseT * 25, 0, Math.PI * 2); g.fill();
-    }
+    const facing = this.releaseT > 0 ? this.shotAngle : h.aim;
     if (this.stanceReady) { g.fillStyle = '#f2b544'; g.fillRect(h.x * C - 4, h.y * C - 23, 8, 4); }
     if (!(h.inv > 0 && Math.floor(h.inv * 20) % 2)) {
       const lg = g.createRadialGradient(h.x * C, h.y * C, 2, h.x * C, h.y * C, 70);
@@ -969,14 +997,18 @@ export class Engine {
         const size = 41 * bob;
         g.save();
         g.translate(h.x * C, h.y * C);
-        if (Math.cos(h.aim) < 0) g.scale(-1, 1);
-        g.drawImage(outfit, -size / 2, -size * 0.62, size, size);
+        g.rotate(facing);
+        g.drawImage(outfit, -size / 2, -size / 2, size, size);
         g.restore();
       } else {
         g.fillStyle = '#f2b544'; g.beginPath(); g.arc(h.x * C, h.y * C, 0.3 * C, 0, Math.PI * 2); g.fill();
-        g.strokeStyle = '#ece6da'; g.lineWidth = 2; g.beginPath(); g.arc(h.x * C, h.y * C, 0.42 * C, h.aim - 0.8, h.aim + 0.8); g.stroke();
+        g.strokeStyle = '#ece6da'; g.lineWidth = 2; g.beginPath(); g.arc(h.x * C, h.y * C, 0.42 * C, facing - 0.8, facing + 0.8); g.stroke();
       }
       if (h.shield > 0) { g.strokeStyle = '#7fb3d9'; g.lineWidth = 2; g.beginPath(); g.arc(h.x * C, h.y * C, 0.55 * C, 0, Math.PI * 2); g.stroke(); }
+    }
+    if (this.releaseT > 0) {
+      const x = (h.x + 0.7 * Math.cos(facing)) * C, y = (h.y + 0.7 * Math.sin(facing)) * C;
+      g.fillStyle = '#ffd48a'; g.beginPath(); g.arc(x, y, 2 + this.releaseT * 25, 0, Math.PI * 2); g.fill();
     }
     {
       // Полоска здоровья над героем (видна всегда, даже при мигании неуязвимости).
@@ -1021,10 +1053,16 @@ export class Engine {
     }
     // линии рывков и прицела
     if (e.st === 'sig' && (e.type === 'watcher' || (e.type === 'bull' && e.dash !== -1))) {
-      const len = e.type === 'bull' ? (e.dash === -2 ? 3 : 6) : 3;
+      const len = e.type === 'bull' ? (e.dash === -2 ? 3 : 6) : e.dash;
+      const wall = e.type === 'watcher' ? firstWall(e.x, e.y, e.fx * len, e.fy * len, this.pillars, e.r) : null;
+      const end = len * (wall?.t ?? 1) * C, radius = r + HERO_RADIUS * C;
       g.save(); g.translate(x, y); g.rotate(Math.atan2(e.fy, e.fx));
       g.fillStyle = (e.dash === -2 ? this.hatchV : this.hatch) ?? '#d9543f55';
-      g.fillRect(0, -r, len * C, r * 2); g.strokeStyle = e.dash === -2 ? '#b27ad9' : '#d9543f'; g.strokeRect(0, -r, len * C, r * 2);
+      g.strokeStyle = e.dash === -2 ? '#b27ad9' : '#d9543f';
+      if (e.type === 'watcher') {
+        g.beginPath(); g.arc(0, 0, radius, Math.PI / 2, Math.PI * 1.5);
+        g.arc(end, 0, radius, -Math.PI / 2, Math.PI / 2); g.closePath(); g.fill(); g.stroke();
+      } else { g.fillRect(0, -r, end, r * 2); g.strokeRect(0, -r, end, r * 2); }
       g.restore();
       if (e.type === 'bull') { g.fillStyle = '#ffd2a0'; g.font = '700 11px Rubik'; g.textAlign = 'center'; g.fillText(e.dash === -2 ? 'ОБРАТНЫЙ РЫВОК' : 'РЫВОК', x, y - r - 9); }
     }

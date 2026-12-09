@@ -5,7 +5,7 @@ import './inventory.css';
 import { useState } from 'react';
 import {
   ROUTES, BOW_STYLES, TROPHY_COST, craftTrophy, trophyProgress, type Biome, type Route, type BowStyle, BASES, SLOTS, SLOT_NAMES, SLOT_PROPS, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
-  craftBlank, craftPattern, craftEpic, craftRelic, setInscription, NAMED_FX, MAT_ICON, MAT_NAME, SCHOOLS, SCHOOL_IDS, schoolPower, CONTRACTS, lawsOf, LAWS, isAtlas, type Mat, type School, craftPotion, craftScroll, craftSeal, temper, temperCost, disassemble, dustValue,
+  reforgeItem, REFORGE_COST, MAT_EPIC, craftEpic, craftRelic, setInscription, NAMED_FX, MAT_ICON, MAT_NAME, SCHOOLS, SCHOOL_IDS, schoolPower, CONTRACTS, lawsOf, LAWS, isAtlas, type Mat, type School, craftPotion, craftScroll, craftSeal, temper, temperCost, disassemble, dustValue,
   sharpInfo, sharpen, bookUpgrade, bookUpgradeCost, bookBind, setBranch, notch, NOTCH, xpNeed, freePoints,
   saveProfile, importProfile, newProfile, biomeOf, BIOMES, type Profile, type Item, type PropKey, type Err, type Slot,
 } from './model';
@@ -245,24 +245,29 @@ function GearTab({ p, act }: { p: Profile; act: Act }) {
   const openItem = (id: string) => { setConfirm(false); setSel(id); };
   const closeItem = () => { setConfirm(false); setSel(null); };
 
+  const slots = (group: readonly Slot[], label: string) => <div className="inv-slots" role="group" aria-label={label}>{group.map((slot) => {
+    const item = findItem(p, p.equip[slot]);
+    return <button key={slot} type="button" aria-label={`${SLOT_NAMES[slot]}: ${item ? itemName(item) : 'пусто, показать предметы'}`} onClick={() => item ? openItem(item.id) : setFilter(slot)} style={{ borderColor: item ? Q_COLORS[item.q] : undefined }}>
+      <span className={item ? '' : 'opacity-45'}><ItemImg s={23} base={item?.base ?? BASES.find((b) => b.slot === slot)!.id} /></span><b>{SLOT_NAMES[slot]}</b>
+    </button>;
+  })}</div>;
+
   return <section className="inv" aria-label="Инвентарь">
     <div className="inv-loadout">
-      <img className="inv-hero" src={heroPortrait(p.activeHero)} alt="" />
       <div className="inv-title"><span>ЭКИПИРОВКА</span><h2 className="font-display">{HEROES[p.activeHero].name}</h2></div>
+      <div className="inv-paperdoll">
+        {slots(['weapon', 'armor', 'boots'], 'Оружие и доспехи')}
+        <img className="inv-hero" src={heroPortrait(p.activeHero)} alt="" />
+        {slots(['ring', 'amulet'], 'Украшения')}
+      </div>
       <dl className="inv-stats">{([['Урон', st.dmg.toFixed(0)], ['Здоровье', st.maxHp], ['Защита', st.armor], ['Крит', `${Math.round(st.crit * 100)}%`]] as const).map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
-      <div className="inv-slots" aria-label="Слоты экипировки">{SLOTS.map((slot) => {
-        const item = findItem(p, p.equip[slot]);
-        return <button key={slot} type="button" aria-label={`${SLOT_NAMES[slot]}: ${item ? itemName(item) : 'пусто, показать предметы'}`} onClick={() => item ? openItem(item.id) : setFilter(slot)} style={{ borderColor: item ? Q_COLORS[item.q] : undefined }}>
-          <span className={item ? '' : 'opacity-45'}><ItemImg s={27} base={item?.base ?? BASES.find((b) => b.slot === slot)!.id} /></span><b>{SLOT_NAMES[slot]}</b>
-        </button>;
-      })}</div>
     </div>
     <div className="inv-bag">
       <header><div><h2 className="font-display">Сумка</h2><p>В сумке: {unequipped.length}</p></div><label>Порядок<select aria-label="Порядок предметов" value={sort} onChange={(e) => setSort(e.target.value === 'recent' ? 'recent' : 'rarity')}><option value="rarity">По редкости</option><option value="recent">Сначала новые</option></select></label></header>
       <div className="inv-filters" role="group" aria-label="Категория предметов">{(['all', ...SLOTS] as const).map((slot) => <button key={slot} type="button" aria-pressed={filter === slot} onClick={() => setFilter(slot)}>{slot === 'all' ? 'Все' : SLOT_NAMES[slot]}</button>)}</div>
       {bag.length ? <div className="inv-grid">{bag.map((item) => <button key={item.id} type="button" className="inv-item" style={{ borderColor: Q_COLORS[item.q] }} aria-label={`${itemName(item)}${item.sharp ? ` +${item.sharp}` : ''}, ${Q_NAMES[item.q]}`} onClick={() => openItem(item.id)}>
         <ItemImg base={item.base} s={36} />{item.sharp > 0 && <em>+{item.sharp}</em>}<b style={{ color: Q_COLORS[item.q] }}>{itemName(item)}</b>
-      </button>)}</div> : <p className="inv-empty">{filter === 'all' ? 'Новые предметы появятся здесь после боя или крафта.' : 'В этой категории пока пусто.'}</p>}
+      </button>)}</div> : <p className="inv-empty">{filter === 'all' ? 'Новые предметы появятся здесь после боя или получения трофея.' : 'В этой категории пока пусто.'}</p>}
     </div>
     <details className="inv-resources"><summary>Материалы и расходники</summary><div>{([['potion', p.potions, 'Зелья'], ['ore', p.ore, 'Руда'], ['dust', p.dust, 'Пыль'], ['scroll', p.scrolls, 'Свитки'], ['page', p.pages, 'Страницы'], ['horn', p.horns, 'Соляной рог'], ['livepage', p.leaves, 'Живая страница'], ['tongue', p.tongues, 'Бронзовый язык']] as const).map(([key, count, name]) => <span key={key} title={name}><Ico n={key} s={20} />{count}<small>{name}</small></span>)}</div></details>
     <Dialog.Root open={!!it} onOpenChange={(open) => { if (!open) closeItem(); }}>
@@ -292,24 +297,24 @@ function GearTab({ p, act }: { p: Profile; act: Act }) {
 function ForgeTab({ p, act }: { p: Profile; act: Act }) {
   const [sel, setSel] = useState<string>(p.equip.weapon ?? p.items[0]?.id ?? '');
   const [mode, setMode] = useState<'sharp' | 'temper' | 'craft'>('sharp');
-  const [base, setBase] = useState('crossbow');
-  const [prop, setProp] = useState<PropKey>('crit');
+  const [from, setFrom] = useState<PropKey | ''>('');
+  const [to, setTo] = useState<PropKey | ''>('');
   const [mat, setMat] = useState<Mat>('horns');
   const [seal, setSeal] = useState(false);
   const [pendingSharp, setPendingSharp] = useState<string | null>(null);
   const [result, setResult] = useState('');
   const it = findItem(p, sel); const info = it ? sharpInfo(p, it) : null;
-  const matIcon = MAT_ICON[mat];
+  const options = it ? SLOT_PROPS[baseOf(it.base).slot].filter((key) => !it.props.includes(key)) : [];
   return (<>
     <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#1d1a20] p-1">
       {([['sharp', 'Заточка'], ['temper', 'Улучшение'], ['craft', 'Крафт']] as const).map(([k, n]) => (
         <button key={k} onClick={() => setMode(k)} className={`h-9 rounded-md text-[12px] font-semibold ${mode === k ? 'bg-[#f2b544] text-[#121014]' : 'text-[#a59d92]'}`}>{n}</button>
       ))}
     </div>
-    {mode !== 'craft' && (
+    {(mode !== 'craft' || p.flags.forge) && (
       <div className="flex gap-1.5 overflow-x-auto pb-1">
         {[...p.items].sort((a, b) => Number(isEquipped(p, b.id)) - Number(isEquipped(p, a.id)) || b.q - a.q).map((i) => (
-          <div key={i.id} className="w-12 shrink-0"><SlotCell it={i} sel={sel === i.id} onClick={() => { setSel(i.id); setResult(''); setPendingSharp(null); }} /></div>
+          <div key={i.id} className="w-12 shrink-0"><SlotCell it={i} sel={sel === i.id} onClick={() => { setSel(i.id); setFrom(''); setTo(''); setResult(''); setPendingSharp(null); }} /></div>
         ))}
       </div>
     )}
@@ -360,34 +365,33 @@ function ForgeTab({ p, act }: { p: Profile; act: Act }) {
             </div>);
         })()}
         {it.temper < 5 && <button className="btn-primary mt-2 w-full" onClick={() => act(() => temper(p, it.id), 'Улучшено')}>Улучшить · <Cost c={[['coin', temperCost(it).coins], ['ore', temperCost(it).ore]]} /></button>}
-        {it.q === 2 && <button className="btn-sec mt-1.5 w-full" onClick={() => act(() => craftEpic(p, it.id, mat), 'Эпик создан!')}>→ Эпик · <Cost c={[['coin', 250], ['dust', 15], [matIcon, 3]]} /></button>}
         {it.q === 4 && it.named && (() => { const bm = Object.values(BIOMES).find((x) => x.named === it.named)!; return (
           <button className="btn-sec mt-1.5 w-full" onClick={() => act(() => craftRelic(p, it.id), 'Реликтовая надпись!')}>→ Реликт · <Cost c={[['coin', 900], ['dust', 45], [bm.matIcon, 8]]} /></button>); })()}
-        {it.q === 2 && <div className="mt-1 grid grid-cols-3 gap-1">{(['horns', 'leaves', 'tongues'] as const).map((m) => (
-          <button key={m} onClick={() => setMat(m)} className={`flex h-8 items-center justify-center gap-1 rounded text-[10.5px] ${mat === m ? 'bg-[#27232b] ring-1 ring-[#f2b544]' : 'bg-[#18151b] text-[#6f675f]'}`}><Ico n={MAT_ICON[m]} s={14} />{p[m]}</button>))}</div>}
       </Card>
     )}
     {mode === 'craft' && p.flags.forge && (<>
       <Card>
-        <Title right={<span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: Q_COLORS[0] }} />}>Крафт</Title>
-        <div className="grid grid-cols-7 gap-1">{BASES.map((b) => (
-          <button key={b.id} onClick={() => { setBase(b.id); setProp(SLOT_PROPS[b.slot][0]); }} aria-label={b.name}
-            className={`flex aspect-square items-center justify-center rounded-md bg-[#27232b] ${base === b.id ? 'ring-2 ring-[#f2b544]' : ''}`}><ItemImg base={b.id} s={30} /></button>
-        ))}</div>
-        <p className="mt-1 text-[11.5px] text-[#a59d92]">{baseOf(base).name}: {baseOf(base).desc}</p>
-        <button className="btn-sec mt-2 w-full" onClick={() => act(() => craftBlank(p, base), 'Заготовка готова')}>Создать · <Cost c={[['coin', 40], ['ore', 4]]} /></button>
+        <Title>Доработка находки</Title>
+        <p className="mb-2 text-xs text-[#cbbdb4]">Замени одно свойство без случайного броска. Редкость, заточка, закалка и особые эффекты сохранятся. Ненужные находки можно разобрать на пыль в сумке.</p>
+        {it && <ItemDetails it={it} p={p} />}
+        {it && it.props.length > 0 && options.length > 0 ? <>
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            <label className="min-w-0 text-xs">Убрать<select className="mt-1 h-11 w-full rounded border border-[#51444a] bg-[#29232a] px-1" value={from} onChange={(e) => setFrom(e.target.value as PropKey | '')}><option value="">Выбери</option>{it.props.map((key) => <option key={key} value={key}>{PROPS[key]}</option>)}</select></label>
+            <label className="min-w-0 text-xs">Добавить<select className="mt-1 h-11 w-full rounded border border-[#51444a] bg-[#29232a] px-1" value={to} onChange={(e) => setTo(e.target.value as PropKey | '')}><option value="">Выбери</option>{options.map((key) => <option key={key} value={key}>{PROPS[key]}</option>)}</select></label>
+          </div>
+          <button className="btn-primary mt-2 min-h-11 w-full disabled:opacity-50" disabled={!from || !to} onClick={() => {
+            if (from && to) act(() => { const err = reforgeItem(p, it.id, from, to); if (!err) { setFrom(''); setTo(''); } return err; }, 'Свойство заменено');
+          }}>Заменить · <Cost c={[["coin", REFORGE_COST.coins], ["dust", REFORGE_COST.dust]]} /></button>
+        </> : <p className="mt-2 text-xs text-[#cbbdb4]">{it ? 'У этого предмета нет свойства, которое можно заменить.' : 'Выбери предмет из сумки или экипировки.'}</p>}
       </Card>
-      <Card>
-        <Title right={<span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: Q_COLORS[2] }} />}>Крафт ★</Title>
-        <div className="mb-1.5 flex flex-wrap gap-1">{SLOT_PROPS[baseOf(base).slot].map((k) => (
-          <button key={k} onClick={() => setProp(k)} className={`rounded-full px-2 py-1 text-[11px] ${prop === k ? 'bg-[#5f9fd9] text-[#121014]' : 'bg-[#27232b] text-[#a59d92]'}`}>{PROPS[k]}</button>
-        ))}</div>
-        <div className="mb-1.5 grid grid-cols-3 gap-1">{(['horns', 'leaves', 'tongues'] as const).map((m) => (
-          <button key={m} onClick={() => setMat(m)} className={`flex h-9 items-center justify-center gap-1 rounded-md text-[11px] ${mat === m ? 'bg-[#27232b] ring-1 ring-[#f2b544]' : 'bg-[#18151b] text-[#6f675f]'}`}>
-            <Res n={MAT_ICON[m]} s={16} />{p[m]}</button>
-        ))}</div>
-        <button className="btn-primary w-full" onClick={() => act(() => craftPattern(p, base, prop, mat), 'Редкая вещь выкована!')}>Создать · <Cost c={[['coin', 140], ['ore', 12], [matIcon, 2]]} /></button>
-      </Card>
+      {it?.q === 2 && <Card>
+        <Title>Эпическая огранка</Title>
+        <label className="block text-xs">Материал<select className="mt-1 h-11 w-full rounded border border-[#51444a] bg-[#29232a] px-2" value={mat} onChange={(e) => setMat(e.target.value as Mat)}>
+          {(['horns', 'leaves', 'tongues'] as const).map((m) => <option key={m} value={m}>{MAT_NAME[m]} · {p[m]}</option>)}
+        </select></label>
+        <p className="mt-2 text-xs text-[#d4acec]">«{EPICS[MAT_EPIC[mat]][0]}»: {EPICS[MAT_EPIC[mat]][1]}</p>
+        <button className="btn-sec mt-2 min-h-11 w-full" onClick={() => act(() => craftEpic(p, it.id, mat), 'Предмет стал эпическим')}>→ Эпик · <Cost c={[["coin", 250], ["dust", 15], [MAT_ICON[mat], 3]]} /></button>
+      </Card>}
       <div className="grid grid-cols-3 gap-1.5">
         {([['potion', 'Зелье', () => craftPotion(p), [['coin', 20], ['ore', 1]]], ['scroll', 'Свиток', () => craftScroll(p), [['coin', 35], ['dust', 2]]], ['dust', 'Защита', () => craftSeal(p), [['coin', 60], ['dust', 4]]]] as [string, string, () => Err, [string, number][]][]).map(([ic, n, fn, c]) => (
           <button key={n} className="flex flex-col items-center gap-0.5 rounded-lg bg-[#1d1a20] py-2 text-[11px] active:bg-[#27232b]" onClick={() => act(fn, n)}>
