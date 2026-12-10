@@ -9,14 +9,14 @@ import './inventory.css';
 import { useState } from 'react';
 import {
   ROUTES, BOW_STYLES, TROPHY_COST, craftTrophy, trophyProgress, type Biome, type Route, type BowStyle, BASES, SLOTS, SLOT_NAMES, SLOT_PROPS, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
-  reforgeItem, REFORGE_COST, MAT_EPIC, craftEpic, craftRelic, EPIC_RECIPE, RELIC_RECIPE, setInscription, NAMED_FX, MAT_ICON, MAT_NAME, SCHOOLS, SCHOOL_IDS, schoolPower, BOOK_STUDY, SUPPLY_COST, SEAL_FLOOR, temperMaterials, CONTRACTS, lawsOf, LAWS, isAtlas, JUNCTION_REWARD, ELITE_SCROLL_CHANCE, bossScrollChance, type Mat, type School, craftPotion, craftScroll, craftSeal, temper, temperCost, disassemble, dustValue,
+  reforgeItem, REFORGE_COST, MAT_EPIC, craftEpic, craftRelic, EPIC_RECIPE, RELIC_RECIPE, setInscription, NAMED_FX, MAT_ICON, MAT_NAME, SCHOOLS, SCHOOL_IDS, schoolPower, BOOK_STUDY, SUPPLY_COST, SEAL_FLOOR, temperMaterials, CONTRACTS, lawsOf, LAWS, isAtlas, JUNCTION_REWARD, ELITE_SCROLL_CHANCE, bossScrollChance, type Mat, type School, craftPotion, craftScroll, craftSeal, temper, temperCost, disassemble, dustValue, DUST_CHANCE,
   sharpInfo, sharpen, bookUpgrade, bookUpgradeCost, bookBind, setBranch, notch, NOTCH, xpNeed, freePoints,
-  saveProfile, importProfile, newProfile, biomeOf, BIOMES, type Profile, type Item, type PropKey, type Err, type Slot,
+  saveProfile, importProfile, newProfile, replaceProfile, biomeOf, BIOMES, type Profile, type Item, type PropKey, type Err, type Slot,
 } from './model';
 import { ENAMES, LESSONS, ATTACK_NAMES } from './engine';
 import { useEffect } from 'react';
 import { subscribePwa, applyUpdate, type PwaState } from './pwa';
-import { ENGRAVINGS, engravingsOpen, setEngraving, transferTemper, TRANSFER_COST, bindRng } from './model';
+import { ENGRAVINGS, engravingsOpen, setEngraving, transferTemper, TRANSFER_COST } from './model';
 import { EPICS, buyTrail, collectionHp, SKINS, RAR, skinOf, skinOwned, skinFeatOk, type Skin } from './model';
 import { drawArrow } from './engine';
 import { useRef } from 'react';
@@ -29,7 +29,7 @@ const TEMPER_FX: Record<Slot, [string, number, string]> = { weapon: ['ATK', 3, '
 const RES_INFO: Record<string, [string, string, string]> = {
   coin: ['Монеты', 'Оплата заточки, улучшения, крафта, навыков и сброса очков.', 'монстр 2, элита 15, босс 70.'],
   ore: ['Руда', 'Нужна для крафта вещей, улучшения и зелий.', 'монстр 20% на 1 шт., элита 2, босс 6.'],
-  dust: ['Пыль', 'Для крафта эпиков, свитков заточки и защиты от отката.', 'разбор лишних вещей в Сумке (1/2/5/12/24 по редкости).'],
+  dust: ['Пыль', 'Для крафта эпиков, свитков заточки и защиты от отката.', 'разбор лишних вещей в Сумке: шанс 75% на пыль с каждой вещи.'],
   potion: ['Зелье', 'Лечит 25% HP в бою (одно доп. зелье на забег).', 'элита 10%, крафт в Кузнице.'],
   page: ['Страница', 'Изучение и ранги навыков.', 'элита 25%, босс 1.'],
   horn: ['Соляной рог', 'Крафт редких/эпических вещей Штолен.', 'босс Шахтный Бык.'],
@@ -242,6 +242,21 @@ function GearTab({ p, act }: { p: Profile; act: Act }) {
   const [filter, setFilter] = useState<'all' | Slot>('all');
   const [sort, setSort] = useState<'rarity' | 'recent'>('rarity');
   const [confirm, setConfirm] = useState(false);
+  const [batch, setBatch] = useState(false);
+  const [marked, setMarked] = useState<string[]>([]);
+  const [outcome, setOutcome] = useState('');
+  const breakItems = (ids: string[]) => {
+    let success = false;
+    act(() => {
+      const result = disassemble(p, ids);
+      if ('error' in result) return result.error;
+      success = true;
+      setOutcome(`Разобрано: ${result.count} · получено пыли: ${result.dust}`);
+      return null;
+    }, 'Разбор завершён');
+    return success;
+  };
+
   const st = heroStats(p);
   const unequipped = p.items.filter((i) => !isEquipped(p, i.id));
   const bag = unequipped.filter((i) => filter === 'all' || baseOf(i.base).slot === filter).reverse();
@@ -254,7 +269,7 @@ function GearTab({ p, act }: { p: Profile; act: Act }) {
 
   const slots = (group: readonly Slot[], label: string) => <div className="inv-slots" role="group" aria-label={label}>{group.map((slot) => {
     const item = findItem(p, p.equip[slot]);
-    return <button key={slot} type="button" aria-label={`${SLOT_NAMES[slot]}: ${item ? itemName(item) : 'пусто, показать предметы'}`} onClick={() => item ? openItem(item.id) : setFilter(slot)} style={{ borderColor: item ? Q_COLORS[item.q] : undefined }}>
+    return <button key={slot} type="button" aria-label={`${SLOT_NAMES[slot]}: ${item ? itemName(item) : 'пусто, показать предметы'}`} onClick={() => item && !batch ? openItem(item.id) : setFilter(slot)} style={{ borderColor: item ? Q_COLORS[item.q] : undefined }}>
       <span className={item ? '' : 'opacity-45'}><ItemImg s={23} base={item?.base ?? BASES.find((b) => b.slot === slot)!.id} /></span><b>{SLOT_NAMES[slot]}</b>
     </button>;
   })}</div>;
@@ -272,7 +287,20 @@ function GearTab({ p, act }: { p: Profile; act: Act }) {
     <div className="inv-bag">
       <header><div><h2 className="font-display">Сумка</h2><p>В сумке: {unequipped.length}</p></div><label>Порядок<select aria-label="Порядок предметов" value={sort} onChange={(e) => setSort(e.target.value === 'recent' ? 'recent' : 'rarity')}><option value="rarity">По редкости</option><option value="recent">Сначала новые</option></select></label></header>
       <div className="inv-filters" role="group" aria-label="Категория предметов">{(['all', ...SLOTS] as const).map((slot) => <button key={slot} type="button" aria-pressed={filter === slot} onClick={() => setFilter(slot)}>{slot === 'all' ? 'Все' : SLOT_NAMES[slot]}</button>)}</div>
-      {bag.length ? <div className="inv-grid">{bag.map((item) => <button key={item.id} type="button" className="inv-item" style={{ borderColor: Q_COLORS[item.q] }} aria-label={`${itemName(item)}${item.sharp ? ` +${item.sharp}` : ''}, ${Q_NAMES[item.q]}`} onClick={() => openItem(item.id)}>
+      {p.flags.forge && unequipped.length > 0 && <div className="inv-break">
+        {batch ? <><p>Выбрано: {marked.length} · шанс на пыль: {DUST_CHANCE}% для каждой вещи.</p><div className="grid grid-cols-2 gap-2">
+          <button className="btn-sec" onClick={() => { setBatch(false); setMarked([]); }}>Отмена</button>
+          <button className="btn-primary" disabled={!marked.length} onClick={() => {
+            if (window.confirm(`Разобрать выбранные вещи (${marked.length})? Они исчезнут, даже если пыль не выпадет.`) && breakItems(marked)) { setMarked([]); setBatch(false); }
+          }}>Разобрать ({marked.length})</button>
+        </div></> : <button className="btn-sec w-full" onClick={() => { setOutcome(''); setBatch(true); }}>Выбрать для разбора</button>}
+      </div>}
+      {outcome && <p className="inv-break" role="status">{outcome}</p>}
+      {bag.length ? <div className="inv-grid">{bag.map((item) => <button key={item.id} type="button" className="inv-item" style={{ borderColor: Q_COLORS[item.q] }} aria-label={`${itemName(item)}${item.sharp ? ` +${item.sharp}` : ''}, ${Q_NAMES[item.q]}`} aria-pressed={batch ? marked.includes(item.id) : undefined} onClick={() => {
+        if (!batch) { openItem(item.id); return; }
+        setMarked((prev) => prev.includes(item.id) ? prev.filter((id) => id !== item.id) : [...prev, item.id]);
+      }}>
+        {batch && <span className="inv-break-check" aria-hidden="true">{marked.includes(item.id) ? '✓' : '□'}</span>}
         <ItemImg base={item.base} s={36} />{item.sharp > 0 && <em>+{item.sharp}</em>}<b style={{ color: Q_COLORS[item.q] }}>{itemName(item)}</b>
       </button>)}</div> : <p className="inv-empty">{filter === 'all' ? 'Новые предметы появятся здесь после боя или получения трофея.' : 'В этой категории пока пусто.'}</p>}
     </div>
@@ -291,8 +319,9 @@ function GearTab({ p, act }: { p: Profile; act: Act }) {
             }}>{equipped ? 'Снять' : replacement ? 'Заменить' : 'Надеть'}</button>
             {!equipped && p.flags.forge && <button className="btn-sec" onClick={() => {
               if (!confirm) { setConfirm(true); return; }
-              act(() => disassemble(p, it.id), `+${dustValue(it)} пыли`); closeItem();
-            }}>{confirm ? 'Подтвердить разбор' : `Разобрать · ${dustValue(it)} пыли`}</button>}
+              if (breakItems([it.id])) { setMarked((prev) => prev.filter((id) => id !== it.id)); closeItem(); }
+            }}>{confirm ? 'Подтвердить разбор' : `Разобрать · ${DUST_CHANCE}%`}</button>}
+            {confirm && <p className="col-span-full text-xs text-[#e2c6a4]">{DUST_CHANCE}% получить пыль ({dustValue(it)} шт.). Вещь исчезнет при любом исходе.</p>}
             {confirm && <button className="btn-sec" onClick={() => setConfirm(false)}>Отмена</button>}
           </div>
         </Dialog.Content>
@@ -518,7 +547,7 @@ function HeroTab({ p, act, onShop }: { p: Profile; act: Act; onShop: () => void 
     <EngravingCard p={p} act={act} />
     <Card>
       <Title>Настройки</Title>
-      {([['shake', 'Тряска'], ['flaskLeft', 'Зелье слева'], ['sound', 'Звук']] as const).map(([k, n]) => (
+      {([['shake', 'Тряска'], ['flaskLeft', 'Зелье слева'], ['sound', 'Звук'], ['chestAnimation', 'Анимация сундука']] as const).map(([k, n]) => (
         <label key={k} className="flex items-center justify-between py-1 text-[12.5px]">{n}<input type="checkbox" checked={p[k]} onChange={(e) => act(() => { p[k] = e.target.checked; return null; })} /></label>
       ))}
     </Card>
@@ -530,15 +559,15 @@ function HeroTab({ p, act, onShop }: { p: Profile; act: Act; onShop: () => void 
           const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([s], { type: 'application/json' }));
           a.download = `mayaki-${new Date().toISOString().slice(0, 10)}.json`; a.click();
         }}>Экспорт в файл</button>
-        <button className="btn-sec !min-h-[38px] text-[12px]" onClick={() => act(() => { const n = importProfile(text); if (!n) return 'Ошибочный импорт: профиль не изменён'; Object.assign(p, n); bindRng(p); return null; }, 'Импортировано')}>Импорт</button>
+        <button className="btn-sec !min-h-[38px] text-[12px]" onClick={() => act(() => { const n = importProfile(text); if (!n) return 'Ошибочный импорт: профиль не изменён'; replaceProfile(p, n); return null; }, 'Импортировано')}>Импорт</button>
       </div>
       <label className="btn-sec mt-1.5 flex !min-h-[38px] w-full cursor-pointer items-center justify-center text-[12px]">Импорт из файла
         <input type="file" accept=".json,application/json,text/plain" className="hidden" onChange={(e) => {
           const f = e.target.files?.[0]; if (!f) return;
-          void f.text().then((t) => act(() => { const n = importProfile(t); if (!n) return 'Ошибочный импорт: профиль не изменён'; Object.assign(p, n); bindRng(p); return null; }, 'Импортировано'));
+          void f.text().then((t) => act(() => { const n = importProfile(t); if (!n) return 'Ошибочный импорт: профиль не изменён'; replaceProfile(p, n); return null; }, 'Импортировано'));
         }} /></label>
       <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder="Сохранение для импорта" className="mt-1.5 h-14 w-full rounded-md bg-[#27232b] p-1.5 text-[10px]" />
-      <button className="mt-1 w-full py-1.5 text-[11.5px] text-[#d9543f]" onClick={() => { if (confirm('Начать заново? Прогресс будет удалён.')) act(() => { Object.assign(p, newProfile()); p.rng = undefined; bindRng(p); return null; }, 'Новый стрелок'); }}>Начать заново</button>
+      <button className="mt-1 w-full py-1.5 text-[11.5px] text-[#d9543f]" onClick={() => { if (confirm('Начать заново? Прогресс будет удалён.')) act(() => { replaceProfile(p, newProfile()); setText(''); return null; }, 'Новый стрелок'); }}>Начать заново</button>
     </Card>
   </>);
 }

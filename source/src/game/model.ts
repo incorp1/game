@@ -130,7 +130,7 @@ export interface Profile {
   horizon: number; bookRank?: number; branch?: string | null; notches?: number;
   pity: number; legendTarget: boolean; sharpFails: Record<string, number>;
   bowStyle: BowStyle; route: Route; blueprints: Biome[];
-  takePotion: boolean; flaskLeft: boolean; shake: boolean; sound: boolean;
+  takePotion: boolean; flaskLeft: boolean; shake: boolean; sound: boolean; chestAnimation: boolean;
   run?: RunSave | null; lastEnc?: string; trail: string; cosmetics: string[];
   tongues: number; pityBronze: number; books: Record<School, Book>; school: School;
   contract: string | null; cProg: { biomes: string[]; school: string }; records: number; patterns: string[];
@@ -183,7 +183,7 @@ export function newProfile(): Profile {
     items: [], equip: { weapon: null, armor: null, boots: null, ring: null, amulet: null }, nextId: 1,
     horizon: 1, pity: 0, legendTarget: true, sharpFails: {},
     bowStyle: 'stride', route: 'standard', blueprints: [],
-    takePotion: false, flaskLeft: false, shake: true, sound: true, trail: '#ece6da', cosmetics: [], run: null, tongues: 0, pityBronze: 0,
+    takePotion: false, flaskLeft: false, shake: true, sound: true, chestAnimation: true, trail: '#ece6da', cosmetics: [], run: null, tongues: 0, pityBronze: 0,
     books: { mark: { rank: 0, branch: null, notches: 0 }, echo: { rank: 0, branch: null, notches: 0 }, watch: { rank: 0, branch: null, notches: 0 } },
     school: 'mark', contract: null, cProg: { biomes: [], school: 'mark' }, records: 0, patterns: [],
     flags: { gift: false, forge: false, firstBook: false, seenBull: false },
@@ -192,6 +192,13 @@ export function newProfile(): Profile {
   const bow = mkItem(p, 'bow', 0); const jacket = mkItem(p, 'jacket', 0);
   p.items.push(bow, jacket); p.equip.weapon = bow.id; p.equip.armor = jacket.id;
   return p;
+}
+
+/** Заменяем содержимое, сохраняя ссылку, которую держит приложение. */
+export function replaceProfile(target: Profile, next: Profile) {
+  for (const key of Object.keys(target) as (keyof Profile)[]) delete target[key];
+  Object.assign(target, next);
+  bindRng(target);
 }
 
 const KEY = 'kpm_profile_v1';
@@ -563,10 +570,18 @@ export function temper(p: Profile, id: string): Err {
 
 export const DUST = [1, 2, 5, 12, 24, 24];
 export function dustValue(it: Item) { return it.crafted ? Math.floor(it.dust / 2) : DUST[it.q]; }
-export function disassemble(p: Profile, id: string): Err {
-  if (isEquipped(p, id)) return 'Надетое нельзя разобрать';
-  const it = findItem(p, id); if (!it) return 'Нет вещи';
-  p.dust += dustValue(it); p.items = p.items.filter((i) => i.id !== id); return null;
+export const DUST_CHANCE = 75;
+export function disassemble(p: Profile, ids: readonly string[]): { error: string } | { count: number; dust: number } {
+  const selected = new Set(ids);
+  if (!selected.size) return { error: 'Выбери вещи для разбора' };
+  if ([...selected].some((id) => isEquipped(p, id))) return { error: 'Надетое нельзя разобрать' };
+  const items = p.items.filter((it) => selected.has(it.id));
+  if (items.length !== selected.size) return { error: 'Некоторые вещи уже отсутствуют' };
+  bindRng(p);
+  const dust = items.reduce((total, it) => total + (rnd() < DUST_CHANCE / 100 ? dustValue(it) : 0), 0);
+  p.items = p.items.filter((it) => !selected.has(it.id));
+  p.dust += dust;
+  return { count: items.length, dust };
 }
 
 export interface SharpInfo { target: number; floor: number; coins: number; scrolls: number; chance: number; fails: number; guaranteeIn: number; rollback: boolean; guaranteed: boolean }

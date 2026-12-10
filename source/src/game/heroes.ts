@@ -140,12 +140,13 @@ export function awardHeroMastery(p: Profile, id: HeroId, kind: EncounterKind, de
   archive(p).entries[id] = { ...record, xp };
   return xp - record.xp;
 }
-export const HERO_CHEST_PRICE = 150;
-export const LEGENDARY_GUARANTEE = 8;
-export const CHEST_QUANTITY_WEIGHTS = [50, 28, 15, 7] as const;
+export const HERO_CHEST_PRICE = 350;
+export const LEGENDARY_GUARANTEE = 15;
 export const HERO_CHEST_ODDS = {
-  marksman: { chance: 38, min: 2 }, warden: { chance: 29, min: 3 },
-  scout: { chance: 21, min: 4 }, huntress: { chance: 12, min: 5 },
+  marksman: { chance: 38, min: 2, weights: [50, 28, 15, 7] },
+  warden: { chance: 29, min: 2, weights: [42, 26, 16, 10, 6] },
+  scout: { chance: 21, min: 2, weights: [38, 24, 16, 11, 7, 4] },
+  huntress: { chance: 12, min: 3, weights: [42, 26, 16, 10, 6] },
 } as const;
 export function chestMisses(p: Profile) {
   // Переносим уже накопленную серию легендарного героя без потери прогресса.
@@ -158,7 +159,8 @@ function weightedIndex(weights: readonly number[], roll: number) {
 }
 export function chestReward(misses: number, heroRoll: number, quantityRoll: number) {
   const id = misses >= LEGENDARY_GUARANTEE - 1 ? 'huntress' : HERO_IDS[weightedIndex(HERO_IDS.map((key) => HERO_CHEST_ODDS[key].chance), heroRoll)];
-  return { id, amount: HERO_CHEST_ODDS[id].min + weightedIndex(CHEST_QUANTITY_WEIGHTS, quantityRoll) };
+  const { min, weights } = HERO_CHEST_ODDS[id];
+  return { id, amount: min + weightedIndex(weights, quantityRoll) };
 }
 export function addChestShards(p: Profile, id: HeroId, amount: number) {
   const record = heroProgress(p, id);

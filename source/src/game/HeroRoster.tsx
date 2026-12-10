@@ -37,8 +37,8 @@ function HeroDetail({ p, id, act, onShop }: { p: Profile; id: HeroId; act: Act; 
   const equip = () => act(() => equipHero(p, id), `Выбран: ${hero.name}`);
   const cta = canUnlock ? { text: 'Открыть героя', action: () => act(() => unlockHero(p, id), `Открыт: ${hero.name}`) }
     : !open ? { text: 'К сундуку героев', action: hunt }
-    : !equipped ? { text: 'Выбрать для боя', action: equip }
     : canRank ? { text: `Повысить до ранга ${build.rank + 1}`, action: rank }
+    : !equipped ? { text: 'Выбрать для боя', action: equip }
     : !maxed && shards < cost ? { text: 'К сундуку героев', action: hunt } : null;
   return <article className="hr-detail" style={{ '--hero-accent': rarity.color } as CSSProperties}>
     <header className="hr-portrait">
@@ -51,8 +51,9 @@ function HeroDetail({ p, id, act, onShop }: { p: Profile; id: HeroId; act: Act; 
       {!maxed && <Progress label="Осколки" value={shards} goal={cost} />}
       {open && !maxed && <Progress label="Мастерство · за бои этим героем" value={xp} goal={goal} />}
 
+      {open && !maxed && !canRank && <p className="hr-hint">Для повышения нужно и мастерство, и осколки.{xp < goal && <> Не хватает мастерства: <b>{goal - xp}</b>. {equipped ? 'Побеждай в комнатах похода этим героем.' : 'Выбери этого героя для боя и побеждай в комнатах похода.'}</>}{shards < cost && <> Не хватает осколков: <b>{cost - shards}</b>.</>}</p>}
       {cta && <button type="button" className="btn-primary w-full" onClick={cta.action}>{cta.text}</button>}
-      {open && !equipped && canRank && <button type="button" className="btn-sec w-full" onClick={rank}>Повысить до ранга {build.rank + 1}</button>}
+      {open && !equipped && canRank && <button type="button" className="btn-sec w-full" onClick={equip}>Выбрать для боя</button>}
       {open && !maxed && shards < cost && cta?.action !== hunt && <button type="button" className="hr-text-button" onClick={hunt}><Target size={15} /> К сундуку героев</button>}
     </div>
     <div className="hr-skill"><span aria-hidden="true">{hero.sigil}</span><div><small>АВТОМАТИЧЕСКИЙ НАВЫК</small><b>{hero.skill}</b><p>{heroEffect(build)}</p><p>{HERO_BASE[id].text}</p></div></div>

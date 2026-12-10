@@ -123,32 +123,86 @@ test('Открытие и ранги требуют осколков, ветка
   assert.equal(heroBuild(q, 'warden').spec, 'tempo');
 });
 
-test('Общий сундук всегда даёт осколки: точные шансы и границы количества', () => {
-  const { chestReward } = roster;
-  for (const [heroRoll, id, min] of [[0, 'marksman', 2], [.38, 'warden', 3], [.67, 'scout', 4], [.88, 'huntress', 5]]) {
-    assert.deepEqual([0, .5, .78, .93, .999].map((n) => chestReward(0, heroRoll, n)), [0, 1, 2, 3, 3].map((v) => ({ id, amount: min + v })));
+test('Общий сундук: все значения диапазонов доступны, крупные стопки реже', () => {
+  for (const [index, heroRoll] of [0, .38, .67, .88].entries()) {
+    const id = HERO_IDS[index];
+    const { min, weights } = roster.HERO_CHEST_ODDS[id];
+    let start = 0;
+    for (const [step, weight] of weights.entries()) {
+      assert.deepEqual(roster.chestReward(0, heroRoll, (start + weight / 2) / 100), { id, amount: min + step });
+      if (step) assert.ok(weight < weights[step - 1]);
+      start += weight;
+    }
+    assert.equal(start, 100);
   }
-  assert.deepEqual([.3799, .6699, .8799, .999].map((r) => chestReward(0, r, 0).id), HERO_IDS);
-  assert.equal(chestReward(6, 0, 0).id, 'marksman');
-  assert.deepEqual(chestReward(7, 0, 0), { id: 'huntress', amount: 5 });
+  assert.deepEqual([.3799, .6699, .8799, .999].map((r) => roster.chestReward(0, r, 0).id), HERO_IDS);
+  assert.equal(roster.chestReward(13, 0, 0).id, 'marksman');
+  assert.deepEqual(roster.chestReward(14, 0, 0), { id: 'huntress', amount: 3 });
 });
 
-test('Сундук списывает ровно цену и сохраняет серию и накопленные осколки', () => {
-  const p = newProfile(); const before = JSON.stringify(p);
+test('Сундук стоит 350, сохраняет старые осколки и выдаёт гарантированную награду сразу', () => {
+  const p = newProfile(); p.coins = 349;
+  const before = JSON.stringify(p);
   assert.ok(game.openHeroChest(p).error);
   assert.equal(JSON.stringify(p), before);
-  p.coins = 300; p.heroChestMisses = { huntress: 4, scout: 2 };
+  p.coins = 700; p.heroChestMisses = { huntress: 4, scout: 2 };
   roster.addChestShards(p, 'warden', 9);
   const q = restore(p);
   assert.equal(roster.chestMisses(q), 4);
-  q.legendaryChestMisses = 7; game.bindRng(q);
+  q.legendaryChestMisses = 14; game.bindRng(q);
   const reward = game.openHeroChest(q);
-  assert.equal(reward.id, 'huntress'); assert.ok(reward.amount >= 5 && reward.amount <= 8);
-  assert.equal(q.coins, 150);
+  assert.equal(reward.id, 'huntress'); assert.ok(reward.amount >= 3 && reward.amount <= 7);
+  assert.equal(q.coins, 350);
+  assert.equal(heroProgress(q, 'huntress').shards, reward.amount);
   const saved = restore(q);
   assert.equal(roster.chestMisses(saved), 0);
   assert.equal(heroProgress(saved, 'huntress').shards, reward.amount);
   assert.equal(heroProgress(saved, 'warden').shards, 9);
+});
+
+test('Дозорному с четырьмя осколками нужно 12 мастерства; после этого ранг доступен', () => {
+  const p = restore(newProfile());
+  roster.addChestShards(p, 'warden', 16);
+  assert.equal(unlockHero(p, 'warden'), null);
+  assert.equal(heroProgress(p, 'warden').shards, 4);
+  assert.match(rankUpHero(p, 'warden'), /мастерства/);
+  for (let i = 0; i < 3; i++) roster.awardHeroMastery(p, 'warden', 'boss', 1);
+  assert.equal(rankUpHero(p, 'warden'), null);
+  assert.equal(heroProgress(p, 'warden').rank, 2);
+});
+
+test('Начать заново удаляет героев, их осколки, гарантию и очередь событий', () => {
+  const p = restore(newProfile());
+  roster.addChestShards(p, 'warden', 16);
+  unlockHero(p, 'warden'); equipHero(p, 'warden');
+  p.legendaryChestMisses = 13; p.notices = [{ key: 'hero:warden' }];
+  game.replaceProfile(p, newProfile());
+  assert.equal(p.activeHero, STARTER.id);
+  assert.equal(p.heroArchive, undefined);
+  assert.equal(p.notices, undefined);
+  const saved = restore(p);
+  assert.equal(roster.chestMisses(saved), 0);
+  assert.equal(heroProgress(saved, 'warden').shards, 0);
+  assert.equal(heroOpen(saved, 'warden'), false);
+});
+
+test('Групповой разбор проверяет весь выбор и независимо бросает пыль для каждой вещи', () => {
+  const totals = new Set();
+  for (let seed = 0; seed < 64; seed++) {
+    const p = newProfile(); p.rng = seed;
+    const [bow, armor] = p.items;
+    p.items.push({ ...bow, id: 'spare1' }, { ...armor, id: 'spare2' });
+    const before = JSON.stringify(p);
+    assert.ok(game.disassemble(p, [bow.id, 'spare1']).error);
+    assert.ok(game.disassemble(p, ['missing', 'spare1']).error);
+    assert.equal(JSON.stringify(p), before);
+    const result = game.disassemble(p, ['spare1', 'spare2', 'spare1']);
+    assert.equal(result.count, 2);
+    assert.equal(p.dust, result.dust);
+    assert.deepEqual(p.items.map((i) => i.id), [bow.id, armor.id]);
+    totals.add(result.dust);
+  }
+  assert.deepEqual([...totals].sort(), [0, 1, 2]);
 });
 
 test('Редкие герои дают реальные преимущества и не подменяют героя сохранённого забега', () => {
