@@ -1,10 +1,10 @@
 import { NoticeMark } from './NoticeMark';
 import { useState, type CSSProperties } from 'react';
 import { Check, ChevronDown, Gem, LockKeyhole, Target } from 'lucide-react';
-import { isAtlas, type Profile } from './model';
+import { type Profile } from './model';
 import {
   HEROES, HERO_IDS, MAX_HERO_RANK, RARITIES, SPEC_RANK, equipHero, heroBuild, heroEffect, heroFocus,
-  heroPortrait, heroProgress, rankGoal, rankShardCost, rankUpHero, setHeroFocus, shardOdds,
+  heroPortrait, heroProgress, rankGoal, rankShardCost, rankUpHero, setHeroFocus,
   specializeHero, unlockHero, type HeroId,
 } from './heroes';
 import './hero-roster.css';
@@ -21,21 +21,7 @@ function Progress({ label, value, goal }: { label: string; value: number; goal: 
   </div>;
 }
 
-function ShardSources({ p }: { p: Profile }) {
-  const risky = isAtlas(p.horizon) && p.route !== 'standard';
-  const elite = shardOdds('elite', p.horizon, risky);
-  const boss = shardOdds('boss', p.horizon, risky);
-  return <details className="hr-disclosure">
-    <summary><Target size={16} /> Где взять осколки? <ChevronDown size={16} /></summary>
-    <div className="hr-disclosure-body">
-      <p>Этаж {p.horizon} · {risky ? 'рискованный маршрут' : 'обычный маршрут'}</p>
-      <dl className="hr-rates"><div><dt>Элита на развилке</dt><dd>{elite.chance}% · {elite.amount} оск.</dd></div><div><dt>Босс этажа</dt><dd>{boss.chance}% · {boss.amount} оск.</dd></div></dl>
-      <p>Осколки получает только цель розыска, выбранная до начала забега. На глубоких этажах и рискованных маршрутах шансы выше. В тренировке осколков нет.</p>
-    </div>
-  </details>;
-}
-
-function HeroDetail({ p, id, act }: { p: Profile; id: HeroId; act: Act }) {
+function HeroDetail({ p, id, act, onShop }: { p: Profile; id: HeroId; act: Act; onShop: () => void }) {
   const hero = HEROES[id];
   const build = heroBuild(p, id);
   const { xp, open, shards } = heroProgress(p, id);
@@ -48,14 +34,14 @@ function HeroDetail({ p, id, act }: { p: Profile; id: HeroId; act: Act }) {
   const goal = rankGoal(build.rank);
   const canUnlock = !open && shards >= cost;
   const canRank = open && !maxed && shards >= cost && xp >= goal;
-  const hunt = () => act(() => setHeroFocus(p, id), `Розыск: ${hero.name}`);
+  const hunt = () => { act(() => setHeroFocus(p, id), `Цель сундука: ${hero.name}`); onShop(); };
   const rank = () => act(() => rankUpHero(p, id), `Получен ранг ${build.rank + 1}`);
   const equip = () => act(() => equipHero(p, id), `Выбран: ${hero.name}`);
   const cta = canUnlock ? { text: 'Открыть героя', action: () => act(() => unlockHero(p, id), `Открыт: ${hero.name}`) }
-    : !open ? tracked ? null : { text: 'Искать осколки этого героя', action: hunt }
+    : !open ? { text: 'К сундуку героя', action: hunt }
     : !equipped ? { text: 'Выбрать для боя', action: equip }
     : canRank ? { text: `Повысить до ранга ${build.rank + 1}`, action: rank }
-    : !tracked && !maxed && shards < cost ? { text: 'Искать осколки этого героя', action: hunt } : null;
+    : !maxed && shards < cost ? { text: 'К сундуку героя', action: hunt } : null;
   return <article className="hr-detail" style={{ '--hero-accent': rarity.color } as CSSProperties}>
     <header className="hr-portrait">
       <img src={heroPortrait(id)} width="720" height="540" alt="" />
@@ -63,16 +49,15 @@ function HeroDetail({ p, id, act }: { p: Profile; id: HeroId; act: Act }) {
       <div className="hr-caption"><span>{rarity.label}</span><h3 className="font-display">{hero.name}</h3><p>{hero.role}</p></div>
     </header>
     <div className="hr-panel">
-      <div className="hr-mission"><Gem size={17} /><b>{!open ? 'Открытие героя' : maxed ? 'Максимальный ранг' : `До ранга ${build.rank + 1}`}</b>{tracked && <span><Target size={13} /> В розыске</span>}</div>
+      <div className="hr-mission"><Gem size={17} /><b>{!open ? 'Открытие героя' : maxed ? 'Максимальный ранг' : `До ранга ${build.rank + 1}`}</b>{tracked && <span><Target size={13} /> Цель сундука</span>}</div>
       {!maxed && <Progress label="Осколки" value={shards} goal={cost} />}
       {open && !maxed && <Progress label="Мастерство · за бои этим героем" value={xp} goal={goal} />}
-      {!open && tracked && !canUnlock && <p className="hr-hint">Соберите ещё {cost - shards} оск. Они могут выпасть с элиты или босса в следующем забеге.</p>}
+      {!open && tracked && !canUnlock && <p className="hr-hint">Соберите ещё {cost - shards} оск. Их можно получить только из сундука в магазине.</p>}
       {cta && <button type="button" className="btn-primary w-full" onClick={cta.action}>{cta.text}</button>}
       {open && !equipped && canRank && <button type="button" className="btn-sec w-full" onClick={rank}>Повысить до ранга {build.rank + 1}</button>}
-      {open && !tracked && !maxed && shards < cost && cta?.action !== hunt && <button type="button" className="hr-text-button" onClick={hunt}><Target size={15} /> Искать осколки этого героя</button>}
+      {open && !maxed && shards < cost && cta?.action !== hunt && <button type="button" className="hr-text-button" onClick={hunt}><Target size={15} /> К сундуку героя</button>}
     </div>
     <div className="hr-skill"><span aria-hidden="true">{hero.sigil}</span><div><small>АВТОМАТИЧЕСКИЙ НАВЫК</small><b>{hero.skill}</b><p>{heroEffect(build)}</p></div></div>
-    <ShardSources p={p} />
     {open && <details className="hr-disclosure"><summary>Специализация {build.rank < SPEC_RANK && '· с ранга 3'}<ChevronDown size={16} /></summary>
       <div className="hr-disclosure-body"><p>Выберите одну ветку. Её можно бесплатно сменить между забегами.</p>
       {(['power', 'tempo'] as const).map((spec, i) => <label key={spec} className="hr-branch">
@@ -83,7 +68,7 @@ function HeroDetail({ p, id, act }: { p: Profile; id: HeroId; act: Act }) {
   </article>;
 }
 
-export default function HeroRoster({ p, act }: { p: Profile; act: Act }) {
+export default function HeroRoster({ p, act, onShop }: { p: Profile; act: Act; onShop: () => void }) {
   const [id, setId] = useState(p.activeHero);
   const unlocked = HERO_IDS.filter((key) => heroProgress(p, key).open).length;
   return <section className="hr" aria-labelledby="roster-title">
@@ -101,6 +86,6 @@ export default function HeroRoster({ p, act }: { p: Profile; act: Act }) {
       })}
     </div>
     <div className="flex"><NoticeMark match={`hero:${id}`} /><NoticeMark match={`rank:${id}:`} /></div>
-    <HeroDetail key={id} p={p} id={id} act={act} />
+    <HeroDetail key={id} p={p} id={id} act={act} onShop={onShop} />
   </section>;
 }

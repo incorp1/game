@@ -133,15 +133,18 @@ export function awardHeroMastery(p: Profile, id: HeroId, kind: EncounterKind, de
   archive(p).entries[id] = { ...record, xp };
   return xp - record.xp;
 }
-export function shardOdds(kind: EncounterKind, depth: number, risky: boolean) {
-  const band = Number(depth >= 4) + Number(depth >= 8);
-  if (kind === 'fight') return { chance: 0, amount: 0 };
-  if (kind === 'elite') return { chance: 35 + 10 * band + 5 * Number(risky), amount: 2 };
-  return { chance: 65 + 10 * band + 5 * Number(risky), amount: 2 + band + Number(risky) };
+export const HERO_CHEST_PRICE = 220;
+export const HERO_CHEST_ODDS = {
+  common: { chance: 75, amount: 4, guarantee: 3 }, rare: { chance: 62, amount: 5, guarantee: 3 },
+  epic: { chance: 46, amount: 6, guarantee: 4 }, legendary: { chance: 34, amount: 7, guarantee: 5 },
+} as const;
+export function chestInfo(p: Profile, id: HeroId) {
+  const odds = HERO_CHEST_ODDS[HEROES[id].rarity];
+  const stored = p.heroChestMisses?.[id];
+  const misses = int(stored, 0, odds.guarantee - 1);
+  return { ...odds, misses, chance: misses + 1 === odds.guarantee ? 100 : odds.chance };
 }
-export function awardHeroShards(p: Profile, id: HeroId, kind: EncounterKind, depth: number, risky: boolean, roll: number) {
-  const { chance, amount } = shardOdds(kind, depth, risky);
-  if (roll * 100 >= chance || !amount) return 0;
+export function addChestShards(p: Profile, id: HeroId, amount: number) {
   const record = heroProgress(p, id);
   const shards = Math.min(SHARD_CAP, record.shards + amount);
   archive(p).entries[id] = { ...record, shards };

@@ -96,6 +96,14 @@ export const PERK_RARITY = {
 type PerkRole = 'attack' | 'defense' | 'utility';
 type Perk = { id: string; name: string; desc: string; rarity: keyof typeof PERK_RARITY; role: PerkRole; icon: number };
 export const PERKS: Perk[] = [
+  { id: 'force', name: 'Сила', desc: '+1% к атаке.', rarity: 'common', role: 'attack', icon: 0 },
+  { id: 'vitality', name: 'Запас сил', desc: '+1% к максимуму здоровья (минимум 1 HP).', rarity: 'common', role: 'defense', icon: 12 },
+  { id: 'quick', name: 'Быстрые руки', desc: '+3% к скорости стрельбы.', rarity: 'common', role: 'attack', icon: 4 },
+  { id: 'padding', name: 'Подкладка', desc: '−3% получаемого урона.', rarity: 'common', role: 'defense', icon: 7 },
+  { id: 'bowline', name: 'Дальний выстрел', desc: '+8% к дальности стрельбы.', rarity: 'common', role: 'utility', icon: 5 },
+  { id: 'recovery', name: 'Чистое зелье', desc: 'Перезарядка зелья 3 с вместо 4 с.', rarity: 'common', role: 'utility', icon: 13 },
+  { id: 'close', name: 'В упор', desc: '+18% урона стрелой, если она пролетела меньше 3 клеток.', rarity: 'rare', role: 'attack', icon: 15 },
+  { id: 'ward', name: 'Первый заслон', desc: 'В начале комнаты щит 16 на 8 секунд.', rarity: 'rare', role: 'defense', icon: 2 },
   { id: 'swift', name: 'Лёгкий шаг', desc: '+8% скорости бега, общий предел +15%.', rarity: 'common', role: 'utility', icon: 3 },
   { id: 'string', name: 'Тугая тетива', desc: 'Интервал между выстрелами −12%.', rarity: 'common', role: 'attack', icon: 4 },
   { id: 'pierce', name: 'Просвет', desc: 'Стрела пробивает врага: следующая цель получает 65% урона.', rarity: 'rare', role: 'attack', icon: 5 },
@@ -233,13 +241,15 @@ export class Engine {
   pointerUp(id: number) { if (id === this.stick.id) this.stick = { on: false, id: -1, ox: 0, oy: 0, dx: 0, dy: 0 }; }
 
   addPerk(id: string) {
+    if (this.perks.has(id)) return;
     this.perks.add(id);
+    if (id === 'vitality') { const gain = Math.max(1, Math.round(this.hero.max * .01)); this.hero.max += gain; this.hero.hp += gain; }
     if (id === 'hide') { this.hero.max += 24; this.hero.hp = Math.min(this.hero.max, this.hero.hp + 24); }
   }
   heal(frac: number) { this.hero.hp = Math.min(this.hero.max, this.hero.hp + Math.round(this.hero.max * frac)); this.emitHud(); }
   useFlask(): boolean {
     const h = this.hero; if (this.flask <= 0 || h.hp >= h.max || h.flaskCd > 0 || h.dead) return false;
-    this.flask--; this.flaskUsed = true; h.flaskCd = 4; const healing = this.perks.has('tonic') ? 0.38 : 0.25;
+    this.flask--; this.flaskUsed = true; h.flaskCd = this.perks.has('recovery') ? 3 : 4; const healing = this.perks.has('tonic') ? 0.38 : 0.25;
     const hp = h.hp; this.heal(healing); this.addFx(h.x, h.y - 0.6, `+${h.hp - hp}`, '#6fbf73'); return true;
   }
 
@@ -252,6 +262,7 @@ export class Engine {
     this.waveIdx = 0; this.kills = 0; this.cleared = false; this.clearT = 0;
     this.biome = biomeOf(spec.horizon); this.drops = []; this.delayed = []; this.laws = lawsOf(spec.horizon); this.zaps = []; this.parts = []; this.safe = null; this.stopBuff = false;
     Object.assign(this.hero, { x: 6, y: ROWS - 1.8, vx: 0, vy: 0, inv: 0, still: 0, cd: 0, shield: 0, run: 0, target: -1 });
+    if (this.perks.has('ward')) this.giveShield(16, 8);
     this.spawnWave(); this.emitHud();
     if (!this.running) { this.running = true; this.last = performance.now(); this.raf = requestAnimationFrame(this.loop); }
   }
@@ -450,7 +461,7 @@ export class Engine {
     this.aimEnemy = target;
     this.aimReady = target !== null && h.cd <= 0;
     if (h.still >= 0.12 && h.cd <= 0 && target) {
-      this.fire(target); if (this.sound) sfx('shot'); h.cd = this.stats.period * (this.perks.has('string') ? 0.88 : 1);
+      this.fire(target); if (this.sound) sfx('shot'); h.cd = this.stats.period * (this.perks.has('string') ? 0.88 : 1) / (this.perks.has('quick') ? 1.03 : 1);
     }
 
     this.updateArrows(dt);
@@ -488,7 +499,7 @@ export class Engine {
   }
 
   private pickTarget(list: Enemy[]): Enemy | null {
-    const h = this.hero, range = this.stats.range;
+    const h = this.hero, range = this.stats.range * (this.perks.has('bowline') ? 1.08 : 1);
     const vis = list.filter((e) => dist(h.x, h.y, e.x, e.y) <= range && this.los(h.x, h.y, e.x, e.y));
     if (!vis.length) return null;
     let best = vis[0], bd = dist(h.x, h.y, best.x, best.y);
@@ -506,7 +517,7 @@ export class Engine {
     this.releaseT = 0.10;
     const stance = stride ? 1.30 : marked ? 1.18 : 1;
     this.stanceReady = false;
-    const base = st.dmg * stance * dmgCrit(crit) * (this.charged ? 1.2 : 1) * (this.stopBuff ? 1.25 : 1); this.charged = false; this.stopBuff = false;
+    const base = this.attackPower() * stance * dmgCrit(crit) * (this.charged ? 1.2 : 1) * (this.stopBuff ? 1.25 : 1); this.charged = false; this.stopBuff = false;
     const amp = this.tempoReady ? 1.3 : 1;
     if (this.tempoReady) { this.tempoReady = false; this.tempoCd = 3; }
     const ang = Math.atan2(t.y - h.y, t.x - h.x); h.aim = this.shotAngle = ang;
@@ -525,8 +536,10 @@ export class Engine {
     } else this.arrows.push(main);
   }
 
+  private attackPower() { return this.stats.dmg * (this.perks.has('force') ? 1.01 : 1); }
+
   private updateArrows(dt: number) {
-    const range = this.stats.range;
+    const range = this.stats.range * (this.perks.has('bowline') ? 1.08 : 1);
     this.arrows = this.arrows.filter((a) => {
       const dx = a.vx * dt, dy = a.vy * dt;
       let tw = Infinity;
@@ -540,6 +553,7 @@ export class Engine {
       }
       if (tw <= te && tw <= 1) { this.miss(a); return false; } // при совпадении стена важнее
       if (hitE && te <= 1) {
+        a.dist += Math.hypot(dx, dy) * te;
         a.x += dx * te; a.y += dy * te; a.hit.add(hitE.id);
         this.hitEnemy(hitE, a);
         if (a.pierce > 0) { a.pierce--; a.dmg *= 0.65; return true; }
@@ -558,7 +572,7 @@ export class Engine {
 
   private hitEnemy(e: Enemy, a: Arrow) {
     const bonus = a.ranged === 0 && a.hit.size === 1 ? (a.heroBonus || this.ability.hit(e.id)) : 0;
-    let dmg = a.dmg * (1 + bonus / 100);
+    let dmg = a.dmg * (1 + bonus / 100) * (this.perks.has('close') && a.dist < 3 ? 1.18 : 1);
     if (bonus) {
       const hero = HEROES[this.ability.build.id];
       this.addFx(e.x + 0.35, e.y - 1.25, hero.sigil, hero.color);
@@ -570,9 +584,9 @@ export class Engine {
     if (this.perks.has('finisher') && !isBoss(e.type) && e.hp < e.max * .30) dmg *= 1.4;
     if (this.markDmg > 0 && a.ranged === 0 && a.hit.size === 1) {
       e.marks++; const need = this.branch === 'hunt' ? 3 : 4;
-      if (e.marks % need === 0) { dmg += this.stats.dmg * this.markDmg / 100; this.addFx(e.x + 0.3, e.y - 0.9, 'БОНУС', '#f2b544'); }
+      if (e.marks % need === 0) { dmg += this.attackPower() * this.markDmg / 100; this.addFx(e.x + 0.3, e.y - 0.9, 'БОНУС', '#f2b544'); }
     }
-    if (this.perks.has('ember')) { e.dot = this.stats.dmg * .36; e.dotT = 3; }
+    if (this.perks.has('ember')) { e.dot = this.attackPower() * .36; e.dotT = 3; }
     if (e.type === 'binder' && e.st === 'sig') { e.st = 'rec'; e.t = 0.6; e.cd = 6; e.link = 0; this.addFx(e.x, e.y - 1, 'ЛЕЧЕНИЕ СОРВАНО', '#f2b544'); }
     const nm = this.stats.named;
     if (a.crit && nm.includes('critReload') && this.hero.reloadCd <= 0) { this.hero.cd = 0; this.hero.reloadCd = 3; this.addFx(this.hero.x, this.hero.y - 0.8, 'отдача', '#f2b544'); }
@@ -584,7 +598,7 @@ export class Engine {
   private spark(e: Enemy) {
     const h = this.hero, nm = this.stats.named;
     if (this.school === 'echo' && this.schoolPow > 0 && h.echoCd <= 0) {
-      const dmg = this.stats.dmg * this.schoolPow / 100;
+      const dmg = this.attackPower() * this.schoolPow / 100;
       const others = this.enemies.filter((o) => o !== e && o.st !== 'spawn' && dist(o.x, o.y, e.x, e.y) <= 4.5)
         .sort((p, q) => dist(p.x, p.y, e.x, e.y) - dist(q.x, q.y, e.x, e.y));
       if (others.length) {
@@ -676,6 +690,7 @@ export class Engine {
   private hurt(raw: number, src: string) {
     const h = this.hero; if (h.inv > 0 || h.dead || this.cleared) return;
     let d = raw * dmgMulH(this.spec.horizon) * (this.spec.challengeVersion === 2 && src !== 'junctionPulse' ? 1.3 : 1);
+    if (this.perks.has('padding')) d *= .97;
     if (h.hp < h.max * .40 && this.perks.has('resolve')) d *= .8;
     const reduction = d > 0 ? this.ability.defend() : 0;
     d = Math.round(d * Math.max(0.55, 100 / (100 + this.stats.armor)) * (1 - reduction / 100));

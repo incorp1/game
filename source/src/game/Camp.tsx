@@ -1,14 +1,16 @@
+import { ShoppingBag } from 'lucide-react';
+import { HeroShop } from './HeroShop';
 import { AbilityIcon } from './AbilityIcon';
 import HeroRoster from './HeroRoster';
 import { NoticeContext, NoticeMark } from './NoticeMark';
 import { collectNotices, milestones } from './notices';
-import { HEROES, heroArt, heroBuild, heroFocus, heroPortrait, readHeroBuild } from './heroes';
+import { HEROES, heroArt, heroBuild, heroPortrait, readHeroBuild } from './heroes';
 import * as Dialog from '@radix-ui/react-dialog';
 import './inventory.css';
 import { useState } from 'react';
 import {
   ROUTES, BOW_STYLES, TROPHY_COST, craftTrophy, trophyProgress, type Biome, type Route, type BowStyle, BASES, SLOTS, SLOT_NAMES, SLOT_PROPS, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
-  reforgeItem, REFORGE_COST, MAT_EPIC, craftEpic, craftRelic, EPIC_RECIPE, RELIC_RECIPE, setInscription, NAMED_FX, MAT_ICON, MAT_NAME, SCHOOLS, SCHOOL_IDS, schoolPower, BOOK_STUDY, SUPPLY_COST, SEAL_FLOOR, temperMaterials, CONTRACTS, lawsOf, LAWS, isAtlas, JUNCTION_REWARD, type Mat, type School, craftPotion, craftScroll, craftSeal, temper, temperCost, disassemble, dustValue,
+  reforgeItem, REFORGE_COST, MAT_EPIC, craftEpic, craftRelic, EPIC_RECIPE, RELIC_RECIPE, setInscription, NAMED_FX, MAT_ICON, MAT_NAME, SCHOOLS, SCHOOL_IDS, schoolPower, BOOK_STUDY, SUPPLY_COST, SEAL_FLOOR, temperMaterials, CONTRACTS, lawsOf, LAWS, isAtlas, JUNCTION_REWARD, ELITE_SCROLL_CHANCE, bossScrollChance, type Mat, type School, craftPotion, craftScroll, craftSeal, temper, temperCost, disassemble, dustValue,
   sharpInfo, sharpen, bookUpgrade, bookUpgradeCost, bookBind, setBranch, notch, NOTCH, xpNeed, freePoints,
   saveProfile, importProfile, newProfile, biomeOf, BIOMES, type Profile, type Item, type PropKey, type Err, type Slot,
 } from './model';
@@ -21,8 +23,8 @@ import { drawArrow } from './engine';
 import { useRef } from 'react';
 import { createContext, useContext } from 'react';
 
-type Tab = 'run' | 'gear' | 'forge' | 'school' | 'hero' | 'bestiary';
-const TABS: [Tab, string][] = [['run', 'Бой'], ['gear', 'Инвентарь'], ['forge', 'Кузница'], ['school', 'Навыки'], ['hero', 'Герои'], ['bestiary', 'Монстры']];
+type Tab = 'run' | 'gear' | 'forge' | 'school' | 'hero' | 'bestiary' | 'shop';
+const TABS: [Tab, string][] = [['run', 'Бой'], ['gear', 'Инвентарь'], ['forge', 'Кузница'], ['school', 'Навыки'], ['hero', 'Герои'], ['bestiary', 'Монстры'], ['shop', 'Магазин']];
 const SHARP_FX: Record<Slot, [string, number, string]> = { weapon: ['ATK', 2, '%'], armor: ['DEF', 1, ''], boots: ['DEF', 1, ''], ring: ['HP', 2, ''], amulet: ['HP', 2, ''] };
 const TEMPER_FX: Record<Slot, [string, number, string]> = { weapon: ['ATK', 3, '%'], armor: ['DEF', 2, ''], boots: ['DEF', 2, ''], ring: ['HP', 3, ''], amulet: ['HP', 3, ''] };
 const RES_INFO: Record<string, [string, string, string]> = {
@@ -34,7 +36,7 @@ const RES_INFO: Record<string, [string, string, string]> = {
   horn: ['Соляной рог', 'Крафт редких/эпических вещей Штолен.', 'босс Шахтный Бык.'],
   livepage: ['Живая страница', 'Крафт редких/эпических вещей Архива.', 'босс Мать Страниц.'],
   tongue: ['Бронзовый язык', 'Крафт редких/эпических вещей Звонницы.', 'босс Звонарь.'],
-  scroll: ['Свиток заточки', 'Одна попытка заточки любой вещи (на поздних ступенях — до четырёх свитков).', 'каждая элита 1, разовый дар в комнате 2, крафт в Кузне.'],
+  scroll: ['Свиток заточки', 'Одна попытка заточки любой вещи (на поздних ступенях — до пяти свитков).', '42% с обычной элиты, 55% за элитную развилку, 25–65% с босса. Можно создать в кузнице.'],
 };
 type Act = (fn: () => Err | string | null, ok?: string) => void;
 
@@ -69,6 +71,8 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
   useEffect(() => {
     if (!jump) return;
     const marker = main.current?.querySelector(`[data-notice-keys~="${CSS.escape(jump.key)}"]`);
+    const panel = marker?.closest('details');
+    if (panel) panel.open = true;
     marker?.scrollIntoView({ block: 'center', inline: 'nearest' });
     setJump(null);
   }, [jump]);
@@ -129,18 +133,19 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
         {tab === 'gear' && <GearTab p={p} act={act} />}
         {tab === 'forge' && <ForgeTab p={p} act={act} />}
         {tab === 'school' && <SchoolTab p={p} act={act} />}
-        {tab === 'hero' && <HeroTab p={p} act={act} />}
+        {tab === 'hero' && <HeroTab p={p} act={act} onShop={() => { setTab('shop'); if (main.current) main.current.scrollTop = 0; }} />}
+        {tab === 'shop' && <HeroShop p={p} act={act} />}
         {tab === 'bestiary' && <BestiaryTab p={p} onStart={onStart} hunt={hunt} act={act} />}
       </main>
       {msg && <div className="pointer-events-none absolute left-1/2 top-12 z-50 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#27232b]/95 px-3 py-1 text-[11.5px] font-semibold shadow ring-1 ring-[#3a3440]">{msg}</div>}
-      <nav className="grid grid-cols-6 border-t border-[#2a2530] bg-[#17141a] px-1">
+      <nav className="grid grid-cols-7 border-t border-[#2a2530] bg-[#17141a] px-1">
         {TABS.map(([k, n]) => {
           const count = queued.filter((notice) => notice.tab === k).length;
           return (
           <button key={k} aria-label={count ? `${n}, новых: ${count}` : n} aria-current={tab === k ? 'page' : undefined} onClick={() => { setTab(k); if (main.current) main.current.scrollTop = 0; }}
             className={`flex min-h-[52px] flex-col items-center justify-center gap-0.5 ${tab === k ? 'text-[#f2b544]' : 'text-[#6f675f]'}`}>
-            <span className={`relative rounded-md p-0.5 ${tab === k ? 'bg-[#f2b544]/15' : 'opacity-70'}`}><Ico n={`tab-${k}`} s={26} />{count > 0 && <span aria-hidden="true" className="absolute -right-2 -top-0.5 rounded-full bg-[#f2b544] px-1 text-[9px] font-bold leading-4 text-[#121014]">{count > 9 ? '9+' : count}</span>}</span>
-            <span className="text-[9.5px] font-semibold leading-none">{n}</span>
+            <span className={`relative rounded-md p-0.5 ${tab === k ? 'bg-[#f2b544]/15' : 'opacity-70'}`}>{k === 'shop' ? <ShoppingBag size={24} aria-hidden="true" /> : <Ico n={`tab-${k}`} s={24} />}{count > 0 && <span aria-hidden="true" className="absolute -right-2 -top-0.5 rounded-full bg-[#f2b544] px-1 text-[9px] font-bold leading-4 text-[#121014]">{count > 9 ? '9+' : count}</span>}</span>
+            <span className="text-[9px] font-semibold leading-none">{n}</span>
           </button>
         ); })}
       </nav>
@@ -150,87 +155,43 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
 }
 
 function RunTab({ p, onStart, act, onHeroes }: { p: Profile; onStart: Start; act: Act; onHeroes: () => void }) {
-  const build = heroBuild(p, p.activeHero); const hero = HEROES[build.id];
-  const saved = p.run ? readHeroBuild(p.run.hero) : null;
-  const st = heroStats(p); const b = biomeOf(p.horizon); const B = BIOMES[b];
-  const pity = p[B.pity]; const trophy = trophyProgress(p, b).owned;
-  const bow = findItem(p, p.equip.weapon)?.base === 'bow'; const mat = p[B.mat]; const book = p.books[p.school]; const laws = lawsOf(p.horizon);
-  return (<>
-    <div className={`relative overflow-hidden rounded-xl p-3.5 ${b === 'salt' ? 'bg-gradient-to-br from-[#3a2a1a] via-[#1d1a20] to-[#121014]' : 'bg-gradient-to-br from-[#1f3322] via-[#1a1d1a] to-[#121014]'}`}>
-      <img src={`./assets/spr/${{ salt: 'bull', archive: 'mother', bronze: 'bell' }[b]}.png`} alt="" className="absolute -right-3 -top-2 h-28 w-28 opacity-80 [image-rendering:pixelated]" />
-      <div className="text-[10px] uppercase tracking-widest text-[#a59d92]">{B.name}</div>
-      <div className="font-display text-[26px] leading-tight text-[#f2b544]">{isAtlas(p.horizon) ? 'Атлас' : 'Этаж'} {p.horizon}</div>
-      <div className="text-[12px] text-[#a59d92]">Босс: {B.boss}</div>
-      <div className="flex flex-wrap relative"><NoticeMark match="chapter:" /><NoticeMark match="law:" /></div>
-      {laws.map((l) => <div key={l} className="mt-1 max-w-[75%] text-[11px] leading-snug text-[#f2d27a]">⚑ {LAWS[l].name}: {LAWS[l].desc}</div>)}
-      <div className="mt-2 flex gap-1 overflow-x-auto pb-0.5">
-        {Array.from({ length: p.maxHorizon }, (_, i) => i + 1).map((h) => (
-          <button key={h} onClick={() => act(() => { p.horizon = h; return null; }, `Этаж ${h}`)}
-            className={`h-8 min-w-8 rounded-md text-[12px] font-semibold ${h === p.horizon ? 'bg-[#f2b544] text-[#121014]' : { salt: 'bg-[#2a2420] text-[#d9cbb8]', archive: 'bg-[#1f2a20] text-[#a9c99a]', bronze: 'bg-[#2e2416] text-[#e0b070]' }[biomeOf(h)]}`}>{h}</button>
-        ))}
+  const build = heroBuild(p, p.activeHero), hero = HEROES[build.id];
+  const saved = p.run, st = heroStats(p), area = biomeOf(p.horizon), B = BIOMES[area];
+  const laws = lawsOf(p.horizon), advanced = isAtlas(p.horizon);
+  const bow = findItem(p, p.equip.weapon)?.base === 'bow';
+  return <>
+    <section className="relative overflow-hidden rounded-xl border border-[#65503b] bg-gradient-to-br from-[#3b2b20] to-[#201a20] p-4">
+      <img src={`./assets/spr/${{ salt: 'bull', archive: 'mother', bronze: 'bell' }[area]}.png`} alt="" className="pointer-events-none absolute right-1 top-1 h-24 w-24 opacity-60 [image-rendering:pixelated]" />
+      <div className="relative pr-20"><p className="text-xs font-semibold uppercase tracking-wide text-[#d1b99f]">{B.name}</p><h1 className="mt-1 font-display text-2xl text-[#f8d49b]">Этаж {p.horizon}</h1><p className="mt-1 text-sm text-[#ebd9c5]">9 комнат · босс: {B.boss}</p></div>
+      {saved ? <><p className="mt-3 text-xs text-[#e3cdb3]">Сохранённый поход: этаж {saved.h}, комната {saved.node}/9 · {HEROES[readHeroBuild(saved.hero).id].short}</p>
+        <button className="btn-primary relative mt-2 w-full" onClick={() => act(() => { p.horizon = saved.h; onStart(false, true); return null; })}>Продолжить поход</button></> : <button className="btn-primary relative mt-4 w-full" onClick={() => onStart(false)}>В бой</button>}
+      <div className="relative mt-3 flex items-center justify-between gap-2">
+        <label className="flex min-w-0 items-center gap-2 text-xs text-[#dfcfbf]">Этаж<select aria-label="Выбрать этаж" className="min-h-11 rounded border border-[#76614a] bg-[#231c22] px-2 text-sm text-[#f4e4d1]" value={p.horizon} onChange={(e) => { const h = Number(e.target.value); act(() => { p.horizon = h; return null; }, `Этаж ${h}`); }}>{Array.from({length:p.maxHorizon}, (_,i) => i+1).map((h) => <option key={h} value={h}>{h}</option>)}</select></label>
+        <span className="text-right text-xs text-[#dfcfbf]">Открыто: {p.maxHorizon}</span>
       </div>
-      <button type="button" onClick={onHeroes} aria-label="Выбрать героя" className="relative mt-2 flex min-h-11 w-full items-center gap-2 rounded-md border border-[#3a3440] bg-[#1d1a20] px-2 text-left">
-        <img src={heroArt(build.id)} alt="" className="h-9 w-9 shrink-0" />
-        <span className="min-w-0 flex-1 text-xs"><b className="block" style={{ color: hero.color }}>{hero.name} · ранг {build.rank}</b><span className="text-[#cbbdaf]">Розыск: {HEROES[heroFocus(p)].name}</span></span>
-        <span aria-hidden="true" className="text-lg text-[#f2b544]">›</span>
+      {saved && <button className="btn-sec relative mt-2 w-full" onClick={() => { if (window.confirm('Начать новый поход? Сохранённый поход завершится, полученная добыча останется.')) act(() => { p.run = null; onStart(false); return null; }); }}>Начать новый поход</button>}
+      <div className="relative flex flex-wrap"><NoticeMark match="chapter:" /><NoticeMark match="law:" /></div>
+    </section>
+    <Card>
+      <button aria-label="Выбрать героя" className="flex min-h-11 w-full items-center gap-2 text-left" onClick={onHeroes}>
+        <img src={heroArt(build.id)} alt="" className="h-10 w-10" /><span className="min-w-0 flex-1 text-sm"><b className="block" style={{color: hero.color}}>{hero.name}</b><span className="text-xs text-[#cbbdaf]">Ранг {build.rank} · {p.books[p.school].rank ? SCHOOLS[p.school].name : 'навык не изучен'}</span></span><span aria-hidden="true" className="pr-1 text-[#f2b544]">›</span>
       </button>
-      {saved && <p className="mt-2 text-xs text-[#cbbdaf]">В сохранённом забеге: {HEROES[saved.id].name} · ранг {saved.rank}</p>}
-      {p.run && <button className="btn-primary mt-3 w-full text-[15px]" onClick={() => act(() => { p.horizon = p.run!.h; onStart(false, true); return null; })}>Продолжить · этаж {p.run.h}, комната {p.run.node}/9</button>}
-      {!isAtlas(p.horizon) && isAtlas(p.maxHorizon) && <div className="relative flex items-center gap-2"><button className="btn-sec mt-2" onClick={() => act(() => { p.horizon = 13; return null; }, 'Атлас 13')}>Перейти в Атлас</button><NoticeMark match="atlas" /></div>}
-      {isAtlas(p.horizon) && <fieldset className="mt-3 space-y-1.5">
-        <legend className="mb-1 text-xs font-semibold text-[#f2b544]">Маршрут нового забега <NoticeMark match="atlas" /></legend>
-        {(Object.keys(ROUTES) as Route[]).map((id) => <label key={id} className={`flex min-h-11 cursor-pointer items-start gap-2 rounded-md border p-2 text-xs ${p.route === id ? 'border-[#f2b544] bg-[#27232b]' : 'border-[#3a3440] bg-[#1d1a20]'}`}>
-          <input className="mt-0.5 accent-[#f2b544]" type="radio" name="atlas-route" checked={p.route === id} onChange={() => act(() => { p.route = id; return null; }, ROUTES[id].name)} />
-          <span><b className="text-[#ece6da]">{ROUTES[id].name}</b><br /><span className="text-[#cbbdaf]">{ROUTES[id].risk}</span> <span className="text-[#f2b544]">{ROUTES[id].reward}</span></span>
-        </label>)}
-      </fieldset>}
-      {!p.run && <button className="btn-primary mt-3 w-full text-[15px]" onClick={() => onStart(false)}>В бой</button>}
-      {p.run && <button className="btn-sec mt-2 w-full" onClick={() => {
-        if (window.confirm('Заменить сохранённый забег? Уже полученная добыча останется.')) act(() => { p.run = null; onStart(false); return null; });
-      }}>Начать новый забег</button>}
-    </div>
-    <Card>
-      <div className="flex items-center justify-between">
-        <span className="flex items-center gap-1.5 text-[13px]"><Ico n="potion" s={20} />Доп. зелье в бой <span className="text-[#6f675f]">({p.potions})</span></span>
-        <button disabled={p.potions === 0 && !p.takePotion} onClick={() => act(() => { p.takePotion = !p.takePotion; return null; })}
-          className={`relative h-7 w-12 rounded-full transition ${p.takePotion ? 'bg-[#6fbf73]' : 'bg-[#3a3440]'} disabled:opacity-40`} aria-label="Настойка">
-          <span className={`absolute top-1 h-5 w-5 rounded-full bg-[#ece6da] transition-all ${p.takePotion ? 'left-6' : 'left-1'}`} />
-        </button>
-      </div>
-      <div className="mt-2 grid grid-cols-4 gap-1 text-center text-[11px]">
-        {[['ATK', st.dmg.toFixed(0)], ['ATK SPD', (1 / st.period).toFixed(2) + '/с'], ['HP', st.maxHp], ['DEF', st.armor]].map(([k, v]) => (
-          <div key={k} className="rounded bg-[#27232b] py-1"><div className="font-semibold">{v}</div><div className="text-[#6f675f]">{k}</div></div>
-        ))}
-      </div>
+      <div className="mt-2 grid grid-cols-4 gap-1 text-center text-[11px]">{[['Атака', st.dmg.toFixed(0)], ['Выстр./с', (1/st.period).toFixed(2)], ['Здоровье', st.maxHp], ['Защита', st.armor]].map(([k,v]) => <div key={k} className="rounded bg-[#28232a] py-1.5"><b className="block text-sm">{v}</b><span className="text-[#cbbdaf]">{k}</span></div>)}</div>
+      <label className="mt-2 flex min-h-11 items-center gap-2 border-t border-[#3a3440] text-sm"><Ico n="potion" s={20}/><span className="flex-1">Взять доп. зелье <span className="text-[#cbbdaf]">({p.potions})</span></span><input className="h-5 w-5 accent-[#f2b544]" type="checkbox" checked={p.takePotion} disabled={!p.potions && !p.takePotion} onChange={(e) => { const checked = e.target.checked; act(() => { p.takePotion = checked; return null; }); }}/></label>
     </Card>
-    {bow && <Card>
-      <fieldset><legend className="mb-1 text-xs font-semibold text-[#f2b544]">Стойка короткого лука · для нового забега</legend>
-        {(Object.keys(BOW_STYLES) as BowStyle[]).map((id) => <label key={id} className="mt-1 flex min-h-11 cursor-pointer items-start gap-2 rounded border border-[#3a3440] p-2 text-xs">
-          <input className="mt-0.5 accent-[#f2b544]" type="radio" name="bow-style" checked={p.bowStyle === id} onChange={() => act(() => { p.bowStyle = id; return null; }, BOW_STYLES[id].name)} />
-          <span><b>{BOW_STYLES[id].name}</b><br /><span className="text-[#cbbdaf]">{BOW_STYLES[id].desc}</span></span>
-        </label>)}
-      </fieldset>
-    </Card>}
-    <DropTable b={b} />
-    <ContractCard p={p} act={act} />
-    <Card>
-      <Title>Цели</Title>
-      <Goal icon={B.matIcon} text={`Крафт редкой вещи: ${B.matName}`} v={Math.min(mat, 2)} max={2} />
-      <Goal icon={B.matIcon} text={`Крафт эпика: ${B.matName}`} v={Math.min(mat, 3)} max={3} />
-      <Goal icon="coin" text={trophy ? `${B.legend}: уже в коллекции` : p.legendTarget ? `${B.legend} · гарант через ${12 - pity} побед(ы) в этом биоме или раньше` : `${B.legend} · охота выключена`} v={trophy ? 11 : pity} max={11} />
-      <TrophyGuide p={p} biome={b} act={act} />
-      {book.rank < 5 && (() => { const next = bookUpgradeCost(p, p.school); return <Goal icon="page" text={book.rank ? `«${SCHOOLS[p.school].name}» · ранг ${book.rank + 1} с этажа ${next.floor}` : `«${SCHOOLS[p.school].name}» · изучение`} v={Math.min(p.pages, next.pages)} max={next.pages} />; })()}
-      {p.lastLesson && LESSONS[p.lastLesson] && <p className="mt-1.5 rounded bg-[#d9543f]/10 p-1.5 text-[11.5px] text-[#e8a597]"><b>{ATTACK_NAMES[p.lastLesson]}:</b> {LESSONS[p.lastLesson]}</p>}
-    </Card>
-  </>);
+    {!advanced && isAtlas(p.maxHorizon) && <div className="flex items-center gap-2"><button className="btn-sec" onClick={() => act(() => { p.horizon = 13; return null; }, 'Этаж 13')}>К маршрутам · этаж 13</button><NoticeMark match="atlas" /></div>}
+    {(advanced || bow || laws.length > 0) && <details id="run-settings" className="rounded-lg border border-[#443941] bg-[#211d23] px-3" open={advanced && p.route !== 'standard' ? true : undefined}>
+      <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">Подготовка: {advanced ? ROUTES[p.route].name : 'настройки похода'}</summary>
+      <div className="pb-3"><NoticeMark match="atlas" />
+      {laws.map((l) => <p key={l} className="mb-2 text-xs text-[#e2c6a4]"><b>{LAWS[l].name}:</b> {LAWS[l].desc}</p>)}
+      {advanced && <fieldset className="space-y-1.5"><legend className="mb-1 text-xs font-semibold text-[#f2ce93]">Маршрут нового похода</legend>{(Object.keys(ROUTES) as Route[]).map((id) => <label key={id} className="flex min-h-11 items-start gap-2 rounded border border-[#51454d] p-2 text-xs"><input type="radio" name="atlas-route" checked={p.route === id} onChange={() => act(() => { p.route = id; return null; }, ROUTES[id].name)} /><span><b>{ROUTES[id].name}</b><br />{ROUTES[id].risk} <span className="text-[#f2ce93]">{ROUTES[id].reward}</span></span></label>)}</fieldset>}
+      {bow && <fieldset className="mt-3 space-y-1.5"><legend className="text-xs font-semibold text-[#f2ce93]">Стойка короткого лука</legend>{(Object.keys(BOW_STYLES) as BowStyle[]).map((id) => <label key={id} className="flex min-h-11 items-start gap-2 rounded border border-[#51454d] p-2 text-xs"><input type="radio" name="bow-style" checked={p.bowStyle === id} onChange={() => act(() => { p.bowStyle = id; return null; }, BOW_STYLES[id].name)} /><span><b>{BOW_STYLES[id].name}</b><br />{BOW_STYLES[id].desc}</span></label>)}</fieldset>}
+      </div>
+    </details>}
+    <details className="rounded-lg border border-[#443941] bg-[#211d23] px-3"><summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">Добыча и цели</summary><div className="space-y-2 pb-3"><DropTable b={area} depth={p.horizon} /><ContractCard p={p} act={act} /><TrophyGuide p={p} biome={area} act={act} /></div></details>
+    {p.lastLesson && LESSONS[p.lastLesson] && <Card><p className="text-xs text-[#e9beb1]"><b>Совет после боя:</b> {LESSONS[p.lastLesson]}</p></Card>}
+  </>;
 }
-const Goal = ({ icon, text, v, max }: { icon: string; text: string; v: number; max: number }) => (
-  <div className="flex items-center gap-2 py-1">
-    <Ico n={icon} s={18} />
-    <div className="flex-1"><div className="flex justify-between text-[12px]"><span>{text}</span><span className="text-[#a59d92]">{v}/{max}</span></div>
-      <div className="mt-0.5 h-1 rounded bg-[#27232b]"><div className="h-full rounded bg-[#f2b544]" style={{ width: `${(v / max) * 100}%` }} /></div></div>
-  </div>
-);
 
 function SlotCell({ it, label, onClick, sel }: { it?: Item; label?: string; onClick?: () => void; sel?: boolean }) {
   return (
@@ -520,12 +481,12 @@ function ContractCard({ p, act }: { p: Profile; act: Act }) {
   );
 }
 
-function HeroTab({ p, act }: { p: Profile; act: Act }) {
+function HeroTab({ p, act, onShop }: { p: Profile; act: Act; onShop: () => void }) {
   const [text, setText] = useState('');
   const fp = freePoints(p);
   const attrs: [keyof Profile['attr'], string, string][] = [['str', 'ATK', '+2% урона'], ['vit', 'HP', '+4 HP'], ['dex', 'ATK SPD', '+1% скорости атаки']];
   return (<>
-    <HeroRoster p={p} act={act} />
+    <HeroRoster p={p} act={act} onShop={onShop} />
     <Card>
       <div className="flex items-center gap-2.5">
         <img src="./assets/spr/hero.png" alt="" className="h-14 w-14 [image-rendering:pixelated]" />
@@ -583,12 +544,12 @@ function TrophyGuide({ p, biome, act }: { p: Profile; biome: Biome; act: Act }) 
     <p>{b.boss} · {b.name}</p>
     <p className="text-[#ece6da]">{NAMED_FX[b.named][0][2]}</p>
     {goal.owned ? <p className="text-[#a5e4ad]">Трофей получен.</p> : <>
-      <p>Чертёж: {goal.blueprint ? 'получен' : 'победа в «Каменном эхе» в этом биоме'}.</p>
+      <p>Чертёж: {goal.blueprint ? 'получен' : 'победа в «Каменном эхе» в этой области'}.</p>
       <p>Материал «{b.matName}»: {TROPHY_COST.material - goal.materials}/{TROPHY_COST.material}. За победу над боссом: 1 на обычном маршруте, 2 в «Каменном эхе», 3 в «Осаде».</p>
       <p>Монеты: {goal.coins ? `не хватает ${goal.coins}` : 'собраны'} ({TROPHY_COST.coins} для крафта).</p>
       <button className="btn-sec mt-1 w-full" disabled={!goal.blueprint || !!goal.materials || !!goal.coins} onClick={() => act(() => craftTrophy(p, biome), `Создан трофей: ${b.legend}`)}>Выковать трофей</button>
     </>}
-    {!goal.owned && !goal.blueprint && !atlas && <p className="text-[#a59d92]">Сначала открой горизонт Атласа в этом биоме.</p>}
+    {!goal.owned && !goal.blueprint && !atlas && <p className="text-[#a59d92]">Сначала открой этаж с выбором маршрута в этой области.</p>}
   </div>;
 }
 
@@ -631,14 +592,14 @@ function BestiaryTab({ p, onStart, hunt, act }: { p: Profile; onStart: Start; hu
   </>);
 }
 
-function DropTable({ b }: { b: ReturnType<typeof biomeOf> }) {
+function DropTable({ b, depth }: { b: ReturnType<typeof biomeOf>; depth: number }) {
   const [open, setOpen] = useState(false); const B = BIOMES[b];
   const bossImg = { salt: 'bull', archive: 'mother', bronze: 'bell' }[b]; const eliteImg = { salt: 'watcher', archive: 'root', bronze: 'copper' }[b];
   type Pair = [string, string][];
   const rows: [string, string, Pair, Pair][] = [
     ['salt', '×30', [], [['coin', '2 · 80%'], ['ore', '20%'], ['tab-gear', '2%']]],
-    [eliteImg, '×2', [['ore', '2'], ['scroll', '1']], [['coin', '15 · 80%'], ['tab-gear', '25%'], ['page', '25%'], ['potion', '10%']]],
-    [bossImg, '👑', [['coin', '70'], ['ore', '6'], [B.matIcon, '1'], ['page', '1'], ['tab-gear', '1']], [['tab-gear', '8% ★'], ['tab-school', '10%']]],
+    [eliteImg, '×2', [['ore', '2']], [['scroll', `${Math.round(ELITE_SCROLL_CHANCE * 100)}%`], ['coin', '15 · 80%'], ['tab-gear', '25%'], ['page', '25%'], ['potion', '10%']]],
+    [bossImg, '👑', [['coin', '70'], ['ore', '6'], [B.matIcon, '1'], ['page', '1'], ['tab-gear', '1']], [['scroll', `${Math.round(bossScrollChance(depth) * 100)}%`], ['tab-gear', '8% ★'], ['tab-school', '10%']]],
   ];
   return (
     <Card>
@@ -646,7 +607,7 @@ function DropTable({ b }: { b: ReturnType<typeof biomeOf> }) {
         <h2 className="font-display text-[15px]">Дроп: «{B.name}»</h2><span className="text-[14px] text-[#a59d92]">{open ? '▴' : '▾'}</span>
       </button>
       {!open && <div className="mt-1 flex flex-wrap items-center gap-2.5 text-[12px] font-semibold">
-        {([['coin', '160'], ['ore', '~16'], ['scroll', '2'], ['page', '~1.5'], [B.matIcon, '1']] as [string, string][]).map(([k, v]) => <span key={k} className="inline-flex items-center gap-0.5"><Ico n={k} s={16} />{v}</span>)}
+        {([['coin', '160'], ['ore', '~16'], ['page', '~1.5'], [B.matIcon, '1']] as [string, string][]).map(([k, v]) => <span key={k} className="inline-flex items-center gap-0.5"><Ico n={k} s={16} />{v}</span>)}
         <span className="inline-flex items-center gap-0.5 text-[#5f9fd9]">◆~2</span></div>}
       {open && (<div className="mt-1.5 space-y-1 text-[12px]">
         {rows.map(([img, cnt, g, ch]) => (
@@ -658,7 +619,7 @@ function DropTable({ b }: { b: ReturnType<typeof biomeOf> }) {
             </div>
           </div>
         ))}
-        <p className="px-1 py-2 text-[#cbbdaf]"><b className="text-[#f2ce93]">Развилка · за победу:</b> {JUNCTION_REWARD.coins} монет, {JUNCTION_REWARD.ore} руды, {JUNCTION_REWARD.scrolls} свиток. Вещь: {JUNCTION_REWARD.gearChance - JUNCTION_REWARD.epicChance}% редкая, {JUNCTION_REWARD.epicChance}% эпическая.</p>
+        <p className="px-1 py-2 text-[#cbbdaf]"><b className="text-[#f2ce93]">Развилка · за победу:</b> {JUNCTION_REWARD.coins} монет, {JUNCTION_REWARD.ore} руды, {Math.round(JUNCTION_REWARD.scrollChance * 100)}% на свиток. Вещь: {JUNCTION_REWARD.gearChance - JUNCTION_REWARD.epicChance}% редкая, {JUNCTION_REWARD.epicChance}% эпическая.</p>
         <div className="grid grid-cols-[auto_repeat(4,1fr)] gap-x-1 gap-y-0.5 rounded bg-[#27232b] p-1.5 text-center text-[11px]">
           <span />{[0, 1, 2, 3].map((q) => <span key={q} className="mx-auto h-2.5 w-2.5 rounded-sm" style={{ background: Q_COLORS[q] }} />)}
           {([['salt', [70, 25, 4.8, 0.2]], [eliteImg, [35, 45, 18, 2]], [bossImg, [0, 60, 35, 5]]] as [string, number[]][]).map(([im, v]) => (<>

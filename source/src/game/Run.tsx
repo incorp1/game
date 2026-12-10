@@ -1,5 +1,5 @@
 import { AbilityIcon } from './AbilityIcon';
-import { HEROES, heroBuild, heroEffect, heroFocus, readHeroBuild } from './heroes';
+import { HEROES, heroBuild, heroEffect, readHeroBuild } from './heroes';
 import { useEffect, useRef, useState } from 'react';
 import { Engine, H, W, ROWS, setRows, PERKS, PERK_RARITY, ATTACK_NAMES, LESSONS, makeRoom, NODE_KINDS, loadSprites, perkOptions, type Hud, type RoomSpec } from './engine';
 import { sfx, unlockAudio } from './sfx';
@@ -32,7 +32,6 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   const taken = useRef(new Set<string>(resume?.perks ?? []));
   const p = profile;
   const [build] = useState(() => resume && !training ? readHeroBuild(resume.hero) : heroBuild(p, p.activeHero));
-  const [focus] = useState(() => resume?.heroFocus ?? heroFocus(p));
   const hero = HEROES[build.id];
   const [schoolBuild] = useState(() => !training && resume?.schoolBuild ? resume.schoolBuild : {
     id: p.school, power: p.books[p.school].rank > 0 ? schoolPower(p, p.school) : 0, branch: p.books[p.school].branch,
@@ -54,13 +53,13 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   /** Снимок на границе комнаты: приёмы, здоровье и предопределённый дроп. */
   const snap = (n: number, cleared: boolean, t: Reward = totalRef.current) => {
     if (training) return; const e = eng.current!;
-    p.run = { schoolBuild, hero: build, heroFocus: focus, h: horizon, route, seed, junction: junction.current, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, flask: e.flask, roll: cleared ? null : roll.current, total: t };
+    p.run = { schoolBuild, hero: build, h: horizon, route, seed, junction: junction.current, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, flask: e.flask, roll: cleared ? null : roll.current, total: t };
     saveProfile(p);
   };
   const startRoom = (spec: RoomSpec, saved?: Roll | null) => {
     setRoomName(spec.name ?? '');
     const kills = spec.waves.reduce((n, w) => n + w.length, 0);
-    roll.current = training ? null : saved ?? rollRoom(p, spec.kind, kills, spec.node, biome, spec.challenge);
+    roll.current = training ? null : saved ?? rollRoom(p, spec.kind, kills, spec.node, biome, spec.challenge, horizon);
     snap(spec.node, false);
     eng.current!.setDrops(roll.current?.vis ?? []);
     eng.current!.startRoom(spec);
@@ -100,7 +99,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
         if (taken.current.has('respite')) e.heal(.05);
         p.stats.kills = (p.stats.kills ?? 0) + kills;
         const kind = encounter.kind;
-        const r = commitRoom(p, encounter, build.id, { id: focus, depth: horizon, risky: route !== 'standard' });
+        const r = commitRoom(p, encounter, build.id, horizon);
         const cn = contractEvent(p, { wallKills: e.wallKills }); if (cn) r.notes.push(cn);
         if (kind === 'boss') {
           if (route === 'ricochet' || route === 'siege') {
@@ -249,7 +248,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
         <canvas ref={cv} className="block w-full" style={{ aspectRatio: `${W}/${H}` }} />
         <button aria-label={hud.flaskCd > 0 ? `Зелье: ещё ${Math.ceil(hud.flaskCd)} с` : 'Зелье'} onClick={() => eng.current?.useFlask()} disabled={hud.flask <= 0 || hud.flaskCd > 0}
           className={`absolute bottom-2 ${p.flaskLeft ? 'left-2' : 'right-2'} h-12 w-12 rounded-full border-2 border-[#6fbf73] bg-[#1d1a20]/85 text-sm font-semibold text-[#6fbf73] disabled:opacity-40`}>
-          {hud.flaskCd > 0 && <svg viewBox="0 0 44 44" className="pointer-events-none absolute inset-0 h-full w-full -rotate-90" aria-hidden="true"><circle cx="22" cy="22" r="18" pathLength="100" fill="none" stroke="#a5e4ad" strokeWidth="2" strokeDasharray={`${100 * (1 - hud.flaskCd / 4)} 100`} /></svg>}
+          {hud.flaskCd > 0 && <svg viewBox="0 0 44 44" className="pointer-events-none absolute inset-0 h-full w-full -rotate-90" aria-hidden="true"><circle cx="22" cy="22" r="18" pathLength="100" fill="none" stroke="#a5e4ad" strokeWidth="2" strokeDasharray={`${100 * (1 - hud.flaskCd / (taken.current.has('recovery') ? 3 : 4))} 100`} /></svg>}
           {hud.flaskCd > 0 ? `${Math.ceil(hud.flaskCd)}с` : `🧪${hud.flask}`}
         </button>
       </div>
@@ -282,7 +281,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
               <div className="mt-2 rounded-lg border border-[#7f5147] bg-[#2c2022] p-3">
                 <p className="text-xs font-semibold uppercase tracking-wider text-[#ffad98]">Высокий риск</p>
                 <p className="mt-1 text-sm">Подкрепление приходит до конца первой волны. Обвал заставляет двигаться.</p>
-                <p className="mt-2 text-xs text-[#e5ccc3]">За победу: {JUNCTION_REWARD.coins} монет, {JUNCTION_REWARD.ore} руды, {JUNCTION_REWARD.scrolls} свиток и выбор умения. Добыча: {JUNCTION_REWARD.gearChance - JUNCTION_REWARD.epicChance}% на редкую вещь, {JUNCTION_REWARD.epicChance}% на эпическую.</p>
+                <p className="mt-2 text-xs text-[#e5ccc3]">За победу: {JUNCTION_REWARD.coins} монет, {JUNCTION_REWARD.ore} руды, выбор усиления и {Math.round(JUNCTION_REWARD.scrollChance * 100)}% шанс на свиток. Добыча: {JUNCTION_REWARD.gearChance - JUNCTION_REWARD.epicChance}% на редкую вещь, {JUNCTION_REWARD.epicChance}% на эпическую.</p>
                 <p className="mt-2 text-xs text-[#ffad98]">{riskText}</p>
                 <button className="btn-sec mt-2 w-full" onClick={() => { junction.current = 'elite'; showRoom(6); }}>Принять бой с элитой</button>
               </div>
@@ -299,10 +298,10 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
               <p className="text-xs text-[#a59d92]">До конца забега.</p>
               <div className="mt-3 space-y-2">
                 {ov.opts.map((o) => { const rarity = PERK_RARITY[o.rarity]; return (
-                  <button key={o.id} className="flex w-full items-center gap-2.5 rounded-lg border bg-[#27232b] p-2.5 text-left" style={{borderColor: `${rarity.color}70`}}
+                  <button key={o.id} className="flex w-full items-center gap-2.5 rounded-lg border bg-[#27232b] p-2.5 text-left" style={{ borderColor: `${rarity.color}80`, background: o.rarity === 'common' ? undefined : `linear-gradient(100deg, ${rarity.color}29, #252029 75%)`, boxShadow: o.rarity === 'common' ? undefined : `inset 3px 0 ${rarity.color}` }}
                     onClick={() => { taken.current.add(o.id); eng.current!.addPerk(o.id); setOv({ k: 'none' }); advance(nodeRef.current); }}>
                     <AbilityIcon icon={o.icon} />
-                    <div className="min-w-0"><span className="block text-[10px] uppercase tracking-wide" style={{ color: rarity.color }}>{rarity.name}</span><div className="font-semibold text-[#f5e4cf]">{o.name}</div>
+                    <div className="min-w-0"><span className="block text-[10px] uppercase tracking-wide" style={{ color: rarity.color }}>{rarity.name}</span><div className="font-semibold" style={{color: o.rarity === 'common' ? '#f5e4cf' : rarity.color}}>{o.name}</div>
                     <div className="text-xs text-[#a59d92]">{o.desc}</div>
                     {bowStyle === 'stride' && o.id === 'pierce' && <div className="mt-1 text-xs text-[#f2b544]">Перебежка: заряженный выстрел пробивает двух врагов.</div>}
                     {bowStyle === 'focus' && o.id === 'fracture' && <div className="mt-1 text-xs text-[#f2b544]">Связка с «Пристрелкой».</div>}

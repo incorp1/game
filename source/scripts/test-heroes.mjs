@@ -82,24 +82,17 @@ test('Миграция сохраняет героя, ветку, ранг и н
   assert.equal(heroOpen(restore(q), 'huntress'), false);
 });
 
-test('Розыск даёт осколки выбранной цели, мастерство — герою забега, повтор награды ничего не даёт', () => {
+test('Даже сохранённый бросок больше не даёт боевых осколков; мастерство сохраняется', () => {
   const p = restore(newProfile());
-  setHeroFocus(p, 'scout');
-  assert.ok(equipHero(p, 'scout'));
-  const hunt = { id: 'scout', depth: 8, risky: true };
-  setHeroFocus(p, 'warden');
   const rewards = ['fight', 'elite', 'boss'].map((kind, index) => {
     const roll = { ...rollRoom(p, kind, 1, index + 1, 'salt'), shardRoll: 0 };
-    const reward = commitRoom(p, roll, 'marksman', hunt);
-    assert.deepEqual(commitRoom(p, roll, 'marksman', hunt), emptyReward());
+    const reward = commitRoom(p, roll, 'marksman', 8);
+    assert.deepEqual(commitRoom(p, roll, 'marksman', 8), emptyReward());
     return reward;
   });
   const total = rewards.reduce(mergeReward, emptyReward());
-  assert.equal(total.heroShards, 7);
-  assert.equal(total.shardHero, 'scout');
+  assert.equal(total.heroShards ?? 0, 0);
   assert.equal(total.heroXp, 10);
-  assert.equal(heroProgress(p, 'scout').xp, 0);
-  assert.equal(heroProgress(restore(p), 'scout').shards, 7);
   assert.equal(heroProgress(p, 'warden').shards, 0);
 });
 
@@ -107,17 +100,18 @@ test('Открытие и ранги требуют осколков, ветка
   const p = restore(newProfile());
   assert.ok(unlockHero(p, 'warden'));
   const boss = () => commitRoom(p, { ...rollRoom(p, 'boss', 1, 9, 'salt'), shardRoll: 0 }, p.activeHero);
-  for (let i = 0; i < 6; i++) boss();
+  roster.addChestShards(p, 'warden', 12);
   assert.equal(unlockHero(p, 'warden'), null);
   assert.ok(unlockHero(p, 'warden'));
   assert.equal(heroProgress(p, 'warden').shards, 0);
   assert.equal(equipHero(p, 'warden'), null);
   boss(); boss();
   assert.ok(rankUpHero(p, 'warden'));
-  boss();
+  boss(); roster.addChestShards(p, 'warden', 4);
   assert.equal(rankUpHero(p, 'warden'), null);
   assert.ok(specializeHero(p, 'warden', 'power'));
   for (let i = 0; i < 6; i++) boss();
+  roster.addChestShards(p, 'warden', 9);
   assert.equal(rankUpHero(p, 'warden'), null);
   assert.equal(specializeHero(p, 'warden', 'power'), null);
   p.run = { hero: heroBuild(p, 'warden'), heroFocus: 'warden' };
@@ -129,18 +123,19 @@ test('Открытие и ранги требуют осколков, ветка
   assert.equal(heroBuild(q, 'warden').spec, 'tempo');
 });
 
-test('Бросок сохраняется при восстановлении комнаты, неудача не выдаёт осколки', () => {
-  const p = restore(newProfile());
-  const roll = rollRoom(p, 'boss', 1, 9, 'salt');
-  assert.ok(roll.shardRoll >= 0 && roll.shardRoll < 1);
-  const at = (shardRoll) => restore({ ...p, run: { roll: { ...roll, shardRoll } } });
-  const miss = at(0.65);
-  const hit = at(0.649);
-  assert.equal(commitRoom(miss, miss.run.roll, 'marksman').heroShards ?? 0, 0);
-  assert.equal(heroProgress(miss, 'warden').shards, 0);
-  assert.equal(commitRoom(hit, hit.run.roll, 'marksman').heroShards, 2);
-  assert.equal(roster.shardOdds('elite', 1, false).chance, 35);
-  assert.deepEqual(roster.shardOdds('boss', 13, true), { chance: 90, amount: 5 });
+test('Сундук списывает монеты, сохраняет гарантию для каждого героя и награждает только выбранного', () => {
+  const p = newProfile();
+  assert.ok(game.openHeroChest(p, 'huntress').error);
+  assert.equal(p.heroChestMisses, undefined);
+  p.coins = 440; p.heroChestMisses = { huntress: 4, scout: 2 };
+  const q = restore(p); game.bindRng(q);
+  assert.equal(roster.chestInfo(q, 'huntress').chance, 100);
+  assert.deepEqual(game.openHeroChest(q, 'huntress'), { id: 'huntress', amount: 7 });
+  assert.equal(q.coins, 220);
+  assert.equal(q.heroChestMisses.huntress, 0);
+  assert.equal(q.heroChestMisses.scout, 2);
+  assert.equal(heroProgress(restore(q), 'huntress').shards, 7);
+  assert.equal(heroProgress(q, 'warden').shards, 0);
 });
 
 test('У четырёх героев разные условия срабатывания', () => {
@@ -263,17 +258,18 @@ test('Развилка сохраняет прежние версии и бро�
     assert.equal(makeRoom(3, h).challengeVersion, undefined);
   }
   const p = newProfile(); p.rng = 4171; game.bindRng(p);
-  const results = [0, 0, 0, 0];
+  const results = [0, 0, 0, 0]; let scrolls = 0;
   for (let i = 0; i < 6000; i++) {
     const roll = rollRoom(p, 'elite', i % 2 ? 5 : 9, 6, 'salt', true);
     assert.equal(roll.challengeVersion, 2);
-    assert.equal(roll.r.scrolls, 1);
+    scrolls += roll.r.scrolls;
     assert.equal(roll.r.ore, 2);
     assert.equal(roll.r.coins, 20);
     assert.ok(roll.r.items.length <= 1);
     results[roll.r.items[0]?.q ?? 0]++;
     assert.equal(roll.vis.reduce((a, d) => a + d.coins, 0), roll.r.coins);
   }
+  assert.ok(scrolls / 6000 > .52 && scrolls / 6000 < .58);
   assert.ok(results[0] / 6000 > 0.67 && results[0] / 6000 < 0.73);
   assert.equal(results[1], 0);
   assert.ok(results[2] / 6000 > 0.24 && results[2] / 6000 < 0.30);

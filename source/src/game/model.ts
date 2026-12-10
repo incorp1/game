@@ -1,4 +1,4 @@
-import { awardHeroMastery, awardHeroShards, heroFocus, migrateHeroes, STARTER, type HeroArchive, type HeroBuild, type HeroId, type HeroProgress } from './heroes';
+import { awardHeroMastery, addChestShards, chestInfo, HERO_CHEST_PRICE, migrateHeroes, STARTER, type HeroArchive, type HeroBuild, type HeroId, type HeroProgress } from './heroes';
 
 // Модель профиля, предметов, экономики и добычи по кодексу «Колодец погасших маяков» (ред. 1.0).
 
@@ -82,9 +82,9 @@ export const BOW_STYLES = {
 } as const;
 export type Route = 'standard' | 'ricochet' | 'siege';
 export const ROUTES = {
-  standard: { name: 'Обычный спуск', risk: 'Знакомые комнаты.', reward: 'Материал биома и обычная добыча босса.' },
-  ricochet: { name: 'Каменное эхо', risk: 'Тесные проходы и медные стрелки. Их заряды отражаются дважды.', reward: 'Чертёж именного трофея этого биома и +1 материал за победу.' },
-  siege: { name: 'Осада', risk: 'Тесные проходы и связка Стража с Переплётчиком, который лечит союзников.', reward: '+2 материала биома за победу.' },
+  standard: { name: 'Обычный спуск', risk: 'Знакомые комнаты.', reward: 'Материал босса и обычная добыча босса.' },
+  ricochet: { name: 'Каменное эхо', risk: 'Тесные проходы и медные стрелки. Их заряды отражаются дважды.', reward: 'Чертёж именного трофея этой области и +1 материал за победу.' },
+  siege: { name: 'Осада', risk: 'Тесные проходы и связка Стража с Переплётчиком, который лечит союзников.', reward: '+2 материала босса за победу.' },
 } as const;
 export interface RunSave { schoolBuild?: { id: School; power: number; branch: string | null }; hero?: HeroBuild; heroFocus?: HeroId; junction?: 'elite' | 'rest'; route?: Route; seed?: number; h: number; node: number; cleared: boolean; perks: string[]; hp: number; max: number; flask: number; roll: Roll | null; total: Reward }
 
@@ -122,6 +122,7 @@ export interface Profile {
   activeHero: HeroId; heroArchive?: HeroArchive; heroMastery?: Partial<Record<HeroId, HeroProgress>>;
   level: number; xp: number; mastery: number; rng?: number; engraving?: string | null;
   attr: { str: number; vit: number; dex: number }; respecs: number;
+  heroChestMisses?: Partial<Record<HeroId, number>>;
   coins: number; ore: number; dust: number; scrolls: number; seals: number; potions: number; horns: number; leaves: number; pages: number;
   maxHorizon: number; pityArchive: number;
   items: Item[]; equip: Record<Slot, string | null>; nextId: number;
@@ -341,9 +342,11 @@ export interface Roll {
 
 /** Предопределяет добычу комнаты на её границе (повторная попытка не перебрасывает). */
 export const MOB_COIN_CHANCE = 0.8;
-export const JUNCTION_REWARD = { coins: 20, ore: 2, scrolls: 1, gearChance: 30, epicChance: 3 } as const;
+export const bossScrollChance = (depth: number) => depth >= 31 ? .65 : depth >= 13 ? .45 : .25;
+export const ELITE_SCROLL_CHANCE = 0.42;
+export const JUNCTION_REWARD = { coins: 20, ore: 2, scrollChance: 0.55, gearChance: 30, epicChance: 3 } as const;
 
-export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: number, node: number, biome: Biome, challenge = false): Roll {
+export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: number, node: number, biome: Biome, challenge = false, depth = p.horizon): Roll {
   const r = emptyReward(); const vis: DropVis[] = []; const eff: Roll['eff'] = {};
   r.xp = kind === 'boss' ? 75 : 15;
   const killXp = (i: number) => Math.floor(r.xp * (i + 1) / kills) - Math.floor(r.xp * i / kills);
@@ -359,27 +362,29 @@ export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: nu
   } else if (kind === 'elite') {
     for (let i = 0; i < kills; i++) {
       if (challenge) { vis.push({ coins: 0, ore: 0, xp: killXp(i) }); continue; }
-      const d: DropVis = { coins: mobCoins(15), ore: 2, xp: killXp(i), extra: 'scroll' };
-      r.coins += d.coins; r.ore += 2; r.scrolls += 1;
+      const d: DropVis = { coins: mobCoins(15), ore: 2, xp: killXp(i) };
+      r.coins += d.coins; r.ore += 2;
+      if (rnd() < ELITE_SCROLL_CHANCE) { r.scrolls++; d.extra = 'scroll'; }
       if (rnd() < 0.25) { const it = genItem(p, 'elite'); r.items.push(it); d.item = it.q; }
       if (rnd() < 0.25) r.pages++;
       if (rnd() < 0.1) r.potions++;
       vis.push(d);
     }
     if (challenge) {
-      const { coins, ore, scrolls, gearChance, epicChance } = JUNCTION_REWARD;
-      Object.assign(r, { coins, ore, scrolls });
+      const { coins, ore, scrollChance, gearChance, epicChance } = JUNCTION_REWARD;
+      Object.assign(r, { coins, ore, scrolls: Number(rnd() < scrollChance) });
       const qualityRoll = rnd() * 100;
       const item = qualityRoll < gearChance ? genItem(p, 'elite', qualityRoll < epicChance ? 3 : 2) : undefined;
       if (item) r.items.push(item);
       const last = vis[vis.length - 1];
-      if (last) Object.assign(last, { coins, ore, item: item?.q, extra: 'scroll' });
+      if (last) Object.assign(last, { coins, ore, item: item?.q, extra: r.scrolls ? 'scroll' : undefined });
     }
     if (!p.flags.forge) { eff.forge = true; r.notes.push('Открыты кузница и разбор'); }
   } else {
     const B = BIOMES[biome];
     r.coins += 70; r.ore += 6; r.pages += 1; r[B.mat] += 1;
-    const advancedPages = Math.min(4, Math.floor((p.run?.h ?? p.horizon) / 10));
+    const advancedPages = Math.min(4, Math.floor(depth / 10));
+    r.scrolls += Number(rnd() < bossScrollChance(depth));
     r.pages += advancedPages;
     const it = genItem(p, 'boss'); r.items.push(it);
     let top = it.q;
@@ -398,26 +403,17 @@ export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: nu
     }
     vis.push({ coins: 70, ore: 6, xp: r.xp, item: top, extra: 'mat' });
   }
-  return { enc: `${Date.now().toString(36)}-${Math.floor(rnd() * 1e9).toString(36)}`, r, vis, biome, kind, eff, challenge: challenge ? true : undefined, challengeVersion: challenge ? 2 : undefined, shardRoll: kind === 'fight' ? undefined : rnd() };
-}
-
-function savedShardRoll(roll: Roll): number {
-  if (typeof roll.shardRoll === 'number' && roll.shardRoll >= 0 && roll.shardRoll < 1) return roll.shardRoll;
-  // Старые сохранённые комнаты ещё не содержат броска: выводим его из номера встречи.
-  let hash = 2166136261;
-  for (let i = 0; i < roll.enc.length; i++) hash = Math.imul(hash ^ roll.enc.charCodeAt(i), 16777619);
-  return (hash >>> 0) / 4294967296;
+  return { enc: `${Date.now().toString(36)}-${Math.floor(rnd() * 1e9).toString(36)}`, r, vis, biome, kind, eff, challenge: challenge ? true : undefined, challengeVersion: challenge ? 2 : undefined };
 }
 
 /** Одной операцией фиксирует награду комнаты в профиле. */
-export function commitRoom(p: Profile, roll: Roll, hero: HeroId, hunt = { id: heroFocus(p), depth: p.horizon, risky: false }): Reward {
+export function commitRoom(p: Profile, roll: Roll, hero: HeroId, depth = p.horizon): Reward {
   const { eff } = roll;
   // Уникальный номер встречи: повторная загрузка не выдаёт награду ещё раз.
   if (p.lastEnc === roll.enc) return emptyReward(); p.lastEnc = roll.enc;
   const r = { ...roll.r, notes: [...roll.r.notes] };
-  r.heroXp = awardHeroMastery(p, hero, roll.kind, hunt.depth);
-  const shards = awardHeroShards(p, hunt.id, roll.kind, hunt.depth, hunt.risky, savedShardRoll(roll));
-  if (shards) { r.heroShards = shards; r.shardHero = hunt.id; }
+  r.heroXp = awardHeroMastery(p, hero, roll.kind, depth);
+  delete r.heroShards; delete r.shardHero;
   if (eff.gift) p.flags.gift = true; if (eff.forge) p.flags.forge = true;
   if (eff.firstBook) p.flags.firstBook = true; if (eff.learn && p.books[eff.learn].rank === 0) p.books[eff.learn].rank = 1;
   if (eff.pity) {
@@ -442,6 +438,16 @@ const pay = (p: Profile, c: Cost): Err => {
   p.coins -= c.coins ?? 0; p.ore -= c.ore ?? 0; p.dust -= c.dust ?? 0; p.horns -= c.horns ?? 0; p.leaves -= c.leaves ?? 0; p.tongues -= c.tongues ?? 0; p.pages -= c.pages ?? 0; p.scrolls -= c.scrolls ?? 0;
   return null;
 };
+
+export function openHeroChest(p: Profile, id: HeroId): { error: string } | { amount: number; id: HeroId } {
+  const error = pay(p, { coins: HERO_CHEST_PRICE });
+  if (error) return { error };
+  const odds = chestInfo(p, id);
+  const state = p.heroChestMisses ??= {};
+  const hit = rnd() * 100 < odds.chance;
+  state[id] = hit ? 0 : odds.misses + 1;
+  return { id, amount: hit ? addChestShards(p, id, odds.amount) : 0 };
+}
 
 export const TROPHY_COST = { coins: 450, material: 6 } as const;
 export function trophyProgress(p: Profile, biome: Biome) {
@@ -509,7 +515,7 @@ export function buyTrail(p: Profile, id: string): Err {
   p.trail = id; return null;
 }
 export const SUPPLY_COST = {
-  potion: { coins: 35, ore: 2 }, scroll: { coins: 75, dust: 3 }, seal: { coins: 260, dust: 12, scrolls: 1 },
+  potion: { coins: 35, ore: 2 }, scroll: { coins: 100, dust: 4 }, seal: { coins: 260, dust: 12, scrolls: 1 },
 };
 export const SEAL_FLOOR = 22;
 export function craftPotion(p: Profile): Err { const e = pay(p, SUPPLY_COST.potion); if (e) return e; p.potions++; return null; }
@@ -530,9 +536,9 @@ export function transferTemper(p: Profile, fromId: string, toId: string): Err {
   b.temper = a.temper; a.temper = 0; return null;
 }
 const TEMPER = [
-  { floor: 3, coins: 95, ore: 5, catalyst: 0 }, { floor: 7, coins: 230, ore: 13, catalyst: 0 },
-  { floor: 12, coins: 500, ore: 27, catalyst: 2 }, { floor: 19, coins: 950, ore: 46, catalyst: 4 },
-  { floor: 28, coins: 1600, ore: 72, catalyst: 7 },
+  { floor: 3, coins: 120, ore: 6, catalyst: 0 }, { floor: 7, coins: 300, ore: 16, catalyst: 0 },
+  { floor: 12, coins: 650, ore: 34, catalyst: 3 }, { floor: 19, coins: 1300, ore: 57, catalyst: 6 },
+  { floor: 28, coins: 2300, ore: 95, catalyst: 10 },
 ];
 export function temperCost(it: Item) { return TEMPER[it.temper]; }
 export function temperMaterials(k: number): Mat { return (['horns', 'leaves', 'tongues'] as const)[Math.max(0, k - 2)]; }
@@ -557,8 +563,8 @@ export function sharpInfo(p: Profile, it: Item): SharpInfo | null {
   const target = it.sharp + 1; if (target > 10) return null;
   const fails = p.sharpFails[`${it.id}:${target}`] ?? 0;
   const floor = [1, 1, 2, 4, 6, 8, 12, 17, 23, 31][target - 1];
-  const coins = [45, 60, 80, 120, 165, 220, 320, 450, 650, 900][target - 1];
-  const scrolls = target <= 5 ? 1 : target <= 8 ? 2 : target === 9 ? 3 : 4;
+  const coins = [45, 65, 95, 145, 210, 290, 430, 630, 900, 1300][target - 1];
+  const scrolls = target <= 5 ? 1 : target <= 7 ? 2 : target === 8 ? 3 : target === 9 ? 4 : 5;
   const chance = [1, 1, 1, 0.72, 0.63, 0.55, 0.44, 0.36, 0.29, 0.22][target - 1];
   const gAt = target <= 6 ? 2 : target <= 8 ? 3 : 4;
   const rollback = target === 10;
@@ -605,7 +611,7 @@ export function setBranch(p: Profile, s: School, br: string): Err {
   if (b.branch) { const e = pay(p, { pages: 3 }); if (e) return e; }
   b.branch = br; return null;
 }
-export const NOTCH = [{ floor: 24, pages: 26, coins: 1500 }, { floor: 32, pages: 34, coins: 2100 }, { floor: 42, pages: 45, coins: 2900 }];
+export const NOTCH = [{ floor: 24, pages: 34, coins: 1950 }, { floor: 32, pages: 46, coins: 2850 }, { floor: 42, pages: 62, coins: 4100 }];
 export function notch(p: Profile, s: School): Err {
   const b = p.books[s]; if (b.rank < 5) return 'Мастерство после ранга 5'; if (b.notches >= 3) return 'Все насечки сделаны';
   const cost = NOTCH[b.notches];
