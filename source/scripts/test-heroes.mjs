@@ -123,36 +123,64 @@ test('Открытие и ранги требуют осколков, ветка
   assert.equal(heroBuild(q, 'warden').spec, 'tempo');
 });
 
-test('Сундук списывает монеты, сохраняет гарантию для каждого героя и награждает только выбранного', () => {
-  const p = newProfile();
-  assert.ok(game.openHeroChest(p, 'huntress').error);
-  assert.equal(p.heroChestMisses, undefined);
-  p.coins = 440; p.heroChestMisses = { huntress: 4, scout: 2 };
-  const q = restore(p); game.bindRng(q);
-  assert.equal(roster.chestInfo(q, 'huntress').chance, 100);
-  assert.deepEqual(game.openHeroChest(q, 'huntress'), { id: 'huntress', amount: 7 });
-  assert.equal(q.coins, 220);
-  assert.equal(q.heroChestMisses.huntress, 0);
-  assert.equal(q.heroChestMisses.scout, 2);
-  assert.equal(heroProgress(restore(q), 'huntress').shards, 7);
-  assert.equal(heroProgress(q, 'warden').shards, 0);
+test('Общий сундук всегда даёт осколки: точные шансы и границы количества', () => {
+  const { chestReward } = roster;
+  for (const [heroRoll, id, min] of [[0, 'marksman', 2], [.38, 'warden', 3], [.67, 'scout', 4], [.88, 'huntress', 5]]) {
+    assert.deepEqual([0, .5, .78, .93, .999].map((n) => chestReward(0, heroRoll, n)), [0, 1, 2, 3, 3].map((v) => ({ id, amount: min + v })));
+  }
+  assert.deepEqual([.3799, .6699, .8799, .999].map((r) => chestReward(0, r, 0).id), HERO_IDS);
+  assert.equal(chestReward(6, 0, 0).id, 'marksman');
+  assert.deepEqual(chestReward(7, 0, 0), { id: 'huntress', amount: 5 });
+});
+
+test('Сундук списывает ровно цену и сохраняет серию и накопленные осколки', () => {
+  const p = newProfile(); const before = JSON.stringify(p);
+  assert.ok(game.openHeroChest(p).error);
+  assert.equal(JSON.stringify(p), before);
+  p.coins = 300; p.heroChestMisses = { huntress: 4, scout: 2 };
+  roster.addChestShards(p, 'warden', 9);
+  const q = restore(p);
+  assert.equal(roster.chestMisses(q), 4);
+  q.legendaryChestMisses = 7; game.bindRng(q);
+  const reward = game.openHeroChest(q);
+  assert.equal(reward.id, 'huntress'); assert.ok(reward.amount >= 5 && reward.amount <= 8);
+  assert.equal(q.coins, 150);
+  const saved = restore(q);
+  assert.equal(roster.chestMisses(saved), 0);
+  assert.equal(heroProgress(saved, 'huntress').shards, reward.amount);
+  assert.equal(heroProgress(saved, 'warden').shards, 9);
+});
+
+test('Редкие герои дают реальные преимущества и не подменяют героя сохранённого забега', () => {
+  const p = restore(newProfile());
+  const [base, tank, scout, boss] = HERO_IDS.map((id) => game.heroStats(p, { ...STARTER, id }));
+  assert.equal(tank.maxHp - base.maxHp, 20);
+  assert.equal(tank.armor - base.armor, 2);
+  assert.ok(scout.moveMul > base.moveMul && scout.period < base.period);
+  assert.ok(boss.dmg > scout.dmg && boss.period < base.period);
+  for (const rank of [1, 3, 6]) for (const spec of [null, 'power', 'tempo']) {
+    const dps = (id, st) => { const t = roster.heroTuning({ id, rank, spec }); return st.dmg / st.period * (1 + t.power / t.threshold / 100); };
+    assert.ok(dps('huntress', boss) > dps('marksman', base));
+  }
+  p.activeHero = 'huntress';
+  assert.equal(game.heroStats(p, STARTER).dmg, base.dmg);
 });
 
 test('У четырёх героев разные условия срабатывания', () => {
   const marksman = new HeroAbility(STARTER);
-  assert.deepEqual(Array.from({ length: 5 }, () => marksman.volley()), [0, 0, 0, 48, 0]);
+  assert.deepEqual(Array.from({ length: 5 }, () => marksman.volley()), [0, 0, 0, 0, 36]);
   const warden = new HeroAbility({ id: 'warden', rank: 3, spec: 'tempo' });
-  assert.equal(warden.defend(), 48);
-  warden.tick(4); assert.equal(warden.defend(), 0);
-  warden.tick(1); assert.equal(warden.defend(), 48);
+  assert.equal(warden.defend(), 58);
+  warden.tick(3); assert.equal(warden.defend(), 0);
+  warden.tick(1); assert.equal(warden.defend(), 58);
   const scout = new HeroAbility({ id: 'scout', rank: 3, spec: 'power' });
   scout.walk(2); assert.equal(scout.volley(), 0);
-  scout.walk(1); assert.equal(scout.volley(), 120);
+  scout.walk(1); assert.equal(scout.volley(), 126);
   assert.equal(scout.volley(), 0);
   const huntress = new HeroAbility({ id: 'huntress', rank: 1, spec: null });
-  assert.deepEqual([1, 1, 2, 2, 2].map((id) => huntress.hit(id)), [0, 0, 0, 0, 84]);
+  assert.deepEqual([1, 1, 2, 2, 2].map((id) => huntress.hit(id)), [0, 0, 0, 0, 100]);
   huntress.hit(2); huntress.reset();
-  assert.deepEqual([2, 2, 2].map((id) => huntress.hit(id)), [0, 0, 84]);
+  assert.deepEqual([2, 2, 2].map((id) => huntress.hit(id)), [0, 0, 100]);
 });
 
 

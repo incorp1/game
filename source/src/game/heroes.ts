@@ -34,6 +34,13 @@ export const HEROES: Record<HeroId, RosterEntry> = {
   huntress: { name: 'Звонкая охотница', short: 'Охотница', role: 'Дуэль с боссом', sigil: '◎', color: '#f0b58b', skill: 'Точный раскол', rarity: 'legendary', cost: 54, specs: ['Глубокий раскол', 'Быстрая пристрелка'] },
 };
 
+export const HERO_BASE = {
+  marksman: { hp: 0, armor: 0, damage: 1, rate: 1, move: 1, text: 'Базовые характеристики. Не требует особого стиля игры.' },
+  warden: { hp: 20, armor: 2, damage: 1.04, rate: 1, move: 1, text: '+20 здоровья · +2 защиты · +4% к атаке' },
+  scout: { hp: 8, armor: 0, damage: 1.06, rate: 1.08, move: 1.08, text: '+8 здоровья · +6% к атаке · +8% к скорострельности и бегу' },
+  huntress: { hp: 12, armor: 0, damage: 1.14, rate: 1.06, move: 1, text: '+12 здоровья · +14% к атаке · +6% к скорострельности' },
+} as const;
+
 const isId = (x: unknown): x is HeroId => HERO_IDS.some((id) => id === x);
 const cleanSpec = (x: unknown): HeroSpec | null => x === 'power' || x === 'tempo' ? x : null;
 const int = (x: unknown, min: number, max: number) => typeof x === 'number' && Number.isFinite(x) ? Math.max(min, Math.min(max, Math.floor(x))) : min;
@@ -133,16 +140,25 @@ export function awardHeroMastery(p: Profile, id: HeroId, kind: EncounterKind, de
   archive(p).entries[id] = { ...record, xp };
   return xp - record.xp;
 }
-export const HERO_CHEST_PRICE = 220;
+export const HERO_CHEST_PRICE = 150;
+export const LEGENDARY_GUARANTEE = 8;
+export const CHEST_QUANTITY_WEIGHTS = [50, 28, 15, 7] as const;
 export const HERO_CHEST_ODDS = {
-  common: { chance: 75, amount: 4, guarantee: 3 }, rare: { chance: 62, amount: 5, guarantee: 3 },
-  epic: { chance: 46, amount: 6, guarantee: 4 }, legendary: { chance: 34, amount: 7, guarantee: 5 },
+  marksman: { chance: 38, min: 2 }, warden: { chance: 29, min: 3 },
+  scout: { chance: 21, min: 4 }, huntress: { chance: 12, min: 5 },
 } as const;
-export function chestInfo(p: Profile, id: HeroId) {
-  const odds = HERO_CHEST_ODDS[HEROES[id].rarity];
-  const stored = p.heroChestMisses?.[id];
-  const misses = int(stored, 0, odds.guarantee - 1);
-  return { ...odds, misses, chance: misses + 1 === odds.guarantee ? 100 : odds.chance };
+export function chestMisses(p: Profile) {
+  // Переносим уже накопленную серию легендарного героя без потери прогресса.
+  return int(p.legendaryChestMisses ?? p.heroChestMisses?.huntress, 0, LEGENDARY_GUARANTEE - 1);
+}
+function weightedIndex(weights: readonly number[], roll: number) {
+  let bound = 0;
+  const index = weights.findIndex((weight) => roll < (bound += weight) / 100);
+  return index < 0 ? weights.length - 1 : index;
+}
+export function chestReward(misses: number, heroRoll: number, quantityRoll: number) {
+  const id = misses >= LEGENDARY_GUARANTEE - 1 ? 'huntress' : HERO_IDS[weightedIndex(HERO_IDS.map((key) => HERO_CHEST_ODDS[key].chance), heroRoll)];
+  return { id, amount: HERO_CHEST_ODDS[id].min + weightedIndex(CHEST_QUANTITY_WEIGHTS, quantityRoll) };
 }
 export function addChestShards(p: Profile, id: HeroId, amount: number) {
   const record = heroProgress(p, id);
@@ -157,10 +173,10 @@ export function heroTuning({ id, rank, spec }: HeroBuild) {
   const power = spec === 'power'; const tempo = spec === 'tempo';
   const r = rank - 1;
   switch (id) {
-    case 'marksman': return { threshold: tempo ? 3 : 4, power: 48 + r * 8 + (power ? 24 : 0) };
-    case 'warden': return { threshold: tempo ? 5 : 7, power: 38 + r * 5 + (power ? 16 : 0) };
-    case 'scout': return { threshold: tempo ? 2 : 3, power: 72 + r * 10 + (power ? 28 : 0) };
-    case 'huntress': return { threshold: tempo ? 2 : 3, power: 84 + r * 12 + (power ? 30 : 0) };
+    case 'marksman': return { threshold: tempo ? 4 : 5, power: 36 + r * 5 + (power ? 16 : 0) };
+    case 'warden': return { threshold: tempo ? 4 : 6, power: 50 + r * 4 + (power ? 12 : 0) };
+    case 'scout': return { threshold: tempo ? 2 : 3, power: 78 + r * 10 + (power ? 28 : 0) };
+    case 'huntress': return { threshold: tempo ? 2 : 3, power: 100 + r * 12 + (power ? 30 : 0) };
   }
 }
 export function heroEffect(build: HeroBuild) {

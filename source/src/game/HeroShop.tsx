@@ -1,46 +1,54 @@
-import { useState } from 'react';
-import { Gem, PackageOpen } from 'lucide-react';
-import { chestInfo, HERO_CHEST_PRICE, HEROES, HERO_IDS, heroFocus, heroProgress, RARITIES, type HeroId } from './heroes';
-import { openHeroChest, type Profile } from './model';
+import { useState, type CSSProperties } from 'react';
+import { chestMisses, CHEST_QUANTITY_WEIGHTS, HERO_CHEST_ODDS, HERO_CHEST_PRICE, HEROES, HERO_IDS, heroPortrait, heroProgress, LEGENDARY_GUARANTEE, rankShardCost, RARITIES } from './heroes';
+import { bindRng, openHeroChest, type Profile } from './model';
+import './shop.css';
 
-export function HeroShop({ p, act }: { p: Profile; act: (fn: () => string | null, message?: string) => void }) {
-  const [id, select] = useState<HeroId>(() => heroFocus(p));
+type Reward = Extract<ReturnType<typeof openHeroChest>, { id: string }>;
+
+export function HeroShop({ p, act, onHeroes }: { p: Profile; act: (fn: () => string | null, message?: string) => void; onHeroes: () => void }) {
+  const [reward, setReward] = useState<Reward | null>(null);
   const [confirming, confirm] = useState(false);
-  const [result, setResult] = useState('');
-  const hero = HEROES[id], odds = chestInfo(p, id), rarity = RARITIES[hero.rarity];
-  const buy = () => {
+  const left = LEGENDARY_GUARANTEE - chestMisses(p);
+  const affordable = p.coins >= HERO_CHEST_PRICE;
+  const open = () => {
     confirm(false);
     act(() => {
-      const reward = openHeroChest(p, id);
-      if ('error' in reward) { setResult(reward.error); return reward.error; }
-      setResult(reward.amount ? `Получено: ${reward.amount} оск. · ${hero.name}` : 'Осколков нет. Гарантия стала ближе.');
+      bindRng(p);
+      const result = openHeroChest(p);
+      if ('error' in result) return result.error;
+      setReward(result);
       return null;
     }, 'Сундук открыт');
   };
-  return <section className="overflow-hidden rounded-xl border border-[#634b32] bg-[#201b20]">
-    <header className="flex items-center gap-3 border-b border-[#634b32] bg-[#352720] p-4">
-      <span className="rounded-lg border border-[#8a653c] bg-[#231a17] p-3 text-[#f2b544]"><PackageOpen size={28} aria-hidden="true" /></span>
-      <div><p className="text-xs uppercase tracking-widest text-[#dec29d]">Магазин</p><h1 className="font-display text-lg text-[#ffdda5]">Сундук героев</h1><p className="text-xs text-[#dfcabb]">Только за игровые монеты</p></div>
-    </header>
-    <div className="space-y-3 p-3">
-      <label className="block text-sm font-semibold">Чьи осколки искать?
-        <select className="mt-1 block min-h-11 w-full rounded border border-[#665248] bg-[#2c2429] px-2 text-sm" value={id} onChange={(e) => { select(e.target.value as HeroId); confirm(false); setResult(''); }}>
-          {HERO_IDS.map((key) => <option key={key} value={key}>{HEROES[key].name} · {RARITIES[HEROES[key].rarity].label}</option>)}
-        </select>
-      </label>
-      <div className="rounded-lg border border-[#4d4048] bg-[#171419] p-3">
-        <div className="flex items-center gap-2 text-sm font-semibold" style={{color: rarity.color}}><Gem size={18} aria-hidden="true" />{hero.name}</div>
-        <dl className="mt-2 space-y-1 text-sm text-[#ded0c4]">
-          <div className="flex justify-between gap-2"><dt>Шанс в этом сундуке</dt><dd className="font-bold text-[#f6d6a7]">{odds.chance}%</dd></div>
-          <div className="flex justify-between gap-2"><dt>Осколков при успехе</dt><dd>{odds.amount}</dd></div>
-          <div className="flex justify-between gap-2"><dt>Уже собрано</dt><dd>{heroProgress(p, id).shards}</dd></div>
-        </dl>
-        <p className="mt-2 text-xs text-[#cbbdaf]">{odds.chance === 100 ? 'Следующий сундук гарантированно даст осколки.' : `Гарантия не позднее чем через ${odds.guarantee - odds.misses} открытий без успеха. Счётчик отдельный для каждого героя.`}</p>
+  return <section className="market-stack" aria-label="Сундук героев">
+    <article className="market-chest">
+      <div className="market-intro">
+        <img src="./assets/ui/shop-chest.webp" width="104" height="104" alt="" />
+        <div><p className="market-kicker">ОСКОЛКИ ГЕРОЕВ</p><h2 className="font-display">Сундук маяков</h2><p>Каждое открытие даёт осколки одного из четырёх героев.</p></div>
       </div>
-      <p className="text-xs text-[#cbbdaf]">Осколки дают только сундуки. Если осколки не выпали, монеты не возвращаются, но попытка приближает гарантию.</p>
-      {confirming ? <div className="grid grid-cols-2 gap-2"><button className="btn-sec" onClick={() => confirm(false)}>Отмена</button><button className="btn-primary" disabled={p.coins < HERO_CHEST_PRICE} onClick={buy}>Открыть за {HERO_CHEST_PRICE}</button></div> :
-        <button className="btn-primary w-full" disabled={p.coins < HERO_CHEST_PRICE} onClick={() => confirm(true)}>{p.coins < HERO_CHEST_PRICE ? `Не хватает ${HERO_CHEST_PRICE - p.coins} монет` : `Купить сундук · ${HERO_CHEST_PRICE} монет`}</button>}
-      {result && <p role="status" className="rounded border border-[#66513a] bg-[#302820] p-2 text-sm text-[#f6d6a7]">{result}</p>}
-    </div>
+      <div className="market-guarantee">
+        <div><b>Гарантия охотницы</b><span>{left === 1 ? 'Следующий сундук' : `Не позднее чем через ${left} откр.`}</span></div>
+        <div className="market-track" aria-hidden="true">{Array.from({ length: LEGENDARY_GUARANTEE }, (_, i) => <i key={i} className={i >= LEGENDARY_GUARANTEE - left ? '' : 'filled'} />)}</div>
+      </div>
+      {confirming ? <div className="grid grid-cols-2 gap-2"><button className="btn-sec" onClick={() => confirm(false)}>Отмена</button><button className="btn-primary" disabled={!affordable} onClick={open}>Открыть · {HERO_CHEST_PRICE}</button></div> : <button className="btn-primary w-full" disabled={!affordable} onClick={() => confirm(true)}>{affordable ? `Купить сундук · ${HERO_CHEST_PRICE} монет` : `Не хватает монет: ${HERO_CHEST_PRICE - p.coins}`}</button>}
+      {!affordable && <p className="market-note">Цена: {HERO_CHEST_PRICE} монет · заработай их в походах</p>}
+    </article>
+    <div aria-live="polite">{reward && <div className="market-reward" style={{ '--rarity': RARITIES[HEROES[reward.id].rarity].color } as CSSProperties}>
+      <img src={heroPortrait(reward.id, true)} width="44" height="44" alt="" /><div><small>ИЗ СУНДУКА</small><b>{HEROES[reward.id].name}</b><span>{reward.amount ? `+${reward.amount} осколков` : 'Достигнут предел запаса'}</span></div><button className="btn-sec" onClick={onHeroes}>Герои ›</button>
+    </div>}</div>
+    <details className="market-odds">
+      <summary>Шансы и осколки героев</summary>
+      <div className="market-table">
+        {HERO_IDS.map((id) => {
+          const hero = HEROES[id], r = heroProgress(p, id), odds = HERO_CHEST_ODDS[id];
+          const goal = r.open ? rankShardCost(r.rank) : hero.cost;
+          return <div className="market-row" key={id} style={{ '--rarity': RARITIES[hero.rarity].color } as CSSProperties}>
+            <img src={heroPortrait(id, true)} width="36" height="36" alt="" /><div><b>{hero.name}</b><span>{r.open ? goal ? 'До ранга' : 'Макс. ранг' : 'До открытия'} · {r.shards}{goal ? `/${goal}` : ''} оск.</span></div>
+            <div><b>{left === 1 ? id === 'huntress' ? 100 : 0 : odds.chance}%</b><span>{odds.min}–{odds.min + CHEST_QUANTITY_WEIGHTS.length - 1} оск.</span></div>
+          </div>;
+        })}
+      </div>
+      <p>От минимума к максимуму: {CHEST_QUANTITY_WEIGHTS.join('%, ')}%. Награда охотницы сбрасывает счётчик.</p>
+    </details>
   </section>;
 }

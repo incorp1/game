@@ -1,4 +1,3 @@
-import { ShoppingBag } from 'lucide-react';
 import { HeroShop } from './HeroShop';
 import { AbilityIcon } from './AbilityIcon';
 import HeroRoster from './HeroRoster';
@@ -62,6 +61,7 @@ type Start = (training: boolean, resume?: boolean, horizon?: number) => void;
 export default function Camp({ profile, onStart, hunt }: { profile: Profile; onStart: Start; hunt?: Biome }) {
   const [pwa, setPwa] = useState<PwaState>({ offline: false, update: false });
   useEffect(() => subscribePwa(setPwa), []);
+  const [shopPage, setShopPage] = useState<'chest' | 'skins'>('chest');
   const [tab, setTab] = useState<Tab>(hunt ? 'bestiary' : 'run');
   const [, force] = useState(0);
   const [msg, setMsg] = useState('');
@@ -71,9 +71,10 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
   useEffect(() => {
     if (!jump) return;
     const marker = main.current?.querySelector(`[data-notice-keys~="${CSS.escape(jump.key)}"]`);
-    const panel = marker?.closest('details');
+    const target = marker ?? (jump.key.startsWith('level:') ? main.current?.querySelector('[data-notice-keys="level:"]') : null);
+    const panel = target?.closest('details');
     if (panel) panel.open = true;
-    marker?.scrollIntoView({ block: 'center', inline: 'nearest' });
+    target?.scrollIntoView({ block: 'center', inline: 'nearest' });
     setJump(null);
   }, [jump]);
   const p = profile;
@@ -123,6 +124,7 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
             <b className="text-[#f2ce93]">{notice.title}</b><p className="mt-0.5 text-[#ded1c4]">{notice.detail}</p>
             {notice.tab && <button className="min-h-11 text-left text-[#f2ce93] underline underline-offset-2" onClick={() => {
               if (notice.key === 'atlas' && !isAtlas(p.horizon)) { p.horizon = 13; saveProfile(p); }
+              if (notice.key.startsWith('skin:')) setShopPage('skins');
               setTab(notice.tab!); setJump({ key: notice.key });
             }}>Открыть «{TABS.find(([id]) => id === notice.tab)?.[1]}»</button>}
           </li>)}</ul>
@@ -133,8 +135,15 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
         {tab === 'gear' && <GearTab p={p} act={act} />}
         {tab === 'forge' && <ForgeTab p={p} act={act} />}
         {tab === 'school' && <SchoolTab p={p} act={act} />}
-        {tab === 'hero' && <HeroTab p={p} act={act} onShop={() => { setTab('shop'); if (main.current) main.current.scrollTop = 0; }} />}
-        {tab === 'shop' && <HeroShop p={p} act={act} />}
+        {tab === 'hero' && <HeroTab p={p} act={act} onShop={() => { setShopPage('chest'); setTab('shop'); if (main.current) main.current.scrollTop = 0; }} />}
+        {tab === 'shop' && <>
+          <header className="market-header"><h1 className="font-display">Магазин</h1><span><Ico n="coin" /> {p.coins.toLocaleString('ru-RU')}</span></header>
+          <div className="market-switch" role="group" aria-label="Раздел магазина">
+            <button aria-pressed={shopPage === 'chest'} onClick={() => setShopPage('chest')}>Сундук героев</button>
+            <button aria-pressed={shopPage === 'skins'} onClick={() => setShopPage('skins')}>Облики стрел</button>
+          </div>
+          {shopPage === 'chest' ? <HeroShop p={p} act={act} onHeroes={() => { setTab('hero'); if (main.current) main.current.scrollTop = 0; }} /> : <SkinShop p={p} act={act} />}
+        </>}
         {tab === 'bestiary' && <BestiaryTab p={p} onStart={onStart} hunt={hunt} act={act} />}
       </main>
       {msg && <div className="pointer-events-none absolute left-1/2 top-12 z-50 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#27232b]/95 px-3 py-1 text-[11.5px] font-semibold shadow ring-1 ring-[#3a3440]">{msg}</div>}
@@ -144,7 +153,7 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
           return (
           <button key={k} aria-label={count ? `${n}, новых: ${count}` : n} aria-current={tab === k ? 'page' : undefined} onClick={() => { setTab(k); if (main.current) main.current.scrollTop = 0; }}
             className={`flex min-h-[52px] flex-col items-center justify-center gap-0.5 ${tab === k ? 'text-[#f2b544]' : 'text-[#6f675f]'}`}>
-            <span className={`relative rounded-md p-0.5 ${tab === k ? 'bg-[#f2b544]/15' : 'opacity-70'}`}>{k === 'shop' ? <ShoppingBag size={24} aria-hidden="true" /> : <Ico n={`tab-${k}`} s={24} />}{count > 0 && <span aria-hidden="true" className="absolute -right-2 -top-0.5 rounded-full bg-[#f2b544] px-1 text-[9px] font-bold leading-4 text-[#121014]">{count > 9 ? '9+' : count}</span>}</span>
+            <span className={`relative rounded-md p-0.5 ${tab === k ? 'bg-[#f2b544]/15' : 'opacity-70'}`}>{k === 'shop' ? <img src="./assets/ui/tab-shop.webp" width="24" height="24" className="rounded" alt="" /> : <Ico n={`tab-${k}`} s={24} />}{count > 0 && <span aria-hidden="true" className="absolute -right-2 -top-0.5 rounded-full bg-[#f2b544] px-1 text-[9px] font-bold leading-4 text-[#121014]">{count > 9 ? '9+' : count}</span>}</span>
             <span className="text-[9px] font-semibold leading-none">{n}</span>
           </button>
         ); })}
@@ -179,6 +188,7 @@ function RunTab({ p, onStart, act, onHeroes }: { p: Profile; onStart: Start; act
       <div className="mt-2 grid grid-cols-4 gap-1 text-center text-[11px]">{[['Атака', st.dmg.toFixed(0)], ['Выстр./с', (1/st.period).toFixed(2)], ['Здоровье', st.maxHp], ['Защита', st.armor]].map(([k,v]) => <div key={k} className="rounded bg-[#28232a] py-1.5"><b className="block text-sm">{v}</b><span className="text-[#cbbdaf]">{k}</span></div>)}</div>
       <label className="mt-2 flex min-h-11 items-center gap-2 border-t border-[#3a3440] text-sm"><Ico n="potion" s={20}/><span className="flex-1">Взять доп. зелье <span className="text-[#cbbdaf]">({p.potions})</span></span><input className="h-5 w-5 accent-[#f2b544]" type="checkbox" checked={p.takePotion} disabled={!p.potions && !p.takePotion} onChange={(e) => { const checked = e.target.checked; act(() => { p.takePotion = checked; return null; }); }}/></label>
     </Card>
+    <TrainingCard p={p} act={act} />
     {!advanced && isAtlas(p.maxHorizon) && <div className="flex items-center gap-2"><button className="btn-sec" onClick={() => act(() => { p.horizon = 13; return null; }, 'Этаж 13')}>К маршрутам · этаж 13</button><NoticeMark match="atlas" /></div>}
     {(advanced || bow || laws.length > 0) && <details id="run-settings" className="rounded-lg border border-[#443941] bg-[#211d23] px-3" open={advanced && p.route !== 'standard' ? true : undefined}>
       <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">Подготовка: {advanced ? ROUTES[p.route].name : 'настройки похода'}</summary>
@@ -481,33 +491,30 @@ function ContractCard({ p, act }: { p: Profile; act: Act }) {
   );
 }
 
+function TrainingCard({ p, act }: { p: Profile; act: Act }) {
+  const fp = freePoints(p);
+  const attrs = [['str', 'Атака', '+2% к базовой атаке'], ['vit', 'Здоровье', '+4 к запасу здоровья'], ['dex', 'Скорострельность', '−1% к базовой паузе между выстрелами']] as const;
+  return <details className="market-odds" data-notice-keys="level:">
+    <summary>Тренировка <span className={fp > 0 ? 'text-[#f2b544]' : 'text-[#cbbdaf]'}>{fp > 0 ? `Очки: ${fp}` : 'Постоянные бонусы'}</span></summary>
+    <div className="space-y-2 px-3 pb-3">
+      <NoticeMark match="level:" />
+      <p className="text-xs text-[#cbbdaf]">Уровень {p.level} · {p.level >= 30 ? 'максимум' : `${p.xp}/${xpNeed(p.level)} опыта`}<br />Бонусы действуют на всех героев. За новый уровень — 1 очко.</p>
+      {attrs.map(([key, name, detail]) => <div key={key} className="flex items-center gap-2 rounded-md bg-[#27232b] px-2 py-1">
+        <div className="min-w-0 flex-1"><b className="text-sm">{name} · {p.attr[key]}/15</b><p className="text-xs text-[#cbbdaf]">{detail}</p></div>
+        <button className="btn-sec w-11 shrink-0" disabled={fp <= 0 || p.attr[key] >= 15} aria-label={`Повысить: ${name}`} onClick={() => act(() => { p.attr[key]++; return null; }, 'Тренировка улучшена')}>+1</button>
+      </div>)}
+      <button className="btn-sec w-full" disabled={p.attr.str + p.attr.vit + p.attr.dex === 0} onClick={() => {
+        if (!window.confirm(p.respecs ? 'Вернуть все очки за 120 монет?' : 'Вернуть все очки бесплатно?')) return;
+        act(() => { if (p.respecs && p.coins < 120) return 'Не хватает монет'; if (p.respecs) p.coins -= 120; p.respecs++; p.attr = { str: 0, vit: 0, dex: 0 }; return null; }, 'Очки возвращены');
+      }}>Вернуть очки · {p.respecs ? '120 монет' : 'бесплатно'}</button>
+    </div>
+  </details>;
+}
+
 function HeroTab({ p, act, onShop }: { p: Profile; act: Act; onShop: () => void }) {
   const [text, setText] = useState('');
-  const fp = freePoints(p);
-  const attrs: [keyof Profile['attr'], string, string][] = [['str', 'ATK', '+2% урона'], ['vit', 'HP', '+4 HP'], ['dex', 'ATK SPD', '+1% скорости атаки']];
   return (<>
     <HeroRoster p={p} act={act} onShop={onShop} />
-    <Card>
-      <div className="flex items-center gap-2.5">
-        <img src="./assets/spr/hero.png" alt="" className="h-14 w-14 [image-rendering:pixelated]" />
-        <div className="flex-1">
-          <Title right={`пунктов: ${fp}`}>Уровень профиля {p.level} <NoticeMark match="level:" /></Title>
-          <div className="h-1.5 rounded bg-[#27232b]"><div className="h-full rounded bg-[#7fe0c0]" style={{ width: `${p.level >= 30 ? 100 : (p.xp / xpNeed(p.level)) * 100}%` }} /></div>
-          <div className="mt-0.5 text-[10.5px] text-[#6f675f]">{p.level >= 30 ? `✦ ${p.mastery % 1000} / 1000` : `${p.xp} / ${xpNeed(p.level)} опыта`}</div>
-        </div>
-      </div>
-      {attrs.map(([k, n, d]) => (
-        <div key={k} className="mt-1.5 flex items-center gap-2">
-          <div className="flex-1"><div className="text-[12.5px] font-semibold">{n} <span className="text-[#6f675f]">{p.attr[k]}/15</span></div><div className="text-[10.5px] text-[#a59d92]">{d}</div></div>
-          <button aria-label={`Повысить ${n}`} className="btn-primary !min-h-[36px] w-11" disabled={fp <= 0 || p.attr[k] >= 15} onClick={() => act(() => { p.attr[k]++; return null; }, `${n} +1`)}>+</button>
-        </div>
-      ))}
-      <button className="btn-sec mt-2 w-full !min-h-[36px] text-[12px]" onClick={() => act(() => {
-        if (p.respecs > 0) { if (p.coins < 120) return 'Не хватает монет'; p.coins -= 120; }
-        p.respecs++; p.attr = { str: 0, vit: 0, dex: 0 }; return null;
-      }, 'Сброшено')}>Сброс очков {p.respecs ? '· 120' : '· бесплатно'}</button>
-    </Card>
-    <SkinShop p={p} act={act} />
     <EngravingCard p={p} act={act} />
     <Card>
       <Title>Настройки</Title>
@@ -661,7 +668,9 @@ function Compare({ p, it }: { p: Profile; it: Item }) {
 function SkinPreview({ s }: { s: Skin }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
-    const cv = ref.current!; const g = cv.getContext('2d')!; let raf = 0; let t = 0; let last = performance.now();
+    const cv = ref.current!; const g = cv.getContext('2d')!;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { g.clearRect(0, 0, 300, 90); drawArrow(g, 150, 45, 0, s); return; }
+    let raf = 0; let t = 0; let last = performance.now();
     const parts: { x: number; y: number; vx: number; vy: number; t: number; c: string }[] = [];
     const loop = (now: number) => {
       const dt = Math.min(0.05, (now - last) / 1000); last = now; t += dt; raf = requestAnimationFrame(loop);
@@ -682,32 +691,22 @@ function SkinPreview({ s }: { s: Skin }) {
 }
 
 function SkinShop({ p, act }: { p: Profile; act: Act }) {
-  const [sel, setSel] = useState(p.trail); const s = skinOf(sel); const own = skinOwned(p, s.id); const featOk = skinFeatOk(p, s);
+  const [sel, setSel] = useState(p.trail); const [confirming, confirm] = useState(false); const s = skinOf(sel); const own = skinOwned(p, s.id); const featOk = skinFeatOk(p, s);
   const [rn, rc] = RAR[s.rar];
-  return (
-    <Card>
-      <Title right={<span className="text-[#6fbf73]">♥ +{collectionHp(p)}</span>}>Стрелы <NoticeMark match={`skin:${s.id}`} /></Title>
-      <div className="rounded-lg p-1.5" style={{ background: `linear-gradient(135deg, ${rc}33, #121014 70%)`, boxShadow: `inset 0 0 0 1px ${rc}66` }}>
-        <SkinPreview s={s} />
-        <div className="mt-1 flex items-center justify-between">
-          <div><div className="font-display text-[15px]" style={{ color: rc }}>{s.name}</div><div className="text-[10px] uppercase tracking-wider" style={{ color: rc }}>{rn}{s.rar ? ` · ♥ +${s.rar * 2}` : ''}</div></div>
-          {p.trail === s.id ? <span className="text-[13px] text-[#6fbf73]">✓</span>
-            : own ? <button className="btn-primary !min-h-[36px] px-4 text-[13px]" onClick={() => act(() => buyTrail(p, s.id), `✓ ${s.name}`)}>Надеть</button>
-            : featOk ? <button className="btn-primary !min-h-[36px] px-3 text-[13px]" onClick={() => act(() => buyTrail(p, s.id), `✦ ${s.name}!`)}><Cost c={[['coin', s.price.coins], ['dust', s.price.dust]]} /></button>
-            : <span className="flex items-center gap-1 text-[11px] text-[#a59d92]">🔒 <Ico n={s.feat!.icon} s={14} />{s.feat!.cur(p)}/{s.feat!.need}</span>}
-        </div>
-        <p className="mt-0.5 text-[11px] leading-snug text-[#a59d92]">{s.fx}{s.feat && !own ? ` · ${s.feat.goal}: ${s.feat.need}` : ''}</p>
-      </div>
-      <div className="mt-1.5 grid grid-cols-6 gap-1">{SKINS.map((k) => { const c = RAR[k.rar][1]; return (
-        <button key={k.id} aria-label={k.name} onClick={() => setSel(k.id)}
-          className={`relative flex h-11 items-center justify-center rounded-md bg-[#27232b] ${sel === k.id ? 'ring-2' : ''}`} style={{ boxShadow: `inset 0 -3px 0 ${c}`, ['--tw-ring-color' as string]: c }}>
-          <span className="h-1.5 w-6 rounded" style={{ background: k.c, boxShadow: k.rar >= 2 ? `0 0 6px ${k.c}` : undefined, opacity: skinOwned(p, k.id) ? 1 : 0.35 }} />
-          {!skinOwned(p, k.id) && <span className="absolute right-0.5 top-0 text-[9px]">🔒</span>}
-          <span className="absolute -left-1 top-0"><NoticeMark match={`skin:${k.id}`} compact /></span>
-          {p.trail === k.id && <span className="absolute bottom-0.5 right-0.5 text-[9px] text-[#6fbf73]">✓</span>}
-        </button>); })}</div>
-    </Card>
-  );
+  const affordable = p.coins >= s.price.coins && p.dust >= s.price.dust;
+  const cost = `${s.price.coins} монет · ${s.price.dust} пыли`;
+  return <section className="market-skins" style={{ borderColor: rc }}>
+    <div className="market-intro-skin"><div><p className="market-kicker">КОЛЛЕКЦИЯ СТРЕЛ</p><h2 className="font-display" style={{ color: rc }}>{s.name}</h2></div><span>Коллекция · +{collectionHp(p)} здоровья</span></div>
+    <div className="market-preview" style={{ borderColor: rc }}><SkinPreview s={s} /></div>
+    <div className="market-skin-list" role="group" aria-label="Выбрать облик">{SKINS.map((k) => <button key={k.id} aria-pressed={sel === k.id} onClick={() => { setSel(k.id); confirm(false); }} style={{ borderBottomColor: RAR[k.rar][1] }}>
+      <span aria-hidden="true" style={{ color: k.c }}>➶</span><b>{k.name}</b>{p.trail === k.id && <small>Надет</small>}<NoticeMark match={`skin:${k.id}`} compact />
+    </button>)}</div>
+    <div className="market-skin-info"><b style={{ color: rc }}>{rn}{s.rar && !own ? ` · +${s.rar * 2} здоровья в коллекцию` : ''}</b><p>{s.fx}</p>
+      {!own && !featOk && s.feat && <p>{s.feat.goal}: {s.feat.cur(p)} / {s.feat.need}</p>}
+    </div>
+    {p.trail === s.id ? <p className="market-note text-[#a3d9a3]">✓ Облик используется</p> : own ? <button className="btn-primary w-full" onClick={() => act(() => buyTrail(p, s.id), 'Облик надет')}>Надеть</button> : confirming && featOk ? <div className="grid grid-cols-2 gap-2"><button className="btn-sec" onClick={() => confirm(false)}>Отмена</button><button className="btn-primary" disabled={!affordable} onClick={() => { confirm(false); act(() => buyTrail(p, s.id), 'Облик куплен и надет'); }}>Подтвердить</button></div> : <button className="btn-primary w-full" disabled={!featOk || !affordable} onClick={() => confirm(true)}>Купить · {cost}</button>}
+    {!own && featOk && !affordable && <p className="market-note">Не хватает ресурсов для покупки</p>}
+  </section>;
 }
 
 /** Журнал мастерства: после 30-го уровня опыт открывает гравировки — руны вокруг героя в бою. */

@@ -3,8 +3,8 @@ import { useState, type CSSProperties } from 'react';
 import { Check, ChevronDown, Gem, LockKeyhole, Target } from 'lucide-react';
 import { type Profile } from './model';
 import {
-  HEROES, HERO_IDS, MAX_HERO_RANK, RARITIES, SPEC_RANK, equipHero, heroBuild, heroEffect, heroFocus,
-  heroPortrait, heroProgress, rankGoal, rankShardCost, rankUpHero, setHeroFocus,
+  HEROES, HERO_BASE, HERO_IDS, MAX_HERO_RANK, RARITIES, SPEC_RANK, equipHero, heroBuild, heroEffect,
+  heroPortrait, heroProgress, rankGoal, rankShardCost, rankUpHero,
   specializeHero, unlockHero, type HeroId,
 } from './heroes';
 import './hero-roster.css';
@@ -26,22 +26,20 @@ function HeroDetail({ p, id, act, onShop }: { p: Profile; id: HeroId; act: Act; 
   const build = heroBuild(p, id);
   const { xp, open, shards } = heroProgress(p, id);
   const rarity = RARITIES[hero.rarity];
-  const focus = heroFocus(p);
-  const tracked = focus === id;
   const equipped = p.activeHero === id;
   const maxed = build.rank === MAX_HERO_RANK;
   const cost = open ? rankShardCost(build.rank) : hero.cost;
   const goal = rankGoal(build.rank);
   const canUnlock = !open && shards >= cost;
   const canRank = open && !maxed && shards >= cost && xp >= goal;
-  const hunt = () => { act(() => setHeroFocus(p, id), `Цель сундука: ${hero.name}`); onShop(); };
+  const hunt = onShop;
   const rank = () => act(() => rankUpHero(p, id), `Получен ранг ${build.rank + 1}`);
   const equip = () => act(() => equipHero(p, id), `Выбран: ${hero.name}`);
   const cta = canUnlock ? { text: 'Открыть героя', action: () => act(() => unlockHero(p, id), `Открыт: ${hero.name}`) }
-    : !open ? { text: 'К сундуку героя', action: hunt }
+    : !open ? { text: 'К сундуку героев', action: hunt }
     : !equipped ? { text: 'Выбрать для боя', action: equip }
     : canRank ? { text: `Повысить до ранга ${build.rank + 1}`, action: rank }
-    : !maxed && shards < cost ? { text: 'К сундуку героя', action: hunt } : null;
+    : !maxed && shards < cost ? { text: 'К сундуку героев', action: hunt } : null;
   return <article className="hr-detail" style={{ '--hero-accent': rarity.color } as CSSProperties}>
     <header className="hr-portrait">
       <img src={heroPortrait(id)} width="720" height="540" alt="" />
@@ -49,15 +47,15 @@ function HeroDetail({ p, id, act, onShop }: { p: Profile; id: HeroId; act: Act; 
       <div className="hr-caption"><span>{rarity.label}</span><h3 className="font-display">{hero.name}</h3><p>{hero.role}</p></div>
     </header>
     <div className="hr-panel">
-      <div className="hr-mission"><Gem size={17} /><b>{!open ? 'Открытие героя' : maxed ? 'Максимальный ранг' : `До ранга ${build.rank + 1}`}</b>{tracked && <span><Target size={13} /> Цель сундука</span>}</div>
+      <div className="hr-mission"><Gem size={17} /><b>{!open ? 'Открытие героя' : maxed ? 'Максимальный ранг' : `До ранга ${build.rank + 1}`}</b></div>
       {!maxed && <Progress label="Осколки" value={shards} goal={cost} />}
       {open && !maxed && <Progress label="Мастерство · за бои этим героем" value={xp} goal={goal} />}
-      {!open && tracked && !canUnlock && <p className="hr-hint">Соберите ещё {cost - shards} оск. Их можно получить только из сундука в магазине.</p>}
+
       {cta && <button type="button" className="btn-primary w-full" onClick={cta.action}>{cta.text}</button>}
       {open && !equipped && canRank && <button type="button" className="btn-sec w-full" onClick={rank}>Повысить до ранга {build.rank + 1}</button>}
-      {open && !maxed && shards < cost && cta?.action !== hunt && <button type="button" className="hr-text-button" onClick={hunt}><Target size={15} /> К сундуку героя</button>}
+      {open && !maxed && shards < cost && cta?.action !== hunt && <button type="button" className="hr-text-button" onClick={hunt}><Target size={15} /> К сундуку героев</button>}
     </div>
-    <div className="hr-skill"><span aria-hidden="true">{hero.sigil}</span><div><small>АВТОМАТИЧЕСКИЙ НАВЫК</small><b>{hero.skill}</b><p>{heroEffect(build)}</p></div></div>
+    <div className="hr-skill"><span aria-hidden="true">{hero.sigil}</span><div><small>АВТОМАТИЧЕСКИЙ НАВЫК</small><b>{hero.skill}</b><p>{heroEffect(build)}</p><p>{HERO_BASE[id].text}</p></div></div>
     {open && <details className="hr-disclosure"><summary>Специализация {build.rank < SPEC_RANK && '· с ранга 3'}<ChevronDown size={16} /></summary>
       <div className="hr-disclosure-body"><p>Выберите одну ветку. Её можно бесплатно сменить между забегами.</p>
       {(['power', 'tempo'] as const).map((spec, i) => <label key={spec} className="hr-branch">

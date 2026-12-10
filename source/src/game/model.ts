@@ -1,4 +1,4 @@
-import { awardHeroMastery, addChestShards, chestInfo, HERO_CHEST_PRICE, migrateHeroes, STARTER, type HeroArchive, type HeroBuild, type HeroId, type HeroProgress } from './heroes';
+import { awardHeroMastery, addChestShards, chestMisses, chestReward, HERO_CHEST_PRICE, heroBuild, HERO_BASE, migrateHeroes, STARTER, type HeroArchive, type HeroBuild, type HeroId, type HeroProgress } from './heroes';
 
 // Модель профиля, предметов, экономики и добычи по кодексу «Колодец погасших маяков» (ред. 1.0).
 
@@ -122,6 +122,7 @@ export interface Profile {
   activeHero: HeroId; heroArchive?: HeroArchive; heroMastery?: Partial<Record<HeroId, HeroProgress>>;
   level: number; xp: number; mastery: number; rng?: number; engraving?: string | null;
   attr: { str: number; vit: number; dex: number }; respecs: number;
+  legendaryChestMisses?: number;
   heroChestMisses?: Partial<Record<HeroId, number>>;
   coins: number; ore: number; dust: number; scrolls: number; seals: number; potions: number; horns: number; leaves: number; pages: number;
   maxHorizon: number; pityArchive: number;
@@ -136,7 +137,7 @@ export interface Profile {
   flags: { gift: boolean; forge: boolean; firstBook: boolean; seenBull: boolean; seenMother?: boolean; seenBell?: boolean };
   stats: { runs: number; wins: number; bossKills: number; kills?: number };
   lastLesson: string;
-  notices?: { key: string; title: string; detail: string; tab?: 'run' | 'forge' | 'school' | 'hero' | 'bestiary' }[];
+  notices?: { key: string; title: string; detail: string; tab?: 'run' | 'forge' | 'school' | 'hero' | 'bestiary' | 'shop' }[];
 }
 
 export const MAX_LEVEL = 30;
@@ -210,6 +211,15 @@ function migrate(p: Profile): Profile {
   for (const s of SCHOOL_IDS) p.books[s] = { ...d.books[s], ...p.books[s] };
   delete p.bookRank; delete p.branch; delete p.notches;
   migrateHeroes(p);
+  if (p.legendaryChestMisses !== undefined || p.heroChestMisses) {
+    p.legendaryChestMisses = chestMisses(p);
+    delete p.heroChestMisses;
+  }
+  p.notices = p.notices?.map((notice) => notice.key.startsWith('skin:') && notice.tab === 'hero'
+    ? { ...notice, tab: 'shop', detail: 'Найди его в разделе «Облики стрел» на вкладке «Магазин».' }
+    : notice.key.startsWith('level:') && notice.tab === 'hero'
+      ? { ...notice, tab: 'run', detail: 'Распредели очки в разделе «Тренировка» на вкладке «Бой».' }
+      : notice);
   return p;
 }
 export function saveProfile(p: Profile) {
@@ -269,7 +279,8 @@ export interface HeroStats {
   crit: number; moveMul: number; pierceMove: boolean; named: string[]; epics: string[]; weapon: string;
 }
 
-export function heroStats(p: Profile): HeroStats {
+export function heroStats(p: Profile, build = heroBuild(p, p.activeHero)): HeroStats {
+  const hero = HERO_BASE[build.id];
   let hp = 120 + p.attr.vit * 4, armor = 0, crit = 0.05, range = 9, as = 0, ms = 0;
   let dmgBonus = p.attr.str * 0.02, pierceMove = false; const named: string[] = []; const epics: string[] = [];
   let w = baseOf('bow');
@@ -288,8 +299,8 @@ export function heroStats(p: Profile): HeroStats {
     if (it.named && NAMED_FX[it.named]) named.push(NAMED_FX[it.named][it.alt ? it.ins ?? 0 : 0][0]);
   }
   return {
-    maxHp: hp + collectionHp(p), armor, dmg: w.dmg! * (1 + dmgBonus), period: w.period! * (1 - p.attr.dex * 0.01),
-    arrowSpeed: w.speed! * (1 + as * 0.02), range, crit: Math.min(0.3, crit), moveMul: Math.min(1.15, 1 + ms * 0.02),
+    maxHp: hp + collectionHp(p) + hero.hp, armor: armor + hero.armor, dmg: w.dmg! * (1 + dmgBonus) * hero.damage, period: w.period! * (1 - p.attr.dex * 0.01) / hero.rate,
+    arrowSpeed: w.speed! * (1 + as * 0.02), range, crit: Math.min(0.3, crit), moveMul: Math.min(1.15, 1 + ms * 0.02) * hero.move,
     pierceMove, named, epics, weapon: w.id,
   };
 }
@@ -439,14 +450,14 @@ const pay = (p: Profile, c: Cost): Err => {
   return null;
 };
 
-export function openHeroChest(p: Profile, id: HeroId): { error: string } | { amount: number; id: HeroId } {
+export function openHeroChest(p: Profile): { error: string } | { amount: number; id: HeroId } {
   const error = pay(p, { coins: HERO_CHEST_PRICE });
   if (error) return { error };
-  const odds = chestInfo(p, id);
-  const state = p.heroChestMisses ??= {};
-  const hit = rnd() * 100 < odds.chance;
-  state[id] = hit ? 0 : odds.misses + 1;
-  return { id, amount: hit ? addChestShards(p, id, odds.amount) : 0 };
+  const misses = chestMisses(p);
+  const { id, amount } = chestReward(misses, rnd(), rnd());
+  p.legendaryChestMisses = id === 'huntress' ? 0 : misses + 1;
+  delete p.heroChestMisses;
+  return { id, amount: addChestShards(p, id, amount) };
 }
 
 export const TROPHY_COST = { coins: 450, material: 6 } as const;

@@ -83,7 +83,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   };
 
   useEffect(() => {
-    const st = heroStats(p);
+    const st = heroStats(p, build);
     const e = new Engine(cv.current!, st, {
       onHud: setHud,
       onClear: (kills) => {
