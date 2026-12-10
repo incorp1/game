@@ -1,3 +1,4 @@
+import { NoticeMark } from './NoticeMark';
 import { useState, type CSSProperties } from 'react';
 import { Check, ChevronDown, Gem, LockKeyhole, Target } from 'lucide-react';
 import { isAtlas, type Profile } from './model';
@@ -95,10 +96,11 @@ export default function HeroRoster({ p, act }: { p: Profile; act: Act }) {
         return <button key={key} type="button" aria-label={`${h.name}: ${equipped ? 'в бою' : record.open ? `ранг ${record.rank}` : 'не открыт'}`} aria-pressed={key === id} onClick={() => setId(key)} style={{ '--hero-accent': RARITIES[h.rarity].color } as CSSProperties} className="hr-thumb">
           <img src={heroPortrait(key, true)} width="160" height="160" alt="" />
           {(equipped || !record.open) && <span className="hr-thumb-status" aria-hidden="true">{equipped ? <Check size={11} /> : <LockKeyhole size={10} />}</span>}
-          <b>{h.short}</b>
+          <b>{h.short}</b><NoticeMark match={`hero:${key}`} compact /><NoticeMark match={`rank:${key}:`} compact />
         </button>;
       })}
     </div>
+    <div className="flex"><NoticeMark match={`hero:${id}`} /><NoticeMark match={`rank:${id}:`} /></div>
     <HeroDetail key={id} p={p} id={id} act={act} />
   </section>;
 }

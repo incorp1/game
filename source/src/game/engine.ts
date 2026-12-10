@@ -44,12 +44,13 @@ export const ENAMES: Record<EType, string> = {
   salt: 'Солевик', moth: 'Мольписец', watcher: 'Щитоносец', root: 'Корневик', binder: 'Переплётчик', bull: 'Шахтный Бык', mother: 'Мать Страниц', copper: 'Медник', bell: 'Звонарь',
 };
 export const ATTACK_NAMES: Record<string, string> = {
-  bellHammer: 'Удар молота Звонаря',
+  bellHammer: 'Удар молота Звонаря', junctionPulse: 'Обвал на развилке',
   contact: 'Касание врага', bossContact: 'Касание босса',
   salt: 'Кирка Солевика', moth: 'Чернильная капля', watcher: 'Рывок Щитоносца', root: 'Корень из-под пола',
   motherFan: 'Веер капель Матери', motherRoot: 'Корни Матери Страниц', bullCharge: 'Рывок Быка', bullStomp: 'Топот Быка', bullBack: 'Обратный рывок Быка', echo: 'Эхо элиты', copper: 'Рикошет Медника', bellToll: 'Звон Звонаря',
 };
 export const LESSONS: Record<string, string> = {
+  junctionPulse: 'Выйди из заштрихованного круга, затем остановись для выстрела.',
   contact: 'Держи дистанцию: активные враги наносят урон при касании.',
   bossContact: 'Не подходи вплотную к боссу, даже когда он не атакует. Оглушённые враги безопасны при касании.',
   salt: 'Солевик поднимает кирку на 0,6 с. Сделай шаг назад — и у тебя 0,9 с на выстрел.',
@@ -71,6 +72,7 @@ export const LESSONS: Record<string, string> = {
 export interface Rect { x: number; y: number; w: number; h: number; hp?: number; leaf?: boolean }
 export interface RoomSpec {
   challenge?: true;
+  challengeVersion?: 2;
   kind: 'fight' | 'elite' | 'boss'; node: number; horizon: number;
   waves: { type: EType; mod?: 'echo' | 'sealed'; x?: number; y?: number }[][]; pillars: Rect[]; route?: Route; seed?: number; name?: string;
 }
@@ -160,6 +162,7 @@ export class Engine {
   private raf = 0; private last = 0; private acc = 0; private running = false; paused = false;
   private spec!: RoomSpec; private pillars: Rect[] = [];
   private nova: { x: number; y: number; t: number; c: string }[] = []; private enemies: Enemy[] = []; private arrows: Arrow[] = []; private shots: Shot[] = []; private hazards: Hazard[] = []; private fx: Fx[] = [];
+  private junctionClock = 0; private pulseClock = 0;
   private waveIdx = 0; private kills = 0; private nextId = 1; private cleared = false; private clearT = 0;
   hero = { regenCd: 0, stopCd: 0, watchCd: 0, echoCd: 0, reloadCd: 0, shotN: 0, frag: false, x: 6, y: 13, vx: 0, vy: 0, hp: 120, max: 120, inv: 0, still: 0, cd: 0, shield: 0, shieldT: 0, run: 0, soleCd: 0, pierceCd: 0, flaskCd: 0, aim: -Math.PI / 2, target: -1, dead: false };
   flask = 1; perks = new Set<string>(); dmgBy: Record<string, number> = {};
@@ -216,6 +219,7 @@ export class Engine {
     this.ability.reset();
     this.spec = spec; this.contactCd = 0; this.roomRandom = rng(spec.seed ?? 1); this.aimEnemy = null; this.aimReady = false; this.shakeT = 0; this.releaseT = 0; this.stanceReady = false; this.focusId = -1; this.focusTime = 0; this.pillars = spec.pillars.map((p) => ({ ...p }));
     this.nova = []; this.enemies = []; this.arrows = []; this.shots = []; this.hazards = []; this.fx = [];
+    this.junctionClock = 0; this.pulseClock = 4;
     this.waveIdx = 0; this.kills = 0; this.cleared = false; this.clearT = 0;
     this.biome = biomeOf(spec.horizon); this.drops = []; this.delayed = []; this.laws = lawsOf(spec.horizon); this.zaps = []; this.parts = []; this.safe = null; this.stopBuff = false;
     Object.assign(this.hero, { x: 6, y: ROWS - 1.8, vx: 0, vy: 0, inv: 0, still: 0, cd: 0, shield: 0, run: 0, target: -1 });
@@ -237,10 +241,10 @@ export class Engine {
         if (dist(x, y, this.hero.x, this.hero.y) >= 3 && !this.inPillar(x, y, r + 0.06) && this.enemies.every((e) => dist(x, y, e.x, e.y) > r + e.r + 0.3)) break;
       }
       const base = { salt: 60, moth: 45, watcher: 90, root: 75, binder: 60, bull: 960, mother: 880, copper: 80, bell: 1040 }[w.type];
-      const max = Math.round(base * hpMul(h) * (elite ? this.spec.challenge ? 2.15 : 2.5 : 1));
+      const max = Math.round(base * hpMul(h) * (this.spec.challengeVersion === 2 ? (elite ? 3 : 1.15) : elite ? (this.spec.challenge ? 2.15 : 2.5) : 1));
       this.enemies.push({
         id: this.nextId++, type: w.type, x, y, r, hp: max, max,
-        st: 'spawn', t: this.laws.includes('bell') ? 3 : 1, cd: (w.type === 'copper' ? 2.4 : 1) + this.roomRandom(), fx: 0, fy: 1, dash: 0, mod: w.mod, elite, shield: 0, attacks: 0,
+        st: 'spawn', t: this.laws.includes('bell') ? 3 : 1, cd: (w.type === 'copper' ? 2.4 : 1) + this.roomRandom(), fx: 0, fy: 1, dash: 0, mod: w.mod, elite, shield: this.spec.challengeVersion === 2 && w.mod === 'sealed' ? 25 : 0, attacks: 0,
         marks: 0, dot: 0, dotT: 0, charges: 0, back: false, ax: 0, ay: 0, hitHero: false, slow: 0, link: 0,
       });
     }
@@ -429,13 +433,28 @@ export class Engine {
     this.updateDrops(dt);
 
     if (!this.cleared) {
-      if (this.enemies.length <= (this.spec.challenge ? 0 : 1) && this.waveIdx < this.spec.waves.length && this.enemies.every((e) => e.st !== 'spawn')) this.spawnWave();
+      if (h.dead) return;
+      if (this.spec.challengeVersion === 2) this.updateJunction(dt);
+      else if (this.enemies.length <= (this.spec.challenge ? 0 : 1) && this.waveIdx < this.spec.waves.length && this.enemies.every((e) => e.st !== 'spawn')) this.spawnWave();
       if (!this.enemies.length && this.waveIdx >= this.spec.waves.length) {
         this.cleared = true; this.shots = []; this.hazards = []; this.clearT = 0.85;
       }
     } else if (this.clearT > 0) {
       this.clearT -= dt; if (this.clearT <= 0 || (this.drops.length === 0 && !this.fx.some((f) => f.reward && f.t > 0.2) && this.clearT < 0.42)) { this.clearT = 0; this.emitHud(); this.cb.onClear(this.kills); }
     }
+  }
+
+  private updateJunction(dt: number) {
+    this.junctionClock += dt;
+    if (this.waveIdx < this.spec.waves.length && (!this.enemies.length || this.junctionClock >= 9 ||
+      (this.junctionClock >= 4 && this.enemies.filter((e) => !e.elite).length === 0))) {
+      this.spawnWave();
+      this.addFx(this.hero.x, this.hero.y - 1.3, 'Вторая волна', '#ffd2a0');
+    }
+    if (!this.enemies.some((e) => e.st !== 'spawn')) return;
+    if ((this.pulseClock -= dt) > 0) return;
+    this.pulseClock = this.waveIdx > 1 ? 3.2 : 4.5;
+    this.hazards.push({ kind: 'circle', x: this.hero.x, y: this.hero.y, r: 1.7, dir: 0, half: 0, t: 1.15, dmg: 25, src: 'junctionPulse' });
   }
 
   private pickTarget(list: Enemy[]): Enemy | null {
@@ -621,7 +640,7 @@ export class Engine {
 
   private hurt(raw: number, src: string) {
     const h = this.hero; if (h.inv > 0 || h.dead || this.cleared) return;
-    let d = raw * dmgMulH(this.spec.horizon);
+    let d = raw * dmgMulH(this.spec.horizon) * (this.spec.challengeVersion === 2 && src !== 'junctionPulse' ? 1.3 : 1);
     const reduction = d > 0 ? this.ability.defend() : 0;
     d = Math.round(d * Math.max(0.55, 100 / (100 + this.stats.armor)) * (1 - reduction / 100));
     if (reduction) this.addFx(h.x + 0.25, h.y - 1.2, '⬡', HEROES.warden.color);
@@ -1231,7 +1250,7 @@ const POOLS: Record<Biome, EType[][]> = {
   bronze: [['copper', 'salt'], ['copper', 'moth', 'watcher'], [], ['copper', 'root', 'watcher'], ['copper', 'binder', 'moth'], [], ['watcher', 'copper', 'root', 'binder'], ['copper', 'moth', 'salt', 'root']],
 };
 
-export function makeRoom(node: number, horizon: number, route: Route = 'standard', runSeed = 0, legacyJunction = false): RoomSpec {
+export function makeRoom(node: number, horizon: number, route: Route = 'standard', runSeed = 0, legacyJunction = false, previousChallenge = false): RoomSpec {
   const kind = NODE_KINDS[node - 1]; const biome = biomeOf(horizon);
   const seed = (runSeed + horizon * 997 + node * 131) >>> 0;
   const random = rng(seed);
@@ -1243,9 +1262,15 @@ export function makeRoom(node: number, horizon: number, route: Route = 'standard
     const pair = ELITE_PAIR[biome];
     if (legacyJunction) return { ...meta, kind: 'elite', name: 'Испытание элиты', waves: [[{ type: pair[0], mod: 'sealed' }], [{ type: pair[1], mod: 'echo' }]], pillars: arrange(TEMPLATES[2]) };
     const w = (type: EType, x: number, y: number, mod?: 'echo' | 'sealed') => ({ type, x: flip ? COLS - x : x, y, mod });
-    return { ...meta, kind: 'elite', challenge: true, name: 'Элитное испытание', pillars: arrange(TEMPLATES[2]), waves: [
+    if (previousChallenge) return { ...meta, kind: 'elite', challenge: true, name: 'Элитное испытание', pillars: arrange(TEMPLATES[2]), waves: [
       [w(pair[0], 3.1, 4.4, 'sealed'), w(biome === 'archive' ? 'binder' : biome === 'salt' ? 'moth' : 'salt', 8.8, 5.5)],
       [w(pair[1], 8.8, 4.3, 'echo'), w('watcher', 3.1, 5.2), w(biome === 'archive' ? 'salt' : 'moth', 6, 2.6)],
+    ] };
+    const lead = { salt: 'watcher', archive: 'root', bronze: 'copper' } as const;
+    const support = { salt: 'moth', archive: 'binder', bronze: 'salt' } as const;
+    return { ...meta, kind: 'elite', challenge: true, challengeVersion: 2, name: 'Элитное испытание', pillars: arrange(TEMPLATES[1]), waves: [
+      [w(lead[biome], 3, 4.5, 'sealed'), w(support[biome], 8.8, 4.5)],
+      [w(biome === 'salt' ? 'moth' : 'watcher', 9.6, 6.2, 'echo'), w('root', 2.2, 6.4), w(biome === 'bronze' ? 'moth' : 'salt', 6, 3)],
     ] };
   }
   if (kind === 'elite') {

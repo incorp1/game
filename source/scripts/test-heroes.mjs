@@ -210,17 +210,48 @@ test('Монеты мобов выпадают примерно в 80% случ�
   const p = newProfile(); assert.equal(rollRoom(p, 'boss', 1, 9, 'salt').r.coins, 70);
 });
 
-test('На развилке две усиленные волны, награда не умножается на число помощников', () => {
+test('Развилка сохраняет прежние версии и бросает награду один раз на комнату', () => {
   for (const h of [1, 5, 9, 25]) {
     const room = makeRoom(6, h, 'standard', 42);
-    assert.ok(room.challenge); assert.deepEqual(room.waves.map((wave) => wave.length), [2, 3]);
+    assert.equal(room.challengeVersion, 2);
+    assert.deepEqual(room.waves.map((wave) => wave.length), [2, 3]);
     assert.ok(room.waves.every((wave) => wave.filter((enemy) => enemy.mod).length === 1));
     assert.equal(makeRoom(6, h, 'standard', 42, true).waves.flat().length, 2);
-    const p = newProfile();
-    const roll = rollRoom(p, 'elite', 5, 6, game.biomeOf(h), room.challenge);
-    assert.equal(roll.r.scrolls, 2); assert.equal(roll.r.items.length, 1); assert.ok(roll.r.items[0].q >= 2);
+    assert.equal(makeRoom(6, h, 'standard', 42, false, true).challengeVersion, undefined);
+    assert.equal(makeRoom(3, h).challengeVersion, undefined);
+  }
+  const p = newProfile(); p.rng = 4171; game.bindRng(p);
+  const results = [0, 0, 0, 0];
+  for (let i = 0; i < 6000; i++) {
+    const roll = rollRoom(p, 'elite', i % 2 ? 5 : 9, 6, 'salt', true);
+    assert.equal(roll.challengeVersion, 2);
+    assert.equal(roll.r.scrolls, 1);
+    assert.equal(roll.r.ore, 2);
+    assert.equal(roll.r.coins, 20);
+    assert.ok(roll.r.items.length <= 1);
+    results[roll.r.items[0]?.q ?? 0]++;
     assert.equal(roll.vis.reduce((a, d) => a + d.coins, 0), roll.r.coins);
   }
+  assert.ok(results[0] / 6000 > 0.67 && results[0] / 6000 < 0.73);
+  assert.equal(results[1], 0);
+  assert.ok(results[2] / 6000 > 0.24 && results[2] / 6000 < 0.30);
+  assert.ok(results[3] / 6000 > 0.023 && results[3] / 6000 < 0.037);
+});
+
+test('Развилка вызывает подкрепление до зачистки и даёт время уйти из обвала', () => {
+  const { eng, hits } = arena({ ...enemy('watcher', 3, 4), elite: true }, 6, 12);
+  Object.assign(eng, { spec: makeRoom(6, 1), waveIdx: 1, junctionClock: 0, pulseClock: 4, fx: [], hazards: [], sound: false });
+  let spawned = false;
+  eng.spawnWave = () => { eng.waveIdx++; spawned = true; };
+  eng.updateJunction(4.1);
+  assert.equal(spawned, true);
+  assert.equal(eng.enemies.length, 1);
+  assert.equal(eng.hazards[0].src, 'junctionPulse');
+  eng.updateHazards(0.65); assert.deepEqual(hits, []);
+  eng.hero.x += 2.1;
+  eng.updateHazards(0.6); assert.deepEqual(hits, []);
+  eng.updateJunction(3.3);
+  eng.updateHazards(1.2); assert.deepEqual(hits, [[25, 'junctionPulse']]);
 });
 
 test('Моб и крупный босс обходят широкую опору, не проходя сквозь неё', () => {

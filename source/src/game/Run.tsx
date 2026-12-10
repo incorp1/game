@@ -2,7 +2,7 @@ import { HEROES, heroBuild, heroEffect, heroFocus, readHeroBuild } from './heroe
 import { useEffect, useRef, useState } from 'react';
 import { Engine, H, W, ROWS, setRows, PERKS, ATTACK_NAMES, LESSONS, makeRoom, NODE_KINDS, loadSprites, perkOptions, type Hud, type RoomSpec } from './engine';
 import { sfx, unlockAudio } from './sfx';
-import { rollRoom, commitRoom, biomeOf, BIOMES, MAX_OPEN_HORIZON, lawsOf, LAWS, contractEvent, schoolPower, SCHOOLS, type Roll, heroStats, mergeReward, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward, type RunSave, isAtlas, ROUTES, findItem, trophyProgress, type Biome } from './model';
+import { rollRoom, commitRoom, biomeOf, BIOMES, MAX_OPEN_HORIZON, lawsOf, LAWS, contractEvent, schoolPower, SCHOOLS, type Roll, heroStats, mergeReward, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward, type RunSave, isAtlas, ROUTES, findItem, JUNCTION_REWARD, MAT_NAME, type Biome } from './model';
 import { skinOf, ENGRAVINGS } from './model';
 import { milestones, collectNotices, type Notice } from './notices';
 
@@ -34,6 +34,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   const [focus] = useState(() => resume?.heroFocus ?? heroFocus(p));
   const hero = HEROES[build.id];
   const roll = useRef<Roll | null>(null);
+  const [startingMaxHorizon] = useState(p.maxHorizon);
   const [horizon] = useState(training ? trainingHorizon ?? p.horizon : resume?.h ?? p.horizon);
   const [route] = useState(() => !training && isAtlas(horizon) ? resume ? resume.route ?? 'standard' : p.route : 'standard');
   const [seed] = useState(() => resume?.seed ?? (Math.random() * 2 ** 32) >>> 0);
@@ -139,7 +140,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
       e.heal(0);
       if (resume.cleared) { nextOverlay(resume.node); }
       else if (resume.node === 6 && junction.current !== 'elite') setOv({ k: junction.current === 'rest' ? 'rest' : 'junction' });
-      else startRoom(makeRoom(resume.node, horizon, route, seed, !!resume.roll && !resume.roll.challenge), resume.roll);
+      else startRoom(makeRoom(resume.node, horizon, route, seed, !!resume.roll && !resume.roll.challenge, !!resume.roll?.challenge && !resume.roll.challengeVersion), resume.roll);
     } else {
       e.flask = 1 + (p.takePotion && !training && p.potions > 0 ? 1 : 0);
       if (e.flask === 2) { p.potions--; saveProfile(p); }
@@ -197,9 +198,10 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   const restHeal = () => { eng.current!.heal(0.3); setOv({ k: 'none' }); advance(6); };
   const restPerk = () => offer(6);
   const restHealAmount = Math.round(hud.max * 0.30);
-  const goal = trophyProgress(p, biome);
-
+  const pendingOpenings = p.notices?.length ?? 0;
+  const openedFloor = p.maxHorizon > startingMaxHorizon;
   const hpPct = (hud.hp / hud.max) * 100;
+  const riskText = hpPct <= 50 ? 'Мало здоровья: лучше выбрать привал.' : hud.flask > 0 ? 'Прибереги зелье на вторую волну.' : 'Зелий нет: ошибка дорого обойдётся.';
   const kind = node === 6 && junction.current === 'elite' ? 'elite' : NODE_KINDS[node - 1];
   useEffect(() => {
     if (!notices.length || ov.k === 'end') return;
@@ -209,7 +211,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   const primaryNotice = notices.find((n) => n.key === 'atlas') ?? notices.find((n) => n.key === 'forge') ?? notices[0];
 
   return (
-    <div ref={root} className="relative flex h-full flex-col bg-[#121014] select-none" style={{ touchAction: 'none' }}
+    <div ref={root} className="relative flex h-full flex-col bg-[#121014] select-none" style={{ touchAction: ov.k === 'none' ? 'none' : 'pan-y' }}
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up}>
       <div className="flex h-[52px] shrink-0 items-center gap-2 px-2 py-1">
         <button aria-label="Пауза" disabled={hud.hp <= 0 || ov.k !== 'none'} onClick={() => setOv({ k: 'pause' })} className="h-11 w-11 shrink-0 rounded-md border border-[#3a3440] bg-[#27232b] text-[#ece6da]">II</button>
@@ -254,7 +256,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
       </div>
 
       {ov.k !== 'none' && (
-        <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/80 p-4">
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/80 p-4" style={{ touchAction: 'pan-y' }}>
           <div className="w-full max-w-[360px] max-h-full overflow-y-auto rounded-lg border border-[#3a3440] bg-[#1d1a20] p-4 text-[#ece6da]">
             {ov.k === 'pause' && (<>
               <h2 className="font-display text-xl">Пауза</h2>
@@ -267,11 +269,19 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
               {!training && <p className="mt-2 text-xs text-[#cbbdaf]">Выход завершит забег. Уже полученная добыча останется у вас.</p>}
             </>)}
             {ov.k === 'junction' && (<>
+              <div className="text-xs font-semibold uppercase tracking-wider text-[#a59d92]">Комната 6 из 9</div>
               <h2 className="font-display text-xl">Развилка</h2>
-              <p className="mt-1 text-sm text-[#cbbdaf]">Один путь до следующей комнаты.</p>
-              <button className="btn-primary mt-3 w-full" onClick={() => { junction.current = 'rest'; snap(6, false); setOv({ k: 'rest' }); }}>Привал · лечение или навык</button>
-              <button className="btn-sec mt-2 w-full" onClick={() => { junction.current = 'elite'; showRoom(6); }}>Элитное испытание · высокий риск</button>
-              <p className="mt-2 text-xs leading-snug text-[#cbbdaf]">Две волны с поддержкой. Без лечения между волнами. За победу — редкая вещь или выше, 2 свитка и выбор умения.</p>
+              <div className="mt-3 rounded-lg border border-[#49574a] bg-[#202820] p-3">
+                <p className="text-sm text-[#d3dfcf]">Восстанови до {restHealAmount} HP или выбери умение.</p>
+                <button className="btn-primary mt-2 w-full" onClick={() => { junction.current = 'rest'; snap(6, false); setOv({ k: 'rest' }); }}>Выбрать привал</button>
+              </div>
+              <div className="mt-2 rounded-lg border border-[#7f5147] bg-[#2c2022] p-3">
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#ffad98]">Высокий риск</p>
+                <p className="mt-1 text-sm">Подкрепление приходит до конца первой волны. Обвал заставляет двигаться.</p>
+                <p className="mt-2 text-xs text-[#e5ccc3]">За победу: {JUNCTION_REWARD.coins} монет, {JUNCTION_REWARD.ore} руды, {JUNCTION_REWARD.scrolls} свиток и выбор умения. Добыча: {JUNCTION_REWARD.gearChance - JUNCTION_REWARD.epicChance}% на редкую вещь, {JUNCTION_REWARD.epicChance}% на эпическую.</p>
+                <p className="mt-2 text-xs text-[#ffad98]">{riskText}</p>
+                <button className="btn-sec mt-2 w-full" onClick={() => { junction.current = 'elite'; showRoom(6); }}>Принять бой с элитой</button>
+              </div>
             </>)}
             {ov.k === 'rest' && (<>
               <h2 className="font-display text-xl">Отдых</h2>
@@ -300,30 +310,23 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
               <h2 className="font-display text-2xl" style={{ color: ov.win ? '#f2b544' : '#d9543f' }}>
                 {training ? (ov.win ? `${BIOMES[biome].boss} повержен(а)` : 'Тренировка окончена') : ov.win ? 'Победа!' : 'Поражение'}
               </h2>
-              {!training && <p className="mt-1 text-sm text-[#a59d92]">{ov.win ? `Открыт этаж ${p.maxHorizon}.` : `Комнат пройдено: ${node - 1} из 9. Добыча сохранена.`}</p>}
-              {!ov.win && ov.src && LESSONS[ov.src] && (
-                <div className="mt-3 rounded border border-[#d9543f]/50 bg-[#d9543f]/10 p-2 text-sm">
-                  <b>{ATTACK_NAMES[ov.src]}:</b> {LESSONS[ov.src]}
-                </div>
-              )}
-              <div className="mt-3 text-sm"><span className="text-[#a59d92]">Больше всего урона: </span>{worst()}</div>
-              <p className="mt-2 text-sm" style={{ color: hero.color }}>{hero.sigil} {hero.name}{training ? ' · без мастерства' : ` · мастерство +${total.heroXp ?? 0}`}</p>
-              {!training && <div className="mt-3"><GainLine r={total} title="Добыча забега" showMastery={false} /></div>}
-              {!training && total.items.length > 0 && (
-                <div className="mt-2 flex flex-wrap gap-1">{total.items.map((it) => (
-                  <span key={it.id} className="rounded border px-1.5 py-0.5 text-xs" style={{ borderColor: Q_COLORS[it.q], color: Q_COLORS[it.q] }}>{itemName(it)} · {Q_NAMES[it.q]}</span>
-                ))}</div>
-              )}
-              {!training && <div className="mt-3 rounded border border-[#3a3440] p-2 text-xs text-[#cbbdaf]">
-                <b className="text-[#f2b544]">{B.legend}</b>
-                <p className="mt-1">{goal.owned ? 'Трофей получен.' : `${goal.blueprint ? 'Чертёж есть' : 'Нужен чертёж «Каменного эха»'} · ${goal.materials ? `ещё ${goal.materials} ед. (${B.matName})` : 'материалы собраны'}${goal.coins ? ` · ещё ${goal.coins} монет` : ''}.`}</p>
-                <button className="btn-sec mt-2 w-full" onClick={() => onHunt(p, biome)}>Источники в бестиарии</button>
+              {!training && <p className="mt-1 text-sm text-[#cbbdaf]">{ov.win ? (openedFloor ? `Открыт этаж ${p.maxHorizon}` : `Этаж ${horizon} пройден`) : `${node - 1} из 9 комнат пройдено · добыча сохранена`}</p>}
+              {!ov.win && ov.src && LESSONS[ov.src] && <div className="mt-3 rounded-md border border-[#804b41] bg-[#2d2022] px-3 py-2 text-sm">
+                <b className="text-[#ffad98]">{ATTACK_NAMES[ov.src]}</b><p className="mt-1 text-[#e5ccc3]">{LESSONS[ov.src]}</p>
               </div>}
-              {!training && <p className="mt-1 text-xs text-[#a59d92]">Навык: {SCHOOLS[p.school].name}{p.books[p.school].rank ? `, ранг ${p.books[p.school].rank}` : ' (не изучена)'}</p>}
-              {!training && notices.length > 0 && <ul className="mt-3 space-y-1 border-l border-[#91714c] pl-2 text-xs" aria-label="Новые открытия">{notices.map((n) => <li key={n.key}><b className="text-[#f2ce93]">{n.title}</b><p className="text-[#cbbdaf]">{n.detail}</p></li>)}</ul>}
-              {total.notes.filter((n) => !n.startsWith('Открыты кузница') && !n.startsWith('Навык «') && !n.startsWith('Чертёж:')).map((n, i) => <p key={i} className="mt-1 text-xs text-[#f2b544]">✦ {n}</p>)}
-              {(training || (!ov.win && node === 9)) && <button className="btn-primary mt-4 w-full" onClick={() => { if (training) retryTraining(); else onTrain(horizon); }}>Тренировать {B.boss === 'Шахтный Бык' ? 'Быка' : 'босса'} · без наград</button>}
-              <button className={`${training || (!ov.win && node === 9) ? 'btn-sec mt-2' : 'btn-primary mt-4'} w-full`} onClick={() => onExit(p)}>На базу</button>
+              {!training && <BattleLoot r={total} />}
+              {!training && pendingOpenings > 0 && <p className="mt-3 text-xs text-[#f2ce93]">✦ Новых событий: {pendingOpenings} · смотри в лагере</p>}
+              <button className="btn-primary mt-4 w-full" onClick={() => onExit(p)}>На базу</button>
+              {(training || (!ov.win && node === 9)) && <button className="btn-sec mt-2 w-full" onClick={() => { if (training) retryTraining(); else onTrain(horizon); }}>Тренировка босса · без наград</button>}
+              <details className="mt-3 border-t border-[#3a3440] text-xs text-[#cbbdaf]">
+                <summary className="flex min-h-11 cursor-pointer items-center gap-2 font-semibold"><span aria-hidden="true">＋</span> Подробнее о бое</summary>
+                <p className="mt-1">Больше всего урона: {worst()}</p>
+                {!training && <><p className="mt-2">{hero.name} · +{total.heroXp ?? 0} мастерства</p>
+                  {total.heroShards && total.shardHero ? <p className="mt-1">+{total.heroShards} оск. · {HEROES[total.shardHero].name}</p> : null}
+                  {!!total.items.length && <ul className="mt-2 space-y-1">{total.items.map((it) => <li key={it.id} style={{ color: Q_COLORS[it.q] }}>{itemName(it)} · {Q_NAMES[it.q]}</li>)}</ul>}
+                  <button className="btn-sec mt-2 w-full" onClick={() => onHunt(p, biome)}>Охота за трофеем</button>
+                </>}
+              </details>
             </>)}
           </div>
         </div>
@@ -332,12 +335,17 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   );
 }
 
-function GainLine({ r, title = 'Комната зачищена', showMastery = true }: { r: Reward; title?: string; showMastery?: boolean }) {
-  const parts = [
-    r.coins && `${r.coins} мон.`, r.ore && `${r.ore} руды`, r.scrolls && `${r.scrolls} свит.`, r.pages && `${r.pages} стр.`,
-    r.horns && `${r.horns} рог`, r.leaves && `${r.leaves} жив. стр.`, r.tongues && `${r.tongues} бронз. язык`, r.potions && `${r.potions} зелье`, r.xp && `${r.xp} опыта`, r.items.length && `${r.items.length} вещ.`,
-    showMastery && !!r.heroXp && `+${r.heroXp} мастерства`,
-    !!r.heroShards && r.shardHero && `+${r.heroShards} оск. · ${HEROES[r.shardHero].name}`,
-  ].filter(Boolean);
-  return <div className="text-xs text-[#a59d92]"><span className="text-[#ece6da]">{title}:</span> {parts.join(' · ') || '—'}</div>;
+function BattleLoot({ r }: { r: Reward }) {
+  const loot: [string, number][] = [
+    ['Монеты', r.coins], ['Руда', r.ore], ['Свитки', r.scrolls], ['Страницы', r.pages],
+    [MAT_NAME.horns, r.horns], [MAT_NAME.leaves, r.leaves], [MAT_NAME.tongues, r.tongues],
+    ['Зелья', r.potions], ['Опыт', r.xp], ['Вещи', r.items.length],
+  ];
+  const earned = loot.filter(([, value]) => value > 0);
+  return <section className="mt-3 rounded-md border border-[#3a3440] bg-[#252129] px-3 py-2">
+    <h3 className="text-sm font-semibold">Добыча забега</h3>
+    {earned.length ? <dl className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">{earned.map(([label, value]) =>
+      <div key={label} className="flex justify-between gap-1 text-[#cbbdaf]"><dt>{label}</dt><dd className="font-semibold tabular-nums text-[#f2ce93]">+{value}</dd></div>)}</dl>
+      : <p className="mt-1 text-xs text-[#cbbdaf]">В этом забеге добычи нет.</p>}
+  </section>;
 }

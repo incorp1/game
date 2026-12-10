@@ -1,11 +1,13 @@
 import HeroRoster from './HeroRoster';
+import { NoticeContext, NoticeMark } from './NoticeMark';
+import { collectNotices, milestones } from './notices';
 import { HEROES, heroArt, heroBuild, heroFocus, heroPortrait, readHeroBuild } from './heroes';
 import * as Dialog from '@radix-ui/react-dialog';
 import './inventory.css';
 import { useState } from 'react';
 import {
   ROUTES, BOW_STYLES, TROPHY_COST, craftTrophy, trophyProgress, type Biome, type Route, type BowStyle, BASES, SLOTS, SLOT_NAMES, SLOT_PROPS, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
-  reforgeItem, REFORGE_COST, MAT_EPIC, craftEpic, craftRelic, setInscription, NAMED_FX, MAT_ICON, MAT_NAME, SCHOOLS, SCHOOL_IDS, schoolPower, CONTRACTS, lawsOf, LAWS, isAtlas, type Mat, type School, craftPotion, craftScroll, craftSeal, temper, temperCost, disassemble, dustValue,
+  reforgeItem, REFORGE_COST, MAT_EPIC, craftEpic, craftRelic, setInscription, NAMED_FX, MAT_ICON, MAT_NAME, SCHOOLS, SCHOOL_IDS, schoolPower, CONTRACTS, lawsOf, LAWS, isAtlas, JUNCTION_REWARD, type Mat, type School, craftPotion, craftScroll, craftSeal, temper, temperCost, disassemble, dustValue,
   sharpInfo, sharpen, bookUpgrade, bookUpgradeCost, bookBind, setBranch, notch, NOTCH, xpNeed, freePoints,
   saveProfile, importProfile, newProfile, biomeOf, BIOMES, type Profile, type Item, type PropKey, type Err, type Slot,
 } from './model';
@@ -61,13 +63,29 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
   const [, force] = useState(0);
   const [msg, setMsg] = useState('');
   const [tip, setTip] = useState<string | null>(null);
+  const [jump, setJump] = useState<{ key: string } | null>(null);
+  const main = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!jump) return;
+    const marker = main.current?.querySelector(`[data-notice-keys~="${CSS.escape(jump.key)}"]`);
+    marker?.scrollIntoView({ block: 'center', inline: 'nearest' });
+    setJump(null);
+  }, [jump]);
   const p = profile;
+  const queued = p.notices ?? [];
+  const dismiss = (keys: string[]) => {
+    p.notices = queued.filter((notice) => !keys.includes(notice.key));
+    saveProfile(p); force((x) => x + 1);
+  };
   const latestNotice = p.notices?.find((notice) => notice.key === 'atlas') ?? p.notices?.[p.notices.length - 1];
   const act: Act = (fn, ok = 'Готово') => {
-    const e = fn(); saveProfile(p); force((x) => x + 1); setMsg(e ?? ok); clearTimeout((window as unknown as { _mt?: number })._mt); (window as unknown as { _mt?: number })._mt = window.setTimeout(() => setMsg(''), 1200);
+    const before = milestones(p);
+    const e = fn();
+    if (typeof e !== 'string') collectNotices(p, before);
+    saveProfile(p); force((x) => x + 1); setMsg(e ?? ok); clearTimeout((window as unknown as { _mt?: number })._mt); (window as unknown as { _mt?: number })._mt = window.setTimeout(() => setMsg(''), 1200);
   };
   return (
-    <TipCtx.Provider value={setTip}>
+    <NoticeContext.Provider value={{ queued, dismiss }}><TipCtx.Provider value={setTip}>
     <div className="relative flex h-full flex-col bg-[#121014] text-[#ece6da]">
       <header className="flex items-center gap-2 px-3 pb-1.5 pt-2">
         <div className="min-w-0 flex-1">
@@ -93,16 +111,17 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
       {pwa.update && (
         <button onClick={applyUpdate} className="mx-2.5 mb-1.5 rounded-md bg-[#f2b544] px-3 py-2 text-[12.5px] font-semibold text-[#121014]">Доступна новая версия — обновить (прогресс сохранится)</button>
       )}
-      <main className="flex-1 space-y-2 overflow-y-auto px-2.5 pb-3">
+      <main ref={main} className="flex-1 space-y-2 overflow-y-auto px-2.5 pb-3">
         {latestNotice && p.notices && <details className="rounded-lg border border-[#554437] bg-[#231c21] text-xs">
           <summary className="flex min-h-11 cursor-pointer items-center gap-2 px-3 font-semibold text-[#f2ce93]"><span aria-hidden="true">✦</span><span>{latestNotice.title}</span><span className="ml-auto shrink-0 font-normal text-[#cbbdaf]" aria-label={`Новых событий: ${p.notices.length}`}>{p.notices.length}</span></summary>
           <ul className="max-h-48 space-y-2 overflow-auto px-3 pb-2">{[...p.notices].reverse().map((notice) => <li key={notice.key} className="border-l border-[#69533c] pl-2">
             <b className="text-[#f2ce93]">{notice.title}</b><p className="mt-0.5 text-[#ded1c4]">{notice.detail}</p>
             {notice.tab && <button className="min-h-11 text-left text-[#f2ce93] underline underline-offset-2" onClick={() => {
-              setTab(notice.tab!); p.notices = p.notices?.filter((n) => n.key !== notice.key); saveProfile(p); force((x) => x + 1);
+              if (notice.key === 'atlas' && !isAtlas(p.horizon)) { p.horizon = 13; saveProfile(p); }
+              setTab(notice.tab!); setJump({ key: notice.key });
             }}>Открыть «{TABS.find(([id]) => id === notice.tab)?.[1]}»</button>}
           </li>)}</ul>
-          <button className="min-h-11 px-3 text-[#cbbdaf] underline underline-offset-2" onClick={() => { p.notices = []; saveProfile(p); force((x) => x + 1); }}>Отметить прочитанным</button>
+          <button className="min-h-11 px-3 text-[#cbbdaf] underline underline-offset-2" onClick={() => { dismiss(queued.map(({ key }) => key)); }}>Отметить прочитанным</button>
         </details>}
 
         {tab === 'run' && <RunTab p={p} onStart={onStart} act={act} onHeroes={() => setTab('hero')} />}
@@ -114,16 +133,18 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
       </main>
       {msg && <div className="pointer-events-none absolute left-1/2 top-12 z-50 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#27232b]/95 px-3 py-1 text-[11.5px] font-semibold shadow ring-1 ring-[#3a3440]">{msg}</div>}
       <nav className="grid grid-cols-6 border-t border-[#2a2530] bg-[#17141a] px-1">
-        {TABS.map(([k, n]) => (
-          <button key={k} aria-label={n} onClick={() => setTab(k)}
+        {TABS.map(([k, n]) => {
+          const count = queued.filter((notice) => notice.tab === k).length;
+          return (
+          <button key={k} aria-label={count ? `${n}, новых: ${count}` : n} aria-current={tab === k ? 'page' : undefined} onClick={() => { setTab(k); if (main.current) main.current.scrollTop = 0; }}
             className={`flex min-h-[52px] flex-col items-center justify-center gap-0.5 ${tab === k ? 'text-[#f2b544]' : 'text-[#6f675f]'}`}>
-            <span className={`rounded-md p-0.5 ${tab === k ? 'bg-[#f2b544]/15' : 'opacity-70'}`}><Ico n={`tab-${k}`} s={26} /></span>
+            <span className={`relative rounded-md p-0.5 ${tab === k ? 'bg-[#f2b544]/15' : 'opacity-70'}`}><Ico n={`tab-${k}`} s={26} />{count > 0 && <span aria-hidden="true" className="absolute -right-2 -top-0.5 rounded-full bg-[#f2b544] px-1 text-[9px] font-bold leading-4 text-[#121014]">{count > 9 ? '9+' : count}</span>}</span>
             <span className="text-[9.5px] font-semibold leading-none">{n}</span>
           </button>
-        ))}
+        ); })}
       </nav>
     </div>
-    </TipCtx.Provider>
+    </TipCtx.Provider></NoticeContext.Provider>
   );
 }
 
@@ -139,6 +160,7 @@ function RunTab({ p, onStart, act, onHeroes }: { p: Profile; onStart: Start; act
       <div className="text-[10px] uppercase tracking-widest text-[#a59d92]">{B.name}</div>
       <div className="font-display text-[26px] leading-tight text-[#f2b544]">{isAtlas(p.horizon) ? 'Атлас' : 'Этаж'} {p.horizon}</div>
       <div className="text-[12px] text-[#a59d92]">Босс: {B.boss}</div>
+      <div className="flex flex-wrap relative"><NoticeMark match="chapter:" /><NoticeMark match="law:" /></div>
       {laws.map((l) => <div key={l} className="mt-1 max-w-[75%] text-[11px] leading-snug text-[#f2d27a]">⚑ {LAWS[l].name}: {LAWS[l].desc}</div>)}
       <div className="mt-2 flex gap-1 overflow-x-auto pb-0.5">
         {Array.from({ length: p.maxHorizon }, (_, i) => i + 1).map((h) => (
@@ -153,8 +175,9 @@ function RunTab({ p, onStart, act, onHeroes }: { p: Profile; onStart: Start; act
       </button>
       {saved && <p className="mt-2 text-xs text-[#cbbdaf]">В сохранённом забеге: {HEROES[saved.id].name} · ранг {saved.rank}</p>}
       {p.run && <button className="btn-primary mt-3 w-full text-[15px]" onClick={() => act(() => { p.horizon = p.run!.h; onStart(false, true); return null; })}>Продолжить · этаж {p.run.h}, комната {p.run.node}/9</button>}
+      {!isAtlas(p.horizon) && isAtlas(p.maxHorizon) && <div className="relative flex items-center gap-2"><button className="btn-sec mt-2" onClick={() => act(() => { p.horizon = 13; return null; }, 'Атлас 13')}>Перейти в Атлас</button><NoticeMark match="atlas" /></div>}
       {isAtlas(p.horizon) && <fieldset className="mt-3 space-y-1.5">
-        <legend className="mb-1 text-xs font-semibold text-[#f2b544]">Маршрут нового забега</legend>
+        <legend className="mb-1 text-xs font-semibold text-[#f2b544]">Маршрут нового забега <NoticeMark match="atlas" /></legend>
         {(Object.keys(ROUTES) as Route[]).map((id) => <label key={id} className={`flex min-h-11 cursor-pointer items-start gap-2 rounded-md border p-2 text-xs ${p.route === id ? 'border-[#f2b544] bg-[#27232b]' : 'border-[#3a3440] bg-[#1d1a20]'}`}>
           <input className="mt-0.5 accent-[#f2b544]" type="radio" name="atlas-route" checked={p.route === id} onChange={() => act(() => { p.route = id; return null; }, ROUTES[id].name)} />
           <span><b className="text-[#ece6da]">{ROUTES[id].name}</b><br /><span className="text-[#cbbdaf]">{ROUTES[id].risk}</span> <span className="text-[#f2b544]">{ROUTES[id].reward}</span></span>
@@ -318,6 +341,7 @@ function ForgeTab({ p, act }: { p: Profile; act: Act }) {
   const it = findItem(p, sel); const info = it ? sharpInfo(p, it) : null;
   const options = it ? SLOT_PROPS[baseOf(it.base).slot].filter((key) => !it.props.includes(key)) : [];
   return (<>
+    <div className="flex items-center"><NoticeMark match="forge" /></div>
     <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#1d1a20] p-1">
       {([['sharp', 'Заточка'], ['temper', 'Улучшение'], ['craft', 'Крафт']] as const).map(([k, n]) => (
         <button key={k} onClick={() => setMode(k)} className={`h-9 rounded-md text-[12px] font-semibold ${mode === k ? 'bg-[#f2b544] text-[#121014]' : 'text-[#a59d92]'}`}>{n}</button>
@@ -420,14 +444,14 @@ function SchoolTab({ p, act }: { p: Profile; act: Act }) {
     <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#1d1a20] p-1">
       {SCHOOL_IDS.map((k) => (
         <button key={k} onClick={() => setS(k)} className={`h-10 rounded-md text-[12px] font-semibold ${s === k ? 'bg-[#f2b544] text-[#121014]' : 'text-[#a59d92]'}`}>
-          {SCHOOLS[k].name}{p.school === k ? ' ★' : ''}<div className="text-[9.5px] font-normal">{p.books[k].rank ? `ранг ${p.books[k].rank}` : '🔒'}</div></button>
+          {SCHOOLS[k].name}{p.school === k ? ' ★' : ''}<NoticeMark match={`book:${k}`} compact /><div className="text-[9.5px] font-normal">{p.books[k].rank ? `ранг ${p.books[k].rank}` : '🔒'}</div></button>
       ))}
     </div>
     <Card>
       <div className="flex gap-2.5">
         <Ico n="tab-school" s={44} />
         <div className="flex-1">
-          <Title right={bk.rank ? `ранг ${bk.rank}/5` : '🔒'}>Навык «{S.name}»</Title>
+          <Title right={bk.rank ? `ранг ${bk.rank}/5` : '🔒'}>Навык «{S.name}» <NoticeMark match={`book:${s}`} /></Title>
           <p className="text-[12px] text-[#a59d92]">{S.desc(schoolPower(p, s))}</p>
         </div>
       </div>
@@ -486,7 +510,7 @@ function HeroTab({ p, act }: { p: Profile; act: Act }) {
       <div className="flex items-center gap-2.5">
         <img src="./assets/spr/hero.png" alt="" className="h-14 w-14 [image-rendering:pixelated]" />
         <div className="flex-1">
-          <Title right={`пунктов: ${fp}`}>Уровень профиля {p.level}</Title>
+          <Title right={`пунктов: ${fp}`}>Уровень профиля {p.level} <NoticeMark match="level:" /></Title>
           <div className="h-1.5 rounded bg-[#27232b]"><div className="h-full rounded bg-[#7fe0c0]" style={{ width: `${p.level >= 30 ? 100 : (p.xp / xpNeed(p.level)) * 100}%` }} /></div>
           <div className="mt-0.5 text-[10.5px] text-[#6f675f]">{p.level >= 30 ? `✦ ${p.mastery % 1000} / 1000` : `${p.xp} / ${xpNeed(p.level)} опыта`}</div>
         </div>
@@ -535,7 +559,7 @@ function TrophyGuide({ p, biome, act }: { p: Profile; biome: Biome; act: Act }) 
   const b = BIOMES[biome]; const goal = trophyProgress(p, biome);
   const atlas = Array.from({ length: p.maxHorizon }, (_, i) => i + 1).find((h) => isAtlas(h) && biomeOf(h) === biome);
   return <div className="mt-2 space-y-1 rounded border border-[#3a3440] p-2 text-xs text-[#cbbdaf]">
-    <h3 className="font-semibold text-[#f2b544]">Охота: {b.legend}</h3>
+    <h3 className="font-semibold text-[#f2b544]">Охота: {b.legend} <NoticeMark match={`blueprint:${biome}`} /></h3>
     <p>{b.boss} · {b.name}</p>
     <p className="text-[#ece6da]">{NAMED_FX[b.named][0][2]}</p>
     {goal.owned ? <p className="text-[#a5e4ad]">Трофей получен.</p> : <>
@@ -569,6 +593,7 @@ function BestiaryTab({ p, onStart, hunt, act }: { p: Profile; onStart: Start; hu
             <div className="truncate text-[11px] font-semibold">{b.seen ? ENAMES[b.k as keyof typeof ENAMES] : '???'}</div>
             <div className="text-[10.5px] text-[#d9543f]">♥ {b.hp}</div>
           </button>
+          <div><NoticeMark match={`training:${biomeOf(b.h)}`} />{selected?.h !== b.h && hunt !== biomeOf(b.h) && <NoticeMark match={`blueprint:${biomeOf(b.h)}`} />}</div>
           <button aria-label="Тренировка" className="btn-sec mt-1 w-full !min-h-[34px] text-[13px]" disabled={!b.seen} onClick={() => onStart(true, false, b.h)}>{b.seen ? '⚔' : '🔒'}</button>
         </Card>
       ))}
@@ -613,6 +638,7 @@ function DropTable({ b }: { b: ReturnType<typeof biomeOf> }) {
             </div>
           </div>
         ))}
+        <p className="px-1 py-2 text-[#cbbdaf]"><b className="text-[#f2ce93]">Развилка · за победу:</b> {JUNCTION_REWARD.coins} монет, {JUNCTION_REWARD.ore} руды, {JUNCTION_REWARD.scrolls} свиток. Вещь: {JUNCTION_REWARD.gearChance - JUNCTION_REWARD.epicChance}% редкая, {JUNCTION_REWARD.epicChance}% эпическая.</p>
         <div className="grid grid-cols-[auto_repeat(4,1fr)] gap-x-1 gap-y-0.5 rounded bg-[#27232b] p-1.5 text-center text-[11px]">
           <span />{[0, 1, 2, 3].map((q) => <span key={q} className="mx-auto h-2.5 w-2.5 rounded-sm" style={{ background: Q_COLORS[q] }} />)}
           {([['salt', [70, 25, 4.8, 0.2]], [eliteImg, [35, 45, 18, 2]], [bossImg, [0, 60, 35, 5]]] as [string, number[]][]).map(([im, v]) => (<>
@@ -679,7 +705,7 @@ function SkinShop({ p, act }: { p: Profile; act: Act }) {
   const [rn, rc] = RAR[s.rar];
   return (
     <Card>
-      <Title right={<span className="text-[#6fbf73]">♥ +{collectionHp(p)}</span>}>Стрелы</Title>
+      <Title right={<span className="text-[#6fbf73]">♥ +{collectionHp(p)}</span>}>Стрелы <NoticeMark match={`skin:${s.id}`} /></Title>
       <div className="rounded-lg p-1.5" style={{ background: `linear-gradient(135deg, ${rc}33, #121014 70%)`, boxShadow: `inset 0 0 0 1px ${rc}66` }}>
         <SkinPreview s={s} />
         <div className="mt-1 flex items-center justify-between">
@@ -696,6 +722,7 @@ function SkinShop({ p, act }: { p: Profile; act: Act }) {
           className={`relative flex h-11 items-center justify-center rounded-md bg-[#27232b] ${sel === k.id ? 'ring-2' : ''}`} style={{ boxShadow: `inset 0 -3px 0 ${c}`, ['--tw-ring-color' as string]: c }}>
           <span className="h-1.5 w-6 rounded" style={{ background: k.c, boxShadow: k.rar >= 2 ? `0 0 6px ${k.c}` : undefined, opacity: skinOwned(p, k.id) ? 1 : 0.35 }} />
           {!skinOwned(p, k.id) && <span className="absolute right-0.5 top-0 text-[9px]">🔒</span>}
+          <span className="absolute -left-1 top-0"><NoticeMark match={`skin:${k.id}`} compact /></span>
           {p.trail === k.id && <span className="absolute bottom-0.5 right-0.5 text-[9px] text-[#6fbf73]">✓</span>}
         </button>); })}</div>
     </Card>
@@ -708,7 +735,7 @@ function EngravingCard({ p, act }: { p: Profile; act: Act }) {
   const pct = maxed ? (p.mastery % 1000) / 10 : (p.level / 30) * 100;
   return (
     <Card>
-      <Title right={`${open}/${ENGRAVINGS.length}`}>Гравировки</Title>
+      <Title right={`${open}/${ENGRAVINGS.length}`}>Гравировки <NoticeMark match="engraving:" /></Title>
       <div className="mb-1.5 flex items-center gap-2 text-[11px] text-[#a59d92]">
         <span>{maxed ? '✦' : '🔒 30'}</span>
         <div className="h-1.5 flex-1 rounded bg-[#27232b]"><div className="h-full rounded bg-[#b27ad9]" style={{ width: `${open >= ENGRAVINGS.length ? 100 : pct}%` }} /></div>
