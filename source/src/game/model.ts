@@ -135,6 +135,7 @@ export interface Profile {
   flags: { gift: boolean; forge: boolean; firstBook: boolean; seenBull: boolean; seenMother?: boolean; seenBell?: boolean };
   stats: { runs: number; wins: number; bossKills: number; kills?: number };
   lastLesson: string;
+  notices?: { key: string; title: string; detail: string; tab?: 'run' | 'forge' | 'school' | 'hero' | 'bestiary' }[];
 }
 
 export const MAX_LEVEL = 30;
@@ -334,31 +335,45 @@ export function mergeReward(a: Reward, b: Reward): Reward {
 /** Что видно на полу после смерти конкретного врага. */
 export interface DropVis { coins: number; ore: number; xp: number; item?: number; extra?: 'scroll' | 'page' | 'mat' | 'potion' }
 export interface Roll {
-  enc: string; r: Reward; vis: DropVis[]; biome: Biome; kind: 'fight' | 'elite' | 'boss'; shardRoll?: number;
+  enc: string; r: Reward; vis: DropVis[]; biome: Biome; kind: 'fight' | 'elite' | 'boss'; shardRoll?: number; challenge?: true;
   eff: { gift?: boolean; forge?: boolean; firstBook?: boolean; learn?: School; pity?: 'hit' | 'miss' };
 }
 
 /** Предопределяет добычу комнаты на её границе (повторная попытка не перебрасывает). */
-export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: number, node: number, biome: Biome): Roll {
+export const MOB_COIN_CHANCE = 0.8;
+
+export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: number, node: number, biome: Biome, challenge = false): Roll {
   const r = emptyReward(); const vis: DropVis[] = []; const eff: Roll['eff'] = {};
   r.xp = kind === 'boss' ? 75 : 15;
-  const xpEach = Math.max(1, Math.round(r.xp / Math.max(1, kills)));
+  const killXp = (i: number) => Math.floor(r.xp * (i + 1) / kills) - Math.floor(r.xp * i / kills);
+  const mobCoins = (amount: number) => rnd() < MOB_COIN_CHANCE ? amount : 0;
   if (kind === 'fight') {
     for (let i = 0; i < kills; i++) {
-      const d: DropVis = { coins: 2, ore: 0, xp: xpEach }; r.coins += 2;
+      const d: DropVis = { coins: mobCoins(2), ore: 0, xp: killXp(i) }; r.coins += d.coins;
       if (rnd() < 0.2) { r.ore++; d.ore = 1; }
       if (rnd() < 0.02) { const it = genItem(p, 'enemy'); r.items.push(it); d.item = it.q; }
       vis.push(d);
     }
-    if (node === 2 && !p.flags.gift) { eff.gift = true; r.coins += 40; r.scrolls += 1; r.notes.push('Подарок: 40 монет и свиток заточки'); vis[vis.length - 1].extra = 'scroll'; }
+    if (node === 2 && !p.flags.gift) { eff.gift = true; r.coins += 40; r.scrolls += 1; r.notes.push('Подарок: 40 монет и свиток заточки'); if (vis.length) { vis[vis.length - 1].extra = 'scroll'; vis[vis.length - 1].coins += 40; } }
   } else if (kind === 'elite') {
     for (let i = 0; i < kills; i++) {
-      const d: DropVis = { coins: 15, ore: 2, xp: xpEach, extra: 'scroll' };
-      r.coins += 15; r.ore += 2; r.scrolls += 1;
+      // На развилке гарантированная добыча выдаётся за всю комнату, не за каждого помощника.
+      if (challenge) { const coins = mobCoins(3); r.coins += coins; vis.push({ coins, ore: 0, xp: killXp(i) }); continue; }
+      const d: DropVis = { coins: mobCoins(15), ore: 2, xp: killXp(i), extra: 'scroll' };
+      r.coins += d.coins; r.ore += 2; r.scrolls += 1;
       if (rnd() < 0.25) { const it = genItem(p, 'elite'); r.items.push(it); d.item = it.q; }
       if (rnd() < 0.25) r.pages++;
       if (rnd() < 0.1) r.potions++;
       vis.push(d);
+    }
+    if (challenge) {
+      r.coins += 30; r.ore += 4; r.scrolls += 2;
+      const it = genItem(p, 'elite');
+      if (it.q < 2) { it.q = 2; it.props = rollProps(baseOf(it.base).slot, 2); }
+      r.items.push(it);
+      const last = vis[vis.length - 1];
+      if (last) { last.coins += 30; last.ore = 4; last.item = it.q; last.extra = 'scroll'; }
+      r.notes.push('Элитное испытание: редкая вещь или выше и два свитка.');
     }
     if (!p.flags.forge) { eff.forge = true; r.notes.push('Открыты кузница и разбор'); }
   } else {
@@ -381,7 +396,7 @@ export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: nu
     }
     vis.push({ coins: 70, ore: 6, xp: r.xp, item: top, extra: 'mat' });
   }
-  return { enc: `${Date.now().toString(36)}-${Math.floor(rnd() * 1e9).toString(36)}`, r, vis, biome, kind, eff, shardRoll: kind === 'fight' ? undefined : rnd() };
+  return { enc: `${Date.now().toString(36)}-${Math.floor(rnd() * 1e9).toString(36)}`, r, vis, biome, kind, eff, challenge: challenge ? true : undefined, shardRoll: kind === 'fight' ? undefined : rnd() };
 }
 
 function savedShardRoll(roll: Roll): number {

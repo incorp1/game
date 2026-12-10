@@ -62,6 +62,7 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
   const [msg, setMsg] = useState('');
   const [tip, setTip] = useState<string | null>(null);
   const p = profile;
+  const latestNotice = p.notices?.find((notice) => notice.key === 'atlas') ?? p.notices?.[p.notices.length - 1];
   const act: Act = (fn, ok = 'Готово') => {
     const e = fn(); saveProfile(p); force((x) => x + 1); setMsg(e ?? ok); clearTimeout((window as unknown as { _mt?: number })._mt); (window as unknown as { _mt?: number })._mt = window.setTimeout(() => setMsg(''), 1200);
   };
@@ -93,6 +94,17 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
         <button onClick={applyUpdate} className="mx-2.5 mb-1.5 rounded-md bg-[#f2b544] px-3 py-2 text-[12.5px] font-semibold text-[#121014]">Доступна новая версия — обновить (прогресс сохранится)</button>
       )}
       <main className="flex-1 space-y-2 overflow-y-auto px-2.5 pb-3">
+        {latestNotice && p.notices && <details className="rounded-lg border border-[#554437] bg-[#231c21] text-xs">
+          <summary className="flex min-h-11 cursor-pointer items-center gap-2 px-3 font-semibold text-[#f2ce93]"><span aria-hidden="true">✦</span><span>{latestNotice.title}</span><span className="ml-auto shrink-0 font-normal text-[#cbbdaf]" aria-label={`Новых событий: ${p.notices.length}`}>{p.notices.length}</span></summary>
+          <ul className="max-h-48 space-y-2 overflow-auto px-3 pb-2">{[...p.notices].reverse().map((notice) => <li key={notice.key} className="border-l border-[#69533c] pl-2">
+            <b className="text-[#f2ce93]">{notice.title}</b><p className="mt-0.5 text-[#ded1c4]">{notice.detail}</p>
+            {notice.tab && <button className="min-h-11 text-left text-[#f2ce93] underline underline-offset-2" onClick={() => {
+              setTab(notice.tab!); p.notices = p.notices?.filter((n) => n.key !== notice.key); saveProfile(p); force((x) => x + 1);
+            }}>Открыть «{TABS.find(([id]) => id === notice.tab)?.[1]}»</button>}
+          </li>)}</ul>
+          <button className="min-h-11 px-3 text-[#cbbdaf] underline underline-offset-2" onClick={() => { p.notices = []; saveProfile(p); force((x) => x + 1); }}>Отметить прочитанным</button>
+        </details>}
+
         {tab === 'run' && <RunTab p={p} onStart={onStart} act={act} onHeroes={() => setTab('hero')} />}
         {tab === 'gear' && <GearTab p={p} act={act} />}
         {tab === 'forge' && <ForgeTab p={p} act={act} />}
@@ -541,7 +553,7 @@ function BestiaryTab({ p, onStart, hunt, act }: { p: Profile; onStart: Start; hu
   const bosses = [
     { k: 'bull', hp: 960, seen: p.flags.seenBull, h: 1, text: [LESSONS.bullCharge, LESSONS.bullStomp] },
     { k: 'mother', hp: 880, seen: !!p.flags.seenMother, h: 5, text: [LESSONS.motherFan, LESSONS.motherRoot] },
-    { k: 'bell', hp: 1040, seen: !!p.flags.seenBell, h: 9, text: [LESSONS.bellToll] },
+    { k: 'bell', hp: 1040, seen: !!p.flags.seenBell, h: 9, text: [LESSONS.bellToll, LESSONS.bellHammer] },
   ];
   const list: [string, number][] = [['salt', 60], ['moth', 45], ['watcher', 90], ['root', 75], ['binder', 60], ['copper', 80]];
   const tip = open && (bosses.find((b) => b.k === open)?.text ?? [LESSONS[open]]);
@@ -579,8 +591,8 @@ function DropTable({ b }: { b: ReturnType<typeof biomeOf> }) {
   const bossImg = { salt: 'bull', archive: 'mother', bronze: 'bell' }[b]; const eliteImg = { salt: 'watcher', archive: 'root', bronze: 'copper' }[b];
   type Pair = [string, string][];
   const rows: [string, string, Pair, Pair][] = [
-    ['salt', '×30', [['coin', '2']], [['ore', '20%'], ['tab-gear', '2%']]],
-    [eliteImg, '×2', [['coin', '15'], ['ore', '2'], ['scroll', '1']], [['tab-gear', '25%'], ['page', '25%'], ['potion', '10%']]],
+    ['salt', '×30', [], [['coin', '2 · 80%'], ['ore', '20%'], ['tab-gear', '2%']]],
+    [eliteImg, '×2', [['ore', '2'], ['scroll', '1']], [['coin', '15 · 80%'], ['tab-gear', '25%'], ['page', '25%'], ['potion', '10%']]],
     [bossImg, '👑', [['coin', '70'], ['ore', '6'], [B.matIcon, '1'], ['page', '1'], ['tab-gear', '1']], [['tab-gear', '8% ★'], ['tab-school', '10%']]],
   ];
   return (

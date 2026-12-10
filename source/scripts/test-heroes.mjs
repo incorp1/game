@@ -8,13 +8,14 @@ import { fileURLToPath } from 'node:url';
 
 const out = mkdtempSync(join(tmpdir(), 'kpm-heroes-'));
 const root = fileURLToPath(new URL('..', import.meta.url));
-let game, roster, Engine;
+let game, roster, Engine, makeRoom, milestones, collectNotices;
 try {
-  const result = spawnSync(process.execPath, ['node_modules/typescript/bin/tsc', 'src/game/model.ts', 'src/game/engine.ts', '--target', 'ES2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out], { cwd: root, encoding: 'utf8' });
+  const result = spawnSync(process.execPath, ['node_modules/typescript/bin/tsc', 'src/game/model.ts', 'src/game/engine.ts', 'src/game/notices.ts', '--target', 'ES2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out], { cwd: root, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   game = (await import(join(out, 'model.js'))).default;
   roster = (await import(join(out, 'heroes.js'))).default;
-  ({ Engine } = (await import(join(out, 'engine.js'))).default);
+  ({ Engine, makeRoom } = (await import(join(out, 'engine.js'))).default);
+  ({ milestones, collectNotices } = (await import(join(out, 'notices.js'))).default);
 } finally { rmSync(out, { recursive: true, force: true }); }
 const { newProfile, importProfile, rollRoom, commitRoom, emptyReward, mergeReward } = game;
 const { HeroAbility, HERO_IDS, STARTER, heroOpen, heroBuild, heroProgress, heroFocus, equipHero, specializeHero, setHeroFocus, unlockHero, rankUpHero } = roster;
@@ -142,8 +143,11 @@ test('Рывок Щитоносца достигает зафиксирован�
 });
 
 test('Колонна останавливает рывок и защищает героя даже за тонким укрытием', () => {
-  const e = enemy(); const { eng, hits } = arena(e, 4.38, 6, [{ x: 4, y: 5, w: 0.1, h: 2 }]);
-  eng.position(e, 1, 0, 2.38, 1 / 60); eng.release(e, 1);
+  const e = enemy(); const { eng, hits } = arena(e, 6, 6);
+  eng.position(e, 1, 0, 4, 1 / 60);
+  assert.equal(e.st, 'sig');
+  eng.pillars = [{ x: 4, y: 5, w: 0.1, h: 2 }]; eng.hero.x = 4.38;
+  eng.release(e, 1);
   for (let n = 0; n < 60 && e.st === 'atk'; n++) eng.attackStep(e, 1 / 60, 1);
   assert.equal(e.st, 'stun'); assert.equal(e.t, 1.5); assert.ok(e.x < 3.5); assert.deepEqual(hits, []);
 });
@@ -188,4 +192,67 @@ test('Выстрел запоминает тот же угол, что скор�
     assert.equal(eng.hero.aim, eng.shotAngle);
     assert.ok(Math.abs(Math.atan2(a.vy, a.vx) - eng.shotAngle) < 1e-9);
   }
+});
+
+
+test('Монеты мобов выпадают примерно в 80% случаев, значения на поле совпадают с наградой', () => {
+  for (const kind of ['fight', 'elite']) {
+    const p = newProfile(); p.rng = 42; game.bindRng(p);
+    let hits = 0;
+    for (let i = 0; i < 400; i++) {
+      const roll = rollRoom(p, kind, 7, 3, 'salt');
+      assert.equal(roll.vis.reduce((a, d) => a + d.coins, 0), roll.r.coins);
+      assert.equal(roll.vis.reduce((a, d) => a + d.xp, 0), roll.r.xp);
+      hits += roll.vis.filter((d) => d.coins > 0).length;
+    }
+    assert.ok(hits / 2800 > 0.77 && hits / 2800 < 0.83);
+  }
+  const p = newProfile(); assert.equal(rollRoom(p, 'boss', 1, 9, 'salt').r.coins, 70);
+});
+
+test('На развилке две усиленные волны, награда не умножается на число помощников', () => {
+  for (const h of [1, 5, 9, 25]) {
+    const room = makeRoom(6, h, 'standard', 42);
+    assert.ok(room.challenge); assert.deepEqual(room.waves.map((wave) => wave.length), [2, 3]);
+    assert.ok(room.waves.every((wave) => wave.filter((enemy) => enemy.mod).length === 1));
+    assert.equal(makeRoom(6, h, 'standard', 42, true).waves.flat().length, 2);
+    const p = newProfile();
+    const roll = rollRoom(p, 'elite', 5, 6, game.biomeOf(h), room.challenge);
+    assert.equal(roll.r.scrolls, 2); assert.equal(roll.r.items.length, 1); assert.ok(roll.r.items[0].q >= 2);
+    assert.equal(roll.vis.reduce((a, d) => a + d.coins, 0), roll.r.coins);
+  }
+});
+
+test('Моб и крупный босс обходят широкую опору, не проходя сквозь неё', () => {
+  for (const type of ['salt', 'bell']) {
+    const e = { ...enemy(type, 2, 6), r: type === 'bell' ? 0.85 : 0.36 };
+    const pillar = { x: 4, y: 3.5, w: 2, h: 5 };
+    const { eng } = arena(e, 9, 6, [pillar]);
+    for (let i = 0; i < 530; i++) {
+      eng.steer(e, 9, 6, 2.2, 1 / 60);
+      assert.ok(!eng.inPillar(e.x, e.y, e.r));
+    }
+    assert.ok(Math.hypot(e.x - 9, e.y - 6) < 0.5, JSON.stringify(e));
+  }
+});
+
+test('Звонарь движется, заставляет покинуть прежнюю полосу и фиксирует цель молота', () => {
+  const e = { ...enemy('bell', 2, 3), hp: 1000, max: 1000, r: 0.85 };
+  const { eng, hits } = arena(e, 2, 12);
+  Object.assign(eng, { hazards: [], roomRandom: () => 0.3, sound: false });
+  eng.position(e, 0, 1, 9, 1 / 60);
+  assert.ok(e.y > 3); assert.equal(eng.safe.x, 3); assert.equal(eng.hazards[0].x, 0);
+  eng.updateHazards(1.26); assert.deepEqual(hits, [[22, 'bellToll']]);
+  eng.hazards = []; eng.hero.x = 4; eng.position(e, 0, 1, 9, 1 / 60);
+  assert.equal(eng.hazards[0].src, 'bellHammer'); assert.equal(eng.hazards[0].x, 4);
+  eng.hero.y -= 2.5; eng.updateHazards(1); assert.equal(hits.length, 1);
+});
+
+test('Открытия появляются при пересечении порога, уровни сворачиваются, очередь переживает загрузку', () => {
+  const p = restore(newProfile()); p.maxHorizon = 12; const b = milestones(p);
+  p.maxHorizon = 13; p.level = 2; p.flags.forge = true; p.books.mark.rank = 1;
+  assert.deepEqual(collectNotices(p, b).map((n) => n.key), ['level:2', 'forge', 'atlas', 'book:mark']);
+  const prior = milestones(p); p.level = 3; collectNotices(p, prior);
+  assert.deepEqual(restore(p).notices.map((n) => n.key), ['forge', 'atlas', 'book:mark', 'level:3']);
+  assert.deepEqual(collectNotices(p, milestones(p)), []);
 });
