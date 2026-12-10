@@ -1,6 +1,7 @@
+import { AbilityIcon } from './AbilityIcon';
 import { HEROES, heroBuild, heroEffect, heroFocus, readHeroBuild } from './heroes';
 import { useEffect, useRef, useState } from 'react';
-import { Engine, H, W, ROWS, setRows, PERKS, ATTACK_NAMES, LESSONS, makeRoom, NODE_KINDS, loadSprites, perkOptions, type Hud, type RoomSpec } from './engine';
+import { Engine, H, W, ROWS, setRows, PERKS, PERK_RARITY, ATTACK_NAMES, LESSONS, makeRoom, NODE_KINDS, loadSprites, perkOptions, type Hud, type RoomSpec } from './engine';
 import { sfx, unlockAudio } from './sfx';
 import { rollRoom, commitRoom, biomeOf, BIOMES, MAX_OPEN_HORIZON, lawsOf, LAWS, contractEvent, schoolPower, SCHOOLS, type Roll, heroStats, mergeReward, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward, type RunSave, isAtlas, ROUTES, findItem, JUNCTION_REWARD, MAT_NAME, type Biome } from './model';
 import { skinOf, ENGRAVINGS } from './model';
@@ -33,6 +34,9 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   const [build] = useState(() => resume && !training ? readHeroBuild(resume.hero) : heroBuild(p, p.activeHero));
   const [focus] = useState(() => resume?.heroFocus ?? heroFocus(p));
   const hero = HEROES[build.id];
+  const [schoolBuild] = useState(() => !training && resume?.schoolBuild ? resume.schoolBuild : {
+    id: p.school, power: p.books[p.school].rank > 0 ? schoolPower(p, p.school) : 0, branch: p.books[p.school].branch,
+  });
   const roll = useRef<Roll | null>(null);
   const [startingMaxHorizon] = useState(p.maxHorizon);
   const [horizon] = useState(training ? trainingHorizon ?? p.horizon : resume?.h ?? p.horizon);
@@ -50,7 +54,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   /** Снимок на границе комнаты: приёмы, здоровье и предопределённый дроп. */
   const snap = (n: number, cleared: boolean, t: Reward = totalRef.current) => {
     if (training) return; const e = eng.current!;
-    p.run = { hero: build, heroFocus: focus, h: horizon, route, seed, junction: junction.current, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, flask: e.flask, roll: cleared ? null : roll.current, total: t };
+    p.run = { schoolBuild, hero: build, heroFocus: focus, h: horizon, route, seed, junction: junction.current, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, flask: e.flask, roll: cleared ? null : roll.current, total: t };
     saveProfile(p);
   };
   const startRoom = (spec: RoomSpec, saved?: Roll | null) => {
@@ -62,7 +66,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
     eng.current!.startRoom(spec);
   };
 
-  const offer = (n: number) => setOv({ k: 'perk', opts: perkOptions(taken.current, bowStyle, (seed + n * 268582165) >>> 0) });
+  const offer = (n: number) => setOv({ k: 'perk', opts: perkOptions(taken.current, bowStyle, (seed + n * 268582165) >>> 0, n) });
   const showRoom = (next: number) => {
     setNode(next); nodeRef.current = next; setOv({ k: 'none' });
     startRoom(room(next));
@@ -93,6 +97,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
           return;
         }
         const previous = milestones(p);
+        if (taken.current.has('respite')) e.heal(.05);
         p.stats.kills = (p.stats.kills ?? 0) + kills;
         const kind = encounter.kind;
         const r = commitRoom(p, encounter, build.id, { id: focus, depth: horizon, risky: route !== 'standard' });
@@ -129,10 +134,9 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
         setOv({ k: 'end', win: false, src });
       },
     }, p.shake, build);
-    const book = p.books[p.school];
-    e.school = p.school; e.schoolPow = book.rank > 0 ? schoolPower(p, p.school) : 0; e.branch = book.branch; e.sound = p.sound;
+    e.school = schoolBuild.id; e.schoolPow = schoolBuild.power; e.branch = schoolBuild.branch; e.sound = p.sound;
     e.bowStyle = bowStyle;
-    e.markDmg = p.school === 'mark' ? e.schoolPow : 0;
+    e.markDmg = schoolBuild.id === 'mark' ? e.schoolPow : 0;
     e.trail = p.trail; e.skin = skinOf(p.trail); { const en = ENGRAVINGS.find((x) => x.id === p.engraving); e.engr = en ? { c: en.c, rune: en.rune } : null; } loadSprites(); eng.current = e;
     if (resume && !training) {
       for (const id of resume.perks) e.addPerk(id);
@@ -291,18 +295,20 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
             </>)}
             {ov.k === 'perk' && (<>
               {primaryNotice && <p role="status" className="mb-2 border-l border-[#91714c] pl-2 text-xs text-[#f2ce93]">✦ {primaryNotice.title} <span className="block text-[#cbbdaf]">{primaryNotice.detail}</span></p>}
-              <h2 className="font-display mt-2 text-xl">Выбери умение</h2>
+              <h2 className="font-display mt-2 text-xl">Усиление забега</h2>
               <p className="text-xs text-[#a59d92]">До конца забега.</p>
               <div className="mt-3 space-y-2">
-                {ov.opts.map((o) => (
-                  <button key={o.id} className="w-full rounded-lg border border-[#3a3440] bg-[#27232b] p-3 text-left active:border-[#f2b544]"
+                {ov.opts.map((o) => { const rarity = PERK_RARITY[o.rarity]; return (
+                  <button key={o.id} className="flex w-full items-center gap-2.5 rounded-lg border bg-[#27232b] p-2.5 text-left" style={{borderColor: `${rarity.color}70`}}
                     onClick={() => { taken.current.add(o.id); eng.current!.addPerk(o.id); setOv({ k: 'none' }); advance(nodeRef.current); }}>
-                    <div className="font-semibold text-[#f2b544]">{o.name}</div>
+                    <AbilityIcon icon={o.icon} />
+                    <div className="min-w-0"><span className="block text-[10px] uppercase tracking-wide" style={{ color: rarity.color }}>{rarity.name}</span><div className="font-semibold text-[#f5e4cf]">{o.name}</div>
                     <div className="text-xs text-[#a59d92]">{o.desc}</div>
                     {bowStyle === 'stride' && o.id === 'pierce' && <div className="mt-1 text-xs text-[#f2b544]">Перебежка: заряженный выстрел пробивает двух врагов.</div>}
                     {bowStyle === 'focus' && o.id === 'fracture' && <div className="mt-1 text-xs text-[#f2b544]">Связка с «Пристрелкой».</div>}
+                    </div>
                   </button>
-                ))}
+                ); })}
               </div>
             </>)}
             {(ov.k === 'junction' || ov.k === 'perk' || ov.k === 'rest') && <button className="btn-sec mt-2 w-full" onClick={() => onExit(p)}>На базу · сохранить забег</button>}

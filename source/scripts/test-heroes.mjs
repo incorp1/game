@@ -8,18 +8,60 @@ import { fileURLToPath } from 'node:url';
 
 const out = mkdtempSync(join(tmpdir(), 'kpm-heroes-'));
 const root = fileURLToPath(new URL('..', import.meta.url));
-let game, roster, Engine, makeRoom, milestones, collectNotices;
+let game, roster, Engine, makeRoom, milestones, collectNotices, perkOptions, PERKS;
 try {
   const result = spawnSync(process.execPath, ['node_modules/typescript/bin/tsc', 'src/game/model.ts', 'src/game/engine.ts', 'src/game/notices.ts', '--target', 'ES2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out], { cwd: root, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   game = (await import(join(out, 'model.js'))).default;
   roster = (await import(join(out, 'heroes.js'))).default;
-  ({ Engine, makeRoom } = (await import(join(out, 'engine.js'))).default);
+  ({ Engine, makeRoom, perkOptions, PERKS } = (await import(join(out, 'engine.js'))).default);
   ({ milestones, collectNotices } = (await import(join(out, 'notices.js'))).default);
 } finally { rmSync(out, { recursive: true, force: true }); }
 const { newProfile, importProfile, rollRoom, commitRoom, emptyReward, mergeReward } = game;
 const { HeroAbility, HERO_IDS, STARTER, heroOpen, heroBuild, heroProgress, heroFocus, equipHero, specializeHero, setHeroFocus, unlockHero, rankUpHero } = roster;
 const restore = (p) => importProfile(JSON.stringify(p));
+
+test('На 10-м этаже поздние ранги, закалка и заточка закрыты без списания', () => {
+  const p = newProfile();
+  Object.assign(p, { maxHorizon: 10, coins: 5000, pages: 200, ore: 100, scrolls: 20, dust: 50 });
+  const it = p.items.find((i) => i.id === p.equip.weapon);
+  it.temper = 2; it.sharp = 6; p.books.mark.rank = 3;
+  const before = JSON.stringify(p);
+  assert.match(game.bookUpgrade(p, 'mark'), /13/);
+  assert.match(game.temper(p, it.id), /12/);
+  assert.match(game.sharpen(p, it.id, false).err, /12/);
+  assert.match(game.craftSeal(p), /22/);
+  assert.equal(JSON.stringify(p), before);
+  p.books.mark.rank = 5; p.books.mark.notches = 2; it.sharp = 9; it.temper = 5;
+  const q = restore(p);
+  assert.deepEqual(q.books.mark, p.books.mark);
+  assert.equal(q.items.find((i) => i.id === it.id).sharp, 9);
+  assert.equal(q.items.find((i) => i.id === it.id).temper, 5);
+  assert.match(game.notch(q, 'mark'), /42/);
+});
+
+test('Печать защищает только рискованную заточку и не тратится на гарантии', () => {
+  const p = newProfile(); Object.assign(p, { maxHorizon: 31, coins: 5000, scrolls: 20, seals: 1 });
+  const it = p.items.find((i) => i.id === p.equip.weapon); it.sharp = 9;
+  assert.equal(game.sharpInfo(p, it).floor, 31);
+  p.sharpFails[`${it.id}:10`] = 4;
+  assert.equal(game.sharpen(p, it.id, true).ok, true);
+  assert.equal(it.sharp, 10); assert.equal(p.seals, 1);
+});
+
+test('Выбор усилений детерминирован, предлагает атаку и защиту и не повторяет взятое', () => {
+  const taken = new Set(['hide', 'eye']);
+  for (let i = 0; i < 200; i++) {
+    const seed = Math.imul(i, 2654435761);
+    const options = perkOptions(taken, null, seed, 5);
+    assert.deepEqual(options, perkOptions(taken, null, seed, 5));
+    assert.equal(new Set(options.map((p) => p.id)).size, 3);
+    assert.ok(options.some((p) => p.role === 'attack') && options.some((p) => p.role === 'defense'));
+    assert.ok(options.every((p) => !taken.has(p.id) && p.id !== 'fracture'));
+    assert.ok(options.filter((p) => p.rarity === 'epic').length <= 1);
+  }
+  assert.deepEqual(perkOptions(new Set(PERKS.map((p) => p.id)), null, 1), []);
+});
 
 test('Миграция сохраняет героя, ветку, ранг и незаконченный забег', () => {
   const p = newProfile();

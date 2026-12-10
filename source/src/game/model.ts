@@ -86,28 +86,28 @@ export const ROUTES = {
   ricochet: { name: 'Каменное эхо', risk: 'Тесные проходы и медные стрелки. Их заряды отражаются дважды.', reward: 'Чертёж именного трофея этого биома и +1 материал за победу.' },
   siege: { name: 'Осада', risk: 'Тесные проходы и связка Стража с Переплётчиком, который лечит союзников.', reward: '+2 материала биома за победу.' },
 } as const;
-export interface RunSave { hero?: HeroBuild; heroFocus?: HeroId; junction?: 'elite' | 'rest'; route?: Route; seed?: number; h: number; node: number; cleared: boolean; perks: string[]; hp: number; max: number; flask: number; roll: Roll | null; total: Reward }
+export interface RunSave { schoolBuild?: { id: School; power: number; branch: string | null }; hero?: HeroBuild; heroFocus?: HeroId; junction?: 'elite' | 'rest'; route?: Route; seed?: number; h: number; node: number; cleared: boolean; perks: string[]; hp: number; max: number; flask: number; roll: Roll | null; total: Reward }
 
 export type School = 'mark' | 'echo' | 'watch';
 export const SCHOOL_IDS: School[] = ['mark', 'echo', 'watch'];
 export interface Book { rank: number; branch: string | null; notches: number }
 export const SCHOOLS: Record<School, { name: string; desc: (v: number) => string; notch: string; branches: [string, string, string][] }> = {
   mark: {
-    name: 'Серия', notch: '+2 ATK', desc: (v) => `Каждый 4-й удар по цели: +${v} ATK`,
+    name: 'Серия', notch: '+4 п. п. к урону срабатывания', desc: (v) => `Каждое 4-е прямое попадание по цели: дополнительный урон ${v}% от силы атаки.`,
     branches: [['hunt', 'Охота', 'Бонус каждый 3-й удар; промах сбрасывает.'], ['trail', 'След', 'Счётчик переходит на соседа после убийства.']],
   },
   echo: {
-    name: 'Цепная молния', notch: '+2%', desc: (v) => `Молния в соседа: ${v}% ATK · раз в 3 с`,
-    branches: [['arc', 'Дуга', 'Искра бьёт ещё одну цель за половину урона.'], ['fork', 'Камертон', 'Нет другой цели — искра бьёт основную через 0,6 с. Для боссов.']],
+    name: 'Цепная молния', notch: '+5 п. п. к урону молнии', desc: (v) => `Раз в 2,4 с прямое попадание бьёт до двух соседей: ${v}% ATK первому и половина второму.`,
+    branches: [['arc', 'Дуга', 'Третий сосед получает 35% урона молнии.'], ['fork', 'Камертон', 'Без соседей цель получает 55% урона молнии.']],
   },
   watch: {
-    name: 'Щит', notch: '+2 щит', desc: (v) => `Остановка после бега: щит ${v} · раз в 5 с`,
-    branches: [['bulwark', 'Оплот', 'Щит на 50% прочнее, но движение его снимает.'], ['step', 'Дозорный шаг', 'Щит держится 2 с, даже при отходе.']],
+    name: 'Щит', notch: '+2 к прочности', desc: (v) => `Остановись после 1,5 клетки движения: щит ${v} на 2 с. Перезарядка 4 с.`,
+    branches: [['bulwark', 'Оплот', 'Щит на 35% прочнее, но движение его снимает.'], ['step', 'Дозорный шаг', 'Щит держится 3 с, даже при отходе.']],
   },
 };
 export function schoolPower(p: Profile, s: School) {
   const b = p.books[s]; const r = Math.max(0, b.rank - 1);
-  return s === 'mark' ? 12 + 3 * r + 2 * b.notches : s === 'echo' ? 25 + 3 * r + 2 * b.notches : 10 + 2 * r + 2 * b.notches;
+  return s === 'mark' ? 48 + 5 * r + 4 * b.notches : s === 'echo' ? 82 + 8 * r + 5 * b.notches : 15 + 3 * r + 2 * b.notches;
 }
 
 export const CONTRACTS = [
@@ -379,6 +379,8 @@ export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: nu
   } else {
     const B = BIOMES[biome];
     r.coins += 70; r.ore += 6; r.pages += 1; r[B.mat] += 1;
+    const advancedPages = Math.min(4, Math.floor((p.run?.h ?? p.horizon) / 10));
+    r.pages += advancedPages;
     const it = genItem(p, 'boss'); r.items.push(it);
     let top = it.q;
     if (p.legendTarget) {
@@ -476,17 +478,23 @@ export function reforgeItem(p: Profile, id: string, from: PropKey, to: PropKey):
   it.props = it.props.map((prop, i) => i === index ? to : prop);
   return null;
 }
+export const EPIC_RECIPE = { floor: 10, coins: 550, dust: 20, material: 4 } as const;
+export const RELIC_RECIPE = { floor: 24, coins: 1500, dust: 50, material: 10 } as const;
 export function craftEpic(p: Profile, id: string, mat: Mat = 'horns'): Err {
   const it = findItem(p, id); if (!it || it.q !== 2) return 'Нужна редкая вещь';
-  const e = pay(p, { coins: 250, dust: 15, [mat]: 3 }); if (e) return e;
-  it.q = 3; it.cond = true; it.epic = MAT_EPIC[mat]; it.dust += 15; it.crafted = true; return null;
+  if (p.maxHorizon < EPIC_RECIPE.floor) return `Огранка доступна с этажа ${EPIC_RECIPE.floor}`;
+  const { coins, dust, material } = EPIC_RECIPE;
+  const e = pay(p, { coins, dust, [mat]: material }); if (e) return e;
+  it.q = 3; it.cond = true; it.epic = MAT_EPIC[mat]; it.dust += dust; it.crafted = true; return null;
 }
 /** Реликтовая надпись: вторая переключаемая надпись именной легенды. */
 export function craftRelic(p: Profile, id: string): Err {
   const it = findItem(p, id); if (!it || it.q !== 4 || !it.named) return 'Нужна именная легенда';
+  if (p.maxHorizon < RELIC_RECIPE.floor) return `Надпись доступна с этажа ${RELIC_RECIPE.floor}`;
   const b = Object.values(BIOMES).find((x) => x.named === it.named)!;
-  const e = pay(p, { coins: 900, dust: 45, [b.mat]: 8 }); if (e) return e;
-  it.q = 5; it.alt = true; it.ins = 0; it.dust += 45; it.crafted = true; return null;
+  const { coins, dust, material } = RELIC_RECIPE;
+  const e = pay(p, { coins, dust, [b.mat]: material }); if (e) return e;
+  it.q = 5; it.alt = true; it.ins = 0; it.dust += dust; it.crafted = true; return null;
 }
 export function setInscription(p: Profile, id: string, ins: number): Err {
   const it = findItem(p, id); if (!it?.alt) return 'Нет второй надписи'; it.ins = ins; return null;
@@ -500,9 +508,16 @@ export function buyTrail(p: Profile, id: string): Err {
   }
   p.trail = id; return null;
 }
-export function craftPotion(p: Profile): Err { const e = pay(p, { coins: 20, ore: 1 }); if (e) return e; p.potions++; return null; }
-export function craftScroll(p: Profile): Err { const e = pay(p, { coins: 35, dust: 2 }); if (e) return e; p.scrolls++; return null; }
-export function craftSeal(p: Profile): Err { const e = pay(p, { coins: 60, dust: 4 }); if (e) return e; p.seals++; return null; }
+export const SUPPLY_COST = {
+  potion: { coins: 35, ore: 2 }, scroll: { coins: 75, dust: 3 }, seal: { coins: 260, dust: 12, scrolls: 1 },
+};
+export const SEAL_FLOOR = 22;
+export function craftPotion(p: Profile): Err { const e = pay(p, SUPPLY_COST.potion); if (e) return e; p.potions++; return null; }
+export function craftScroll(p: Profile): Err { const e = pay(p, SUPPLY_COST.scroll); if (e) return e; p.scrolls++; return null; }
+export function craftSeal(p: Profile): Err {
+  if (p.maxHorizon < SEAL_FLOOR) return `Печать доступна с этажа ${SEAL_FLOOR}`;
+  const e = pay(p, SUPPLY_COST.seal); if (e) return e; p.seals++; return null;
+}
 
 /** Перенос закалки на другую вещь того же слота: 80 монет, старая вещь теряет все ступени. */
 export const TRANSFER_COST = 80;
@@ -514,10 +529,19 @@ export function transferTemper(p: Profile, fromId: string, toId: string): Err {
   const e = pay(p, { coins: TRANSFER_COST }); if (e) return e;
   b.temper = a.temper; a.temper = 0; return null;
 }
-export function temperCost(it: Item) { const k = it.temper + 1; return { coins: 50 * k, ore: 4 * k }; }
+const TEMPER = [
+  { floor: 3, coins: 95, ore: 5, catalyst: 0 }, { floor: 7, coins: 230, ore: 13, catalyst: 0 },
+  { floor: 12, coins: 500, ore: 27, catalyst: 2 }, { floor: 19, coins: 950, ore: 46, catalyst: 4 },
+  { floor: 28, coins: 1600, ore: 72, catalyst: 7 },
+];
+export function temperCost(it: Item) { return TEMPER[it.temper]; }
+export function temperMaterials(k: number): Mat { return (['horns', 'leaves', 'tongues'] as const)[Math.max(0, k - 2)]; }
 export function temper(p: Profile, id: string): Err {
   const it = findItem(p, id); if (!it) return 'Нет вещи'; if (it.temper >= 5) return 'Улучшение максимальное';
-  const e = pay(p, temperCost(it)); if (e) return e; it.temper++; return null;
+  const { floor, coins, ore, catalyst } = temperCost(it);
+  if (p.maxHorizon < floor) return `Закалка ${it.temper + 1} доступна с этажа ${floor}`;
+  const e = pay(p, { coins, ore, [temperMaterials(it.temper)]: catalyst }); if (e) return e;
+  it.temper++; return null;
 }
 
 export const DUST = [1, 2, 5, 12, 24, 24];
@@ -528,20 +552,23 @@ export function disassemble(p: Profile, id: string): Err {
   p.dust += dustValue(it); p.items = p.items.filter((i) => i.id !== id); return null;
 }
 
-export interface SharpInfo { target: number; coins: number; scrolls: number; chance: number; fails: number; guaranteeIn: number; rollback: boolean; guaranteed: boolean }
+export interface SharpInfo { target: number; floor: number; coins: number; scrolls: number; chance: number; fails: number; guaranteeIn: number; rollback: boolean; guaranteed: boolean }
 export function sharpInfo(p: Profile, it: Item): SharpInfo | null {
   const target = it.sharp + 1; if (target > 10) return null;
   const fails = p.sharpFails[`${it.id}:${target}`] ?? 0;
-  let coins = 40, scrolls = 1, chance = 1, gAt = 0, rollback = false;
-  if (target >= 4 && target <= 6) { coins = 65; chance = 0.65; gAt = 2; }
-  else if (target >= 7 && target <= 8) { coins = 95; chance = 0.45; gAt = 4; }
-  else if (target >= 9) { coins = 140; scrolls = 2; chance = 0.3; gAt = 6; rollback = true; }
+  const floor = [1, 1, 2, 4, 6, 8, 12, 17, 23, 31][target - 1];
+  const coins = [45, 60, 80, 120, 165, 220, 320, 450, 650, 900][target - 1];
+  const scrolls = target <= 5 ? 1 : target <= 8 ? 2 : target === 9 ? 3 : 4;
+  const chance = [1, 1, 1, 0.72, 0.63, 0.55, 0.44, 0.36, 0.29, 0.22][target - 1];
+  const gAt = target <= 6 ? 2 : target <= 8 ? 3 : 4;
+  const rollback = target === 10;
   const guaranteed = chance >= 1 || fails >= gAt;
-  return { target, coins, scrolls, chance: guaranteed ? 1 : chance, fails, guaranteeIn: guaranteed ? 0 : gAt - fails + 1, rollback, guaranteed };
+  return { target, floor, coins, scrolls, chance: guaranteed ? 1 : chance, fails, guaranteeIn: guaranteed ? 0 : gAt - fails + 1, rollback, guaranteed };
 }
 export function sharpen(p: Profile, id: string, useSeal: boolean): { err: Err; ok?: boolean; msg?: string } {
   const it = findItem(p, id); if (!it) return { err: 'Нет вещи' };
   const info = sharpInfo(p, it); if (!info) return { err: 'Максимальная заточка' };
+  if (p.maxHorizon < info.floor) return { err: `Заточка +${info.target} доступна с этажа ${info.floor}` };
   const seal = useSeal && info.rollback && !info.guaranteed;
   if (seal && p.seals < 1) return { err: 'Нет печати сохранения' };
   const e = pay(p, { coins: info.coins, scrolls: info.scrolls }); if (e) return { err: e };
@@ -557,24 +584,33 @@ export function sharpen(p: Profile, id: string, useSeal: boolean): { err: Err; o
 }
 
 // ——— Школы ———
-export function bookUpgradeCost(p: Profile, s: School) { const r = p.books[s].rank + 1; return { pages: r, coins: 40 * r }; }
+export const BOOK_STUDY = { pages: 3, coins: 100 };
+const BOOK_RANKS = [BOOK_STUDY, { floor: 4, pages: 4, coins: 180 }, { floor: 8, pages: 8, coins: 380 },
+  { floor: 13, pages: 14, coins: 720 }, { floor: 19, pages: 22, coins: 1250 }] as const;
+export function bookUpgradeCost(p: Profile, s: School) { return BOOK_RANKS[p.books[s].rank] as { floor?: number; pages: number; coins: number }; }
 export function bookUpgrade(p: Profile, s: School): Err {
   const b = p.books[s]; if (b.rank === 0) return 'Книга не изучена'; if (b.rank >= 5) return 'Ранг 5 достигнут';
-  const e = pay(p, bookUpgradeCost(p, s)); if (e) return e; b.rank++; return null;
+  const cost = bookUpgradeCost(p, s);
+  if (p.maxHorizon < (cost.floor ?? 1)) return `Ранг ${b.rank + 1} доступен с этажа ${cost.floor}`;
+  const e = pay(p, cost); if (e) return e; b.rank++; return null;
 }
 export function bookBind(p: Profile, s: School): Err {
-  const e = pay(p, { pages: 6, coins: 180 }); if (e) return e;
-  if (p.books[s].rank === 0) p.books[s].rank = 1; else p.pages += 3; return null;
+  if (p.books[s].rank > 0) return 'Навык уже изучен';
+  const e = pay(p, BOOK_STUDY); if (e) return e;
+  p.books[s].rank = 1; return null;
 }
 export function setBranch(p: Profile, s: School, br: string): Err {
+  if (!SCHOOLS[s].branches.some(([id]) => id === br)) return 'Неизвестная специализация';
   const b = p.books[s]; if (b.rank < 3) return 'Специализация на ранге 3'; if (b.branch === br) return null;
   if (b.branch) { const e = pay(p, { pages: 3 }); if (e) return e; }
   b.branch = br; return null;
 }
-export const NOTCH = [{ pages: 2, coins: 80 }, { pages: 4, coins: 160 }, { pages: 6, coins: 240 }];
+export const NOTCH = [{ floor: 24, pages: 26, coins: 1500 }, { floor: 32, pages: 34, coins: 2100 }, { floor: 42, pages: 45, coins: 2900 }];
 export function notch(p: Profile, s: School): Err {
   const b = p.books[s]; if (b.rank < 5) return 'Мастерство после ранга 5'; if (b.notches >= 3) return 'Все насечки сделаны';
-  const e = pay(p, NOTCH[b.notches]); if (e) return e; b.notches++; return null;
+  const cost = NOTCH[b.notches];
+  if (p.maxHorizon < cost.floor) return `Мастерство ${b.notches + 1} доступно с этажа ${cost.floor}`;
+  const e = pay(p, cost); if (e) return e; b.notches++; return null;
 }
 
 // ——— Задания ———

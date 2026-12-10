@@ -90,23 +90,49 @@ interface Shot { x: number; y: number; vx: number; vy: number; dmg: number; src:
 interface Hazard { w?: number; h?: number; label?: string; kind: 'arc' | 'circle' | 'ring' | 'rect'; x: number; y: number; r: number; dir: number; half: number; t: number; dmg: number; src: string; echo?: boolean; R?: number; gap?: number; fired?: boolean; threatened?: boolean }
 interface Fx { x: number; y: number; t: number; text: string; color: string; reward?: 'coin' | 'xp' }
 
-export const PERKS = [
-  { id: 'split', name: 'Раздвоение', desc: 'Две параллельные стрелы летят точно в цель, по 65% урона каждая (130% при попадании обеими). Боковой разнос помогает задеть соседа.' },
-  { id: 'pierce', name: 'Просвет', desc: 'Одно пробитие: второй враг получает 65% урона.' },
-  { id: 'fracture', name: 'Разлом печати', desc: 'Отмеченная цель получает двойной урон по щиту; фронтальная защита Стража пропускает 75% вместо 40%.' },
-  { id: 'sole', name: 'Мягкая подошва', desc: 'Первая остановка после 2 клеток пути даёт щит 8 на 1 с (раз в 4 с).' },
-  { id: 'ember', name: 'Уголь', desc: 'Попадание поджигает: 9 урона за 3 с. Повтор обновляет, не складывает.' },
-  { id: 'string', name: 'Тугая тетива', desc: 'Период атаки −12%.' },
-  { id: 'hide', name: 'Дублёная кожа', desc: '+24 к максимуму здоровья и сразу лечит на 24.' },
-  { id: 'eye', name: 'Зоркий глаз', desc: '+10 п.п. шанса крита (общий предел 30%).' },
-  { id: 'swift', name: 'Лёгкий шаг', desc: '+8% скорости бега (общий предел +15%).' },
+export const PERK_RARITY = {
+  common: { name: 'Обычное', color: '#d0c1af' }, rare: { name: 'Редкое', color: '#8fc5f6' }, epic: { name: 'Эпическое', color: '#dcb2f1' },
+};
+type PerkRole = 'attack' | 'defense' | 'utility';
+type Perk = { id: string; name: string; desc: string; rarity: keyof typeof PERK_RARITY; role: PerkRole; icon: number };
+export const PERKS: Perk[] = [
+  { id: 'swift', name: 'Лёгкий шаг', desc: '+8% скорости бега, общий предел +15%.', rarity: 'common', role: 'utility', icon: 3 },
+  { id: 'string', name: 'Тугая тетива', desc: 'Интервал между выстрелами −12%.', rarity: 'common', role: 'attack', icon: 4 },
+  { id: 'pierce', name: 'Просвет', desc: 'Стрела пробивает врага: следующая цель получает 65% урона.', rarity: 'rare', role: 'attack', icon: 5 },
+  { id: 'eye', name: 'Зоркий глаз', desc: '+10 п. п. к шансу крита, общий предел 30%.', rarity: 'common', role: 'attack', icon: 6 },
+  { id: 'hide', name: 'Дублёная кожа', desc: '+24 к максимуму здоровья и +24 HP сразу.', rarity: 'rare', role: 'defense', icon: 7 },
+  { id: 'ember', name: 'Уголь', desc: 'Поджог наносит 36% ATK за 3 с. Повтор не складывается.', rarity: 'common', role: 'attack', icon: 8 },
+  { id: 'sole', name: 'Мягкая подошва', desc: 'После 2 клеток пути остановка даёт щит 8 на 1 с. Раз в 4 с.', rarity: 'common', role: 'defense', icon: 9 },
+  { id: 'split', name: 'Раздвоение', desc: 'Две параллельные стрелы по 65% урона. Доп. стрела не запускает навык.', rarity: 'epic', role: 'attack', icon: 10 },
+  { id: 'fracture', name: 'Разлом печати', desc: 'В стойке «Пристрелка» отмеченная цель получает двойной урон по щиту; фронтальная броня пропускает 75% вместо 40%.', rarity: 'rare', role: 'attack', icon: 11 },
+  { id: 'respite', name: 'Передышка', desc: 'После зачистки боевой комнаты восстанавливает 5% от максимума HP.', rarity: 'rare', role: 'defense', icon: 12 },
+  { id: 'tonic', name: 'Крепкий настой', desc: 'Зелье лечит 38% вместо 25%. Не добавляет зарядов.', rarity: 'rare', role: 'utility', icon: 13 },
+  { id: 'tempo', name: 'Ответный выстрел', desc: 'После 2 клеток пути первый выстрел сильнее на 30%. Раз в 3 с.', rarity: 'rare', role: 'attack', icon: 14 },
+  { id: 'finisher', name: 'Последняя стрела', desc: '+40% к урону стрел по обычным врагам и элите ниже 30% HP. На боссов не действует.', rarity: 'epic', role: 'attack', icon: 15 },
+  { id: 'resolve', name: 'Стойкость', desc: 'При здоровье ниже 40% входящий урон снижается на 20%.', rarity: 'epic', role: 'defense', icon: 2 },
 ];
 
-export function perkOptions(taken: Set<string>, style: BowStyle | null, seed: number) {
+export function perkOptions(taken: Set<string>, style: BowStyle | null, seed: number, node = 2) {
   const random = rng(seed);
-  const pool = PERKS.filter((perk) => !taken.has(perk.id) && (perk.id !== 'fracture' || style === 'focus'));
-  const combo = style === 'focus' ? 'fracture' : style === 'stride' ? 'pierce' : '';
-  return pool.map((perk) => ({ perk, order: perk.id === combo ? -1 : random() })).sort((a, b) => a.order - b.order).slice(0, 3).map(({ perk }) => perk);
+  const pool = PERKS.filter((p) => !taken.has(p.id) && (p.id !== 'fracture' || style === 'focus'));
+  const epicChance = node >= 6 ? .48 : node >= 3 ? .30 : .14;
+  const rareChance = node >= 5 ? .39 : .34;
+  const pick = (choices: Perk[]) => {
+    const roll = random();
+    const epicAllowed = roll < epicChance && !result.some((p) => p.rarity === 'epic');
+    const tiers = epicAllowed ? ['epic', 'rare', 'common'] : roll < epicChance + rareChance ? ['rare', 'common'] : ['common', 'rare'];
+    const tier = tiers.find((r) => choices.some((p) => p.rarity === r)) ??
+      (!result.some((p) => p.rarity === 'epic') ? 'epic' : undefined);
+    const eligible = choices.filter((p) => p.rarity === tier);
+    return eligible[Math.floor(random() * eligible.length)];
+  };
+  const result: Perk[] = [];
+  for (const match of [(p: Perk) => p.role === 'attack', (p: Perk) => p.role === 'defense', () => true]) {
+    const perk = pick(pool.filter((p) => !result.includes(p) && match(p))) ?? pick(pool.filter((p) => !result.includes(p)));
+    if (perk) result.push(perk);
+  }
+  // Если сохранённый забег уже выбрал почти весь пул, не скрываем последние варианты.
+  return result.length ? result : pool.slice(0, 3);
 }
 
 export interface Hud { hp: number; max: number; shield: number; flask: number; flaskCd: number; alive: number; ability?: { charge: number; active: boolean }; boss?: { hp: number; max: number } }
@@ -167,6 +193,7 @@ export class Engine {
   hero = { regenCd: 0, stopCd: 0, watchCd: 0, echoCd: 0, reloadCd: 0, shotN: 0, frag: false, x: 6, y: 13, vx: 0, vy: 0, hp: 120, max: 120, inv: 0, still: 0, cd: 0, shield: 0, shieldT: 0, run: 0, soleCd: 0, pierceCd: 0, flaskCd: 0, aim: -Math.PI / 2, target: -1, dead: false };
   flask = 1; perks = new Set<string>(); dmgBy: Record<string, number> = {};
   school: string = 'mark'; schoolPow = 0; laws: Law[] = []; sound = true; flaskUsed = false; wallKills = 0;
+  private tempoReady = false; private tempoCd = 0;
   private charged = false; private zaps: Zap[] = [];
   private parts: { x: number; y: number; vx: number; vy: number; t: number; c: string }[] = [];
   bowStyle: BowStyle | null = null;
@@ -212,13 +239,15 @@ export class Engine {
   heal(frac: number) { this.hero.hp = Math.min(this.hero.max, this.hero.hp + Math.round(this.hero.max * frac)); this.emitHud(); }
   useFlask(): boolean {
     const h = this.hero; if (this.flask <= 0 || h.hp >= h.max || h.flaskCd > 0 || h.dead) return false;
-    this.flask--; this.flaskUsed = true; h.flaskCd = 4; this.heal(0.25); this.addFx(h.x, h.y - 0.6, `+${Math.round(h.max * 0.25)}`, '#6fbf73'); return true;
+    this.flask--; this.flaskUsed = true; h.flaskCd = 4; const healing = this.perks.has('tonic') ? 0.38 : 0.25;
+    const hp = h.hp; this.heal(healing); this.addFx(h.x, h.y - 0.6, `+${h.hp - hp}`, '#6fbf73'); return true;
   }
 
   startRoom(spec: RoomSpec) {
     this.ability.reset();
     this.spec = spec; this.contactCd = 0; this.roomRandom = rng(spec.seed ?? 1); this.aimEnemy = null; this.aimReady = false; this.shakeT = 0; this.releaseT = 0; this.stanceReady = false; this.focusId = -1; this.focusTime = 0; this.pillars = spec.pillars.map((p) => ({ ...p }));
     this.nova = []; this.enemies = []; this.arrows = []; this.shots = []; this.hazards = []; this.fx = [];
+    this.tempoReady = false; this.tempoCd = 0;
     this.junctionClock = 0; this.pulseClock = 4;
     this.waveIdx = 0; this.kills = 0; this.cleared = false; this.clearT = 0;
     this.biome = biomeOf(spec.horizon); this.drops = []; this.delayed = []; this.laws = lawsOf(spec.horizon); this.zaps = []; this.parts = []; this.safe = null; this.stopBuff = false;
@@ -373,7 +402,7 @@ export class Engine {
 
   private update(dt: number) {
     const h = this.hero; if (h.dead) return;
-    this.ability.tick(dt);
+    this.ability.tick(dt); this.tempoCd = Math.max(0, this.tempoCd - dt);
     h.inv = Math.max(0, h.inv - dt); h.cd = Math.max(0, h.cd - dt); h.flaskCd = Math.max(0, h.flaskCd - dt);
     h.soleCd -= dt; h.pierceCd -= dt; h.watchCd -= dt; h.echoCd -= dt; h.reloadCd -= dt; h.regenCd -= dt; h.stopCd -= dt;
     this.zaps = this.zaps.filter((z) => (z.t -= dt) > 0);
@@ -401,9 +430,10 @@ export class Engine {
       if (h.frag && h.shield > 0) { h.shield = 0; h.shieldT = 0; } h.frag = false;
     } else {
       if (h.still === 0 && h.run >= 2 && this.perks.has('sole') && h.soleCd <= 0) { this.giveShield(8, 1); h.soleCd = 4; }
-      if (h.still === 0 && h.run >= 2 && this.school === 'watch' && this.schoolPow > 0 && h.watchCd <= 0) {
+      if (h.still === 0 && h.run >= 2 && this.perks.has('tempo') && this.tempoCd <= 0) this.tempoReady = true;
+      if (h.still === 0 && h.run >= 1.5 && this.school === 'watch' && this.schoolPow > 0 && h.watchCd <= 0) {
         const bul = this.branch === 'bulwark';
-        this.giveShield(Math.round(this.schoolPow * (bul ? 1.5 : 1)), this.branch === 'step' ? 2 : 1); h.watchCd = 5; h.frag = bul;
+        h.frag = this.giveShield(Math.round(this.schoolPow * (bul ? 1.35 : 1)), this.branch === 'step' ? 3 : 2) && bul; h.watchCd = 4;
         this.addFx(h.x, h.y - 0.8, 'дозор', '#7fb3d9');
       }
       if (h.still === 0 && h.run >= 2 && this.stats.pierceMove && h.pierceCd <= 0) h.pierceCd = -99;
@@ -477,12 +507,14 @@ export class Engine {
     const stance = stride ? 1.30 : marked ? 1.18 : 1;
     this.stanceReady = false;
     const base = st.dmg * stance * dmgCrit(crit) * (this.charged ? 1.2 : 1) * (this.stopBuff ? 1.25 : 1); this.charged = false; this.stopBuff = false;
+    const amp = this.tempoReady ? 1.3 : 1;
+    if (this.tempoReady) { this.tempoReady = false; this.tempoCd = 3; }
     const ang = Math.atan2(t.y - h.y, t.x - h.x); h.aim = this.shotAngle = ang;
     const pierce = (this.perks.has('pierce') ? (stride ? 2 : 1) : 0) + (h.pierceCd === -99 ? 1 : 0);
     if (h.pierceCd === -99) h.pierceCd = 4;
     const mk = (a: number, mul: number): Arrow => ({
       x: h.x, y: h.y, vx: Math.cos(a) * st.arrowSpeed, vy: Math.sin(a) * st.arrowSpeed, dist: 0,
-      dmg: base * mul, crit, pierce, hit: new Set(), target: t.id, ranged: 0, fracture: marked && this.perks.has('fracture'),
+      dmg: base * mul * amp, crit, pierce, hit: new Set(), target: t.id, ranged: 0, fracture: marked && this.perks.has('fracture'),
     });
     const main = mk(ang, this.perks.has('split') ? 0.65 : 1);
     main.heroBonus = this.ability.volley();
@@ -535,37 +567,40 @@ export class Engine {
       const dot = (a.vx * e.fx + a.vy * e.fy) / Math.hypot(a.vx, a.vy);
       if (dot < -0.2) { dmg *= a.fracture && e.id === a.target ? 0.75 : 0.4; if (this.sound) sfx('block'); }
     }
-    if (this.markDmg > 0 && a.ranged === 0) {
+    if (this.perks.has('finisher') && !isBoss(e.type) && e.hp < e.max * .30) dmg *= 1.4;
+    if (this.markDmg > 0 && a.ranged === 0 && a.hit.size === 1) {
       e.marks++; const need = this.branch === 'hunt' ? 3 : 4;
-      if (e.marks % need === 0) { dmg += this.markDmg; this.addFx(e.x + 0.3, e.y - 0.9, 'БОНУС', '#f2b544'); }
+      if (e.marks % need === 0) { dmg += this.stats.dmg * this.markDmg / 100; this.addFx(e.x + 0.3, e.y - 0.9, 'БОНУС', '#f2b544'); }
     }
-    if (this.perks.has('ember')) { e.dot = 9; e.dotT = 3; }
+    if (this.perks.has('ember')) { e.dot = this.stats.dmg * .36; e.dotT = 3; }
     if (e.type === 'binder' && e.st === 'sig') { e.st = 'rec'; e.t = 0.6; e.cd = 6; e.link = 0; this.addFx(e.x, e.y - 1, 'ЛЕЧЕНИЕ СОРВАНО', '#f2b544'); }
     const nm = this.stats.named;
     if (a.crit && nm.includes('critReload') && this.hero.reloadCd <= 0) { this.hero.cd = 0; this.hero.reloadCd = 3; this.addFx(this.hero.x, this.hero.y - 0.8, 'отдача', '#f2b544'); }
     if (this.bowStyle === 'focus' && e.id === a.target) { this.focusId = e.id; this.focusTime = 2.5; }
     this.damageEnemy(e, dmg, a.crit, a.fracture && e.id === a.target ? 2 : 1);
-    if (a.ranged === 0) this.spark(e, a.dmg);
+    if (a.ranged === 0 && a.hit.size === 1) this.spark(e);
   }
 
-  /** Навык «Отзвук» и именные эффекты бронзы. */
-  private spark(e: Enemy, dmg0: number) {
+  private spark(e: Enemy) {
     const h = this.hero, nm = this.stats.named;
-    if (this.school === 'echo' && this.schoolPow > 0) {
-      if (h.echoCd > 0) return; h.echoCd = 3;
-      const dmg = (dmg0 * this.schoolPow) / 100;
-      const others = this.enemies.filter((o) => o !== e && o.st !== 'spawn' && dist(o.x, o.y, e.x, e.y) <= 3)
+    if (this.school === 'echo' && this.schoolPow > 0 && h.echoCd <= 0) {
+      const dmg = this.stats.dmg * this.schoolPow / 100;
+      const others = this.enemies.filter((o) => o !== e && o.st !== 'spawn' && dist(o.x, o.y, e.x, e.y) <= 4.5)
         .sort((p, q) => dist(p.x, p.y, e.x, e.y) - dist(q.x, q.y, e.x, e.y));
-      if (others[0]) {
-        this.zap(e, others[0], dmg);
-        if (this.branch === 'arc' && others[1]) this.zap(others[0], others[1], dmg / 2);
-      } else if (this.branch === 'fork') {
-        const ex = e.x, ey = e.y;
-        this.delayed.push({ t: 0.6, fn: () => { if (this.enemies.includes(e)) this.zap({ x: ex, y: ey - 1.2 } as Enemy, e, dmg); } });
+      if (others.length) {
+        h.echoCd = 2.4;
+        const scales = this.branch === 'arc' ? [1, .5, .35] : [1, .5];
+        scales.forEach((scale, i) => { if (others[i]) this.zap(others[i - 1] ?? e, others[i], dmg * scale); });
+        this.bellFx();
+      } else if (this.branch === 'fork' && this.enemies.includes(e)) {
+        h.echoCd = 2.4;
+        this.zap({ ...e, y: e.y - 1.2 }, e, dmg * .55);
+        this.bellFx();
       }
-      this.bellFx();
-    } else if (nm.includes('bellDmg') || nm.includes('bellShield')) {
-      h.shotN++; if (h.shotN % 5 === 0) this.bellFx();
+    } else if (this.school !== 'echo' || this.schoolPow === 0) {
+      if (nm.includes('bellDmg') || nm.includes('bellShield')) {
+        h.shotN++; if (h.shotN % 5 === 0) this.bellFx();
+      }
     }
   }
   private zap(from: Enemy, to: Enemy, dmg: number) {
@@ -636,11 +671,12 @@ export class Engine {
     this.drops = this.drops.filter((p) => !p.got);
   }
 
-  private giveShield(v: number, t: number) { const h = this.hero; if (v >= h.shield) { h.shield = v; h.shieldT = t; } }
+  private giveShield(v: number, t: number) { const h = this.hero; if (v < h.shield) return false; h.shield = v; h.shieldT = t; h.frag = false; return true; }
 
   private hurt(raw: number, src: string) {
     const h = this.hero; if (h.inv > 0 || h.dead || this.cleared) return;
     let d = raw * dmgMulH(this.spec.horizon) * (this.spec.challengeVersion === 2 && src !== 'junctionPulse' ? 1.3 : 1);
+    if (h.hp < h.max * .40 && this.perks.has('resolve')) d *= .8;
     const reduction = d > 0 ? this.ability.defend() : 0;
     d = Math.round(d * Math.max(0.55, 100 / (100 + this.stats.armor)) * (1 - reduction / 100));
     if (reduction) this.addFx(h.x + 0.25, h.y - 1.2, '⬡', HEROES.warden.color);

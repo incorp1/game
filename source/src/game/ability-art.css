@@ -1,0 +1,7 @@
+.ability-icon{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;flex:none;border:1px solid #756049;border-radius:5px;padding:2px;background:#171215;box-shadow:inset 0 0 0 1px #30252a}
+.ability-sprite{display:block;width:100%;height:100%;background-image:url('./ability-atlas.webp');background-size:400% 400%;border-radius:3px}
+.skill-book{border:1px solid #564239;border-radius:9px;background:#1e191d;overflow:hidden}
+.skill-book-heading{background:linear-gradient(100deg,#352821,#211b20);padding:14px 12px 12px;border-bottom:1px solid #564239}
+.skill-book-row{display:flex;align-items:center;gap:9px;width:100%;min-height:58px;padding:6px 9px;border-bottom:1px solid #3e3439;text-align:left;color:#eae0d4;background:#231d22}
+.skill-book-row[aria-pressed=true]{background:#362a25;box-shadow:inset 3px 0 #f2b544}
+.skill-book-row:focus-visible{outline:2px solid #f2b544;outline-offset:-2px}

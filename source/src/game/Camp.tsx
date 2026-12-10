@@ -1,3 +1,4 @@
+import { AbilityIcon } from './AbilityIcon';
 import HeroRoster from './HeroRoster';
 import { NoticeContext, NoticeMark } from './NoticeMark';
 import { collectNotices, milestones } from './notices';
@@ -7,7 +8,7 @@ import './inventory.css';
 import { useState } from 'react';
 import {
   ROUTES, BOW_STYLES, TROPHY_COST, craftTrophy, trophyProgress, type Biome, type Route, type BowStyle, BASES, SLOTS, SLOT_NAMES, SLOT_PROPS, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
-  reforgeItem, REFORGE_COST, MAT_EPIC, craftEpic, craftRelic, setInscription, NAMED_FX, MAT_ICON, MAT_NAME, SCHOOLS, SCHOOL_IDS, schoolPower, CONTRACTS, lawsOf, LAWS, isAtlas, JUNCTION_REWARD, type Mat, type School, craftPotion, craftScroll, craftSeal, temper, temperCost, disassemble, dustValue,
+  reforgeItem, REFORGE_COST, MAT_EPIC, craftEpic, craftRelic, EPIC_RECIPE, RELIC_RECIPE, setInscription, NAMED_FX, MAT_ICON, MAT_NAME, SCHOOLS, SCHOOL_IDS, schoolPower, BOOK_STUDY, SUPPLY_COST, SEAL_FLOOR, temperMaterials, CONTRACTS, lawsOf, LAWS, isAtlas, JUNCTION_REWARD, type Mat, type School, craftPotion, craftScroll, craftSeal, temper, temperCost, disassemble, dustValue,
   sharpInfo, sharpen, bookUpgrade, bookUpgradeCost, bookBind, setBranch, notch, NOTCH, xpNeed, freePoints,
   saveProfile, importProfile, newProfile, biomeOf, BIOMES, type Profile, type Item, type PropKey, type Err, type Slot,
 } from './model';
@@ -33,7 +34,7 @@ const RES_INFO: Record<string, [string, string, string]> = {
   horn: ['Соляной рог', 'Крафт редких/эпических вещей Штолен.', 'босс Шахтный Бык.'],
   livepage: ['Живая страница', 'Крафт редких/эпических вещей Архива.', 'босс Мать Страниц.'],
   tongue: ['Бронзовый язык', 'Крафт редких/эпических вещей Звонницы.', 'босс Звонарь.'],
-  scroll: ['Свиток заточки', 'Одна попытка заточки любой вещи (+9/+10 — два свитка).', 'каждая элита 1, разовый дар в комнате 2, крафт в Кузне.'],
+  scroll: ['Свиток заточки', 'Одна попытка заточки любой вещи (на поздних ступенях — до четырёх свитков).', 'каждая элита 1, разовый дар в комнате 2, крафт в Кузне.'],
 };
 type Act = (fn: () => Err | string | null, ok?: string) => void;
 
@@ -218,7 +219,7 @@ function RunTab({ p, onStart, act, onHeroes }: { p: Profile; onStart: Start; act
       <Goal icon={B.matIcon} text={`Крафт эпика: ${B.matName}`} v={Math.min(mat, 3)} max={3} />
       <Goal icon="coin" text={trophy ? `${B.legend}: уже в коллекции` : p.legendTarget ? `${B.legend} · гарант через ${12 - pity} побед(ы) в этом биоме или раньше` : `${B.legend} · охота выключена`} v={trophy ? 11 : pity} max={11} />
       <TrophyGuide p={p} biome={b} act={act} />
-      <Goal icon="page" text={book.rank ? `Навык «${SCHOOLS[p.school].name}», ранг ${book.rank + 1}` : `Навык «${SCHOOLS[p.school].name}»: дроп с босса или изучение`} v={book.rank ? Math.min(p.pages, book.rank + 1) : Math.min(p.pages, 6)} max={book.rank ? book.rank + 1 : 6} />
+      {book.rank < 5 && (() => { const next = bookUpgradeCost(p, p.school); return <Goal icon="page" text={book.rank ? `«${SCHOOLS[p.school].name}» · ранг ${book.rank + 1} с этажа ${next.floor}` : `«${SCHOOLS[p.school].name}» · изучение`} v={Math.min(p.pages, next.pages)} max={next.pages} />; })()}
       {p.lastLesson && LESSONS[p.lastLesson] && <p className="mt-1.5 rounded bg-[#d9543f]/10 p-1.5 text-[11.5px] text-[#e8a597]"><b>{ATTACK_NAMES[p.lastLesson]}:</b> {LESSONS[p.lastLesson]}</p>}
     </Card>
   </>);
@@ -343,7 +344,7 @@ function ForgeTab({ p, act }: { p: Profile; act: Act }) {
   return (<>
     <div className="flex items-center"><NoticeMark match="forge" /></div>
     <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#1d1a20] p-1">
-      {([['sharp', 'Заточка'], ['temper', 'Улучшение'], ['craft', 'Крафт']] as const).map(([k, n]) => (
+      {([['sharp', 'Заточка'], ['temper', 'Улучшение'], ['craft', 'Рецепты']] as const).map(([k, n]) => (
         <button key={k} onClick={() => setMode(k)} className={`h-9 rounded-md text-[12px] font-semibold ${mode === k ? 'bg-[#f2b544] text-[#121014]' : 'text-[#a59d92]'}`}>{n}</button>
       ))}
     </div>
@@ -367,9 +368,9 @@ function ForgeTab({ p, act }: { p: Profile; act: Act }) {
             <span className="text-[#a59d92]">При неудаче</span><span className="text-right">{info.rollback && !seal ? <span className="text-[#d9543f]">↓ +{Math.max(8, it.sharp - 1)}</span> : <span className="text-[#6fbf73]">🛡 +{it.sharp}</span>}</span>
             <span className="text-[#a59d92]">Гарантия ступени</span><span className="text-right">{info.guaranteed ? <b className="text-[#6fbf73]">✓</b> : `${info.guaranteeIn} ⟳`}</span>
           </div>
-          {info.rollback && !info.guaranteed && <label className="mt-1.5 flex min-h-11 items-center gap-2 text-[12px]"><input type="checkbox" checked={seal} disabled={!p.seals} onChange={(e) => { setSeal(e.target.checked); setPendingSharp(null); }} /> Печать: сохраняет +{it.sharp} при провале ({p.seals} шт.)</label>}
-          {pendingSharp === `${it.id}:${info.target}` ? <div className="mt-2 rounded border border-[#3a3440] p-2 text-xs">
-            <p>Заточить до +{info.target} за {info.coins} монет и {info.scrolls} свит.? Шанс {Math.round(info.chance * 100)}%.{info.rollback && !info.guaranteed ? seal ? ' Будет потрачена печать.' : ` При провале — откат до +${Math.max(8, it.sharp - 1)}.` : ''}</p>
+          {info.rollback && !info.guaranteed && <label className="mt-1.5 flex min-h-11 items-center gap-2 text-[12px]"><input type="checkbox" checked={seal} disabled={!p.seals} onChange={(e) => { setSeal(e.target.checked); setPendingSharp(null); }} /> Печать сохранения: удержит +{it.sharp} при провале ({p.seals} шт.)</label>}
+          {p.maxHorizon < info.floor ? <p className="mt-3 rounded bg-[#302522] p-2 text-sm text-[#f2ce93]">Откроется на этаже {info.floor}</p> : pendingSharp === `${it.id}:${info.target}` ? <div className="mt-2 rounded border border-[#3a3440] p-2 text-xs">
+            <p>Заточить до +{info.target} за {info.coins} монет и {info.scrolls} свит.? Шанс {Math.round(info.chance * 100)}%.{info.rollback && !info.guaranteed ? seal ? ' Будет потрачена одна печать.' : ` При провале — откат до +${Math.max(8, it.sharp - 1)}.` : ''}</p>
             <div className="mt-2 flex gap-2"><button className="btn-sec flex-1" onClick={() => setPendingSharp(null)}>Отмена</button><button className="btn-primary flex-1" onClick={() => { setPendingSharp(null); act(() => { const r = sharpen(p, it.id, seal); setResult(r.msg ?? r.err ?? ''); return r.err ?? r.msg ?? null; }); }}>Подтвердить</button></div>
           </div> : <button className="btn-primary mt-2 w-full" onClick={() => setPendingSharp(`${it.id}:${info.target}`)}>Точить</button>}
 
@@ -400,9 +401,13 @@ function ForgeTab({ p, act }: { p: Profile; act: Act }) {
               <p className="mt-1 text-[10px] text-[#6f675f]">Старая вещь теряет закалку. Редкость и заточка не переносятся.</p>
             </div>);
         })()}
-        {it.temper < 5 && <button className="btn-primary mt-2 w-full" onClick={() => act(() => temper(p, it.id), 'Улучшено')}>Улучшить · <Cost c={[['coin', temperCost(it).coins], ['ore', temperCost(it).ore]]} /></button>}
-        {it.q === 4 && it.named && (() => { const bm = Object.values(BIOMES).find((x) => x.named === it.named)!; return (
-          <button className="btn-sec mt-1.5 w-full" onClick={() => act(() => craftRelic(p, it.id), 'Реликтовая надпись!')}>→ Реликт · <Cost c={[['coin', 900], ['dust', 45], [bm.matIcon, 8]]} /></button>); })()}
+        {it.temper < 5 && (() => {
+          const cost = temperCost(it);
+          return <div className="mt-2 rounded border border-[#3a3440] p-2">
+            <p className="text-xs text-[#cbbdaf]">Закалка {it.temper + 1}/5 · {cost.catalyst ? `материал босса: ${MAT_NAME[temperMaterials(it.temper)]}` : 'без материала босса'}</p>
+            <button className="btn-primary mt-2 w-full" disabled={p.maxHorizon < cost.floor} onClick={() => act(() => temper(p, it.id), 'Закалено')}>{p.maxHorizon < cost.floor ? `Этаж ${cost.floor}` : 'Закалить'} · <Cost c={[["coin", cost.coins], ["ore", cost.ore], [MAT_ICON[temperMaterials(it.temper)], cost.catalyst]]} /></button>
+          </div>;
+        })()}
       </Card>
     )}
     {mode === 'craft' && p.flags.forge && (<>
@@ -426,44 +431,59 @@ function ForgeTab({ p, act }: { p: Profile; act: Act }) {
           {(['horns', 'leaves', 'tongues'] as const).map((m) => <option key={m} value={m}>{MAT_NAME[m]} · {p[m]}</option>)}
         </select></label>
         <p className="mt-2 text-xs text-[#d4acec]">«{EPICS[MAT_EPIC[mat]][0]}»: {EPICS[MAT_EPIC[mat]][1]}</p>
-        <button className="btn-sec mt-2 min-h-11 w-full" onClick={() => act(() => craftEpic(p, it.id, mat), 'Предмет стал эпическим')}>→ Эпик · <Cost c={[["coin", 250], ["dust", 15], [MAT_ICON[mat], 3]]} /></button>
+        <button className="btn-sec mt-2 min-h-11 w-full" disabled={p.maxHorizon < EPIC_RECIPE.floor} onClick={() => act(() => craftEpic(p, it.id, mat), 'Предмет стал эпическим')}>{p.maxHorizon < EPIC_RECIPE.floor ? `Этаж ${EPIC_RECIPE.floor}` : 'Выполнить огранку'} · <Cost c={[["coin", EPIC_RECIPE.coins], ["dust", EPIC_RECIPE.dust], [MAT_ICON[mat], EPIC_RECIPE.material]]} /></button>
       </Card>}
-      <div className="grid grid-cols-3 gap-1.5">
-        {([['potion', 'Зелье', () => craftPotion(p), [['coin', 20], ['ore', 1]]], ['scroll', 'Свиток', () => craftScroll(p), [['coin', 35], ['dust', 2]]], ['dust', 'Защита', () => craftSeal(p), [['coin', 60], ['dust', 4]]]] as [string, string, () => Err, [string, number][]][]).map(([ic, n, fn, c]) => (
-          <button key={n} className="flex flex-col items-center gap-0.5 rounded-lg bg-[#1d1a20] py-2 text-[11px] active:bg-[#27232b]" onClick={() => act(fn, n)}>
-            <Ico n={ic} s={26} /><span className="font-semibold">{n}</span><Cost c={c} /></button>
+      {it?.q === 4 && it.named && <Card><Title>Реликтовая надпись</Title><p className="text-xs text-[#cbbdaf]">Открывает вторую надпись именного трофея. Заточка и закалка сохраняются.</p>
+        {(() => { const bm = Object.values(BIOMES).find((x) => x.named === it.named)!; return (
+          <button className="btn-sec mt-1.5 w-full" disabled={p.maxHorizon < RELIC_RECIPE.floor} onClick={() => act(() => craftRelic(p, it.id), 'Реликтовая надпись!')}>{p.maxHorizon < RELIC_RECIPE.floor ? `Этаж ${RELIC_RECIPE.floor}` : 'Нанести надпись'} · <Cost c={[["coin", RELIC_RECIPE.coins], ["dust", RELIC_RECIPE.dust], [bm.matIcon, RELIC_RECIPE.material]]} /></button>); })()}
+      </Card>}
+      <Card>
+        <Title>Припасы и расходники</Title>
+        {([
+          ['potion', 'Походное зелье', 'Дополнительное лечение. Включается перед походом.', p.potions, craftPotion, [['coin', SUPPLY_COST.potion.coins], ['ore', SUPPLY_COST.potion.ore]], 1],
+          ['scroll', 'Свиток заточки', 'Расходуется при попытке, даже если она не удалась.', p.scrolls, craftScroll, [['coin', SUPPLY_COST.scroll.coins], ['dust', SUPPLY_COST.scroll.dust]], 1],
+          ['dust', 'Печать сохранения', 'Защищает +9 от отката при попытке получить +10. Включается на вкладке «Заточка».', p.seals, craftSeal, [['coin', SUPPLY_COST.seal.coins], ['dust', SUPPLY_COST.seal.dust], ['scroll', SUPPLY_COST.seal.scrolls]], SEAL_FLOOR],
+        ] as [string, string, string, number, (p: Profile) => Err, [string, number][], number][]).map(([ic, name, desc, owned, craft, cost, floor]) => (
+          <section key={name} className="mt-2 rounded border border-[#3a3440] bg-[#242026] p-2">
+            <div className="flex items-center gap-2"><Ico n={ic} s={25} /><div className="min-w-0 flex-1"><h3 className="text-sm font-semibold">{name} <span className="font-normal text-[#b8a99d]">· {owned} шт.</span></h3><p className="mt-1 text-xs text-[#cbbdaf]">{desc}</p></div></div>
+            <button className="btn-sec mt-2 w-full" disabled={p.maxHorizon < floor} onClick={() => act(() => craft(p), `Создан предмет: ${name}`)}>{p.maxHorizon < floor ? `Этаж ${floor}` : 'Создать'} · <Cost c={cost} /></button>
+          </section>
         ))}
-      </div>
+      </Card>
     </>)}
   </>);
 }
 
+const SCHOOL_ROLE = { mark: 'Одиночная цель', echo: 'Группы врагов', watch: 'Выживание' } as const;
 function SchoolTab({ p, act }: { p: Profile; act: Act }) {
-  const [s, setS] = useState<School>(p.school); const bk = p.books[s]; const S = SCHOOLS[s]; const c = bookUpgradeCost(p, s);
+  const [s, setS] = useState<School>(p.school);
+  const bk = p.books[s]; const S = SCHOOLS[s];
+  const c = bk.rank < 5 ? bookUpgradeCost(p, s) : null;
+  const mastery = NOTCH[bk.notches];
   return (<>
-    <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#1d1a20] p-1">
-      {SCHOOL_IDS.map((k) => (
-        <button key={k} onClick={() => setS(k)} className={`h-10 rounded-md text-[12px] font-semibold ${s === k ? 'bg-[#f2b544] text-[#121014]' : 'text-[#a59d92]'}`}>
-          {SCHOOLS[k].name}{p.school === k ? ' ★' : ''}<NoticeMark match={`book:${k}`} compact /><div className="text-[9.5px] font-normal">{p.books[k].rank ? `ранг ${p.books[k].rank}` : '🔒'}</div></button>
+    <section className="skill-book" aria-label="Книга навыков">
+      <header className="skill-book-heading">
+        <div className="flex items-center justify-between gap-2"><h1 className="font-display text-lg text-[#f4ddb1]">Книга навыков</h1><Res n="page" v={p.pages} /></div>
+        <p className="mt-1 text-xs text-[#cabdb2]">Один активный навык на поход</p>
+      </header>
+      {SCHOOL_IDS.map((k, icon) => (
+        <button key={k} className="skill-book-row" aria-pressed={s === k} onClick={() => setS(k)}>
+          <AbilityIcon icon={icon} />
+          <span className="min-w-0 flex-1"><span className="block text-sm font-semibold">{SCHOOLS[k].name}<NoticeMark match={`book:${k}`} compact /></span><span className="block text-xs text-[#cbbdaf]">{SCHOOL_ROLE[k]}</span></span>
+          <span className="shrink-0 text-right text-xs text-[#f2ce93]">{p.books[k].rank ? `Ранг ${p.books[k].rank}/5` : 'Не изучен'}{p.school === k && p.books[k].rank > 0 && <span className="block text-[#a6d0a1]">Активен</span>}</span>
+        </button>
       ))}
-    </div>
-    <Card>
-      <div className="flex gap-2.5">
-        <Ico n="tab-school" s={44} />
-        <div className="flex-1">
-          <Title right={bk.rank ? `ранг ${bk.rank}/5` : '🔒'}>Навык «{S.name}» <NoticeMark match={`book:${s}`} /></Title>
-          <p className="text-[12px] text-[#a59d92]">{S.desc(schoolPower(p, s))}</p>
-        </div>
+      <div className="p-3">
+        <h2 className="font-display text-[15px] text-[#f2ce93]">{S.name} <NoticeMark match={`book:${s}`} /></h2>
+        <p className="mt-1 text-sm text-[#ded0c4]">{S.desc(schoolPower(p, s))}</p>
+        <div className="my-3 flex gap-1.5" aria-hidden="true">{[1, 2, 3, 4, 5].map((r) => <span key={r} className={`h-1.5 flex-1 rounded ${r <= bk.rank ? 'bg-[#f2b544]' : 'bg-[#453840]'}`} />)}</div>
+        {bk.rank > 0 && p.school !== s && <button className="btn-primary mb-2 w-full" onClick={() => act(() => { p.school = s; return null; }, `Активен навык «${S.name}»`)}>Выбрать для похода</button>}
+        {bk.rank === 0 && <button className="btn-primary w-full" onClick={() => act(() => bookBind(p, s), 'Навык изучен')}>Изучить · <Cost c={[["page", BOOK_STUDY.pages], ["coin", BOOK_STUDY.coins]]} /></button>}
+        {bk.rank > 0 && c && <button className="btn-sec w-full" disabled={p.maxHorizon < (c.floor ?? 1)} onClick={() => act(() => bookUpgrade(p, s), 'Ранг повышен')}>{p.maxHorizon < (c.floor ?? 1) ? `Ранг ${bk.rank + 1} · этаж ${c.floor}` : `Повысить до ${bk.rank + 1}`} · <Cost c={[["page", c.pages], ["coin", c.coins]]} /></button>}
       </div>
-      <div className="mt-2 flex gap-1">{[1, 2, 3, 4, 5].map((r) => <div key={r} className={`h-1.5 flex-1 rounded ${r <= bk.rank ? 'bg-[#f2b544]' : 'bg-[#27232b]'}`} />)}</div>
-      {p.school === s ? <p className="mt-2 text-center text-[13px] text-[#6fbf73]">★</p>
-        : <button className="btn-primary mt-2 w-full" disabled={!bk.rank} onClick={() => act(() => { p.school = s; return null; }, `Активна «${S.name}»`)}>{bk.rank ? '★' : '🔒'}</button>}
-      {bk.rank === 0 && <button className="btn-sec mt-1.5 w-full" onClick={() => act(() => bookBind(p, s), 'Книга изучена')}>📖 <Cost c={[['page', 6], ['coin', 180]]} /></button>}
-      {bk.rank > 0 && bk.rank < 5 && <button className="btn-sec mt-1.5 w-full" onClick={() => act(() => bookUpgrade(p, s), 'Ранг повышен')}>▲ {bk.rank + 1} · <Cost c={[['page', c.pages], ['coin', c.coins]]} /></button>}
-      <div className="mt-1 flex justify-end text-[12px] font-semibold"><Res n="page" v={p.pages} /></div>
-    </Card>
+    </section>
     <Card>
-      <Title right={<span className="inline-flex items-center gap-1">🔒3 · ⟳<Res n="page" v={3} s={13} /></span>}>Ветка</Title>
+      <Title right={bk.rank < 3 ? 'С ранга 3' : bk.branch ? 'Смена: 3 страницы' : 'Первый выбор бесплатный'}>Специализация</Title>
       <div className="grid grid-cols-2 gap-1.5">
         {S.branches.map(([id, n, d]) => (
           <button key={id} disabled={bk.rank < 3} onClick={() => act(() => setBranch(p, s, id), 'Ветка выбрана')}
@@ -476,8 +496,8 @@ function SchoolTab({ p, act }: { p: Profile; act: Act }) {
     </Card>
     <Card>
       <Title right={`${bk.notches}/3`}>Мастерство</Title>
-      <p className="text-[11.5px] text-[#a59d92]">🔒5 · {S.notch}</p>
-      {bk.notches < 3 && <button className="btn-sec mt-1.5 w-full" disabled={bk.rank < 5} onClick={() => act(() => notch(p, s), 'Насечка')}>✦ · <Cost c={[['page', NOTCH[bk.notches].pages], ['coin', NOTCH[bk.notches].coins]]} /></button>}
+      <p className="text-xs text-[#cbbdaf]">Каждая насечка: {S.notch}.</p>
+      {mastery && <button className="btn-sec mt-2 w-full" disabled={bk.rank < 5 || p.maxHorizon < mastery.floor} onClick={() => act(() => notch(p, s), 'Мастерство повышено')}>{bk.rank < 5 ? 'Требуется ранг 5' : p.maxHorizon < mastery.floor ? `Насечка ${bk.notches + 1} · этаж ${mastery.floor}` : `Насечка ${bk.notches + 1}`} · <Cost c={[["page", mastery.pages], ["coin", mastery.coins]]} /></button>}
     </Card>
   </>);
 }
