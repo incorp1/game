@@ -19,6 +19,42 @@ try {
 } finally { rmSync(out, { recursive: true, force: true }); }
 const { newProfile, importProfile, rollRoom, commitRoom, emptyReward, mergeReward } = game;
 
+test('Подсказки показывают суммарный бонус с учётом знака и дробной части', () => {
+  assert.equal(game.talentBonus('str', 3), '+6% базового урона');
+  assert.equal(game.talentBonus('dex', 5), '−5% к паузе между выстрелами');
+  assert.equal(game.talentBonus('reach', 7), '+0,56 клетки дальности');
+});
+
+test('Три редких сапога превращаются в одни эпические без потери улучшений основы', () => {
+  const p = newProfile();
+  const make = (base = 'boots', q = 2) => ({ id: `i${p.nextId++}`, base, q, props: ['armor'], sharp: 0, temper: 0, dust: 0 });
+  const boots = { ...make(), sharp: 3, temper: 2 };
+  const copy = make(), other = make(), upgraded = { ...make(), temper: 1 }, different = make('jacket'), lower = make('boots', 1);
+  p.items.push(boots, copy, other, upgraded, different, lower);
+  const before = JSON.stringify(p);
+  for (const ids of [[copy.id, copy.id], [copy.id, upgraded.id], [copy.id, different.id], [copy.id, lower.id], [copy.id, 'missing']]) {
+    assert.ok(game.fuseItem(p, boots.id, ids).error);
+    assert.equal(JSON.stringify(p), before);
+  }
+  p.equip.boots = other.id;
+  assert.ok(game.fuseItem(p, boots.id, [copy.id, other.id]).error);
+  assert.ok(game.fuseItem(p, other.id, [copy.id, boots.id]).error);
+  p.equip.boots = null;
+  assert.deepEqual(game.fusionCopies(p, boots).map((it) => it.id), [copy.id, other.id]);
+  const { item } = game.fuseItem(p, boots.id, [copy.id, other.id]);
+  assert.equal(item.base, 'boots');
+  assert.equal(item.q, 3);
+  assert.equal(item.sharp, 3);
+  assert.equal(item.temper, 2);
+  assert.equal(item.props[0], 'armor');
+  assert.ok(item.cond && game.EPICS[item.epic]);
+  assert.equal(p.items.length, 6);
+  assert.equal(importProfile(JSON.stringify(p)).items.find((it) => it.id === boots.id).q, 3);
+  assert.ok(game.fuseItem(p, boots.id, [copy.id, other.id]).error);
+  item.q = 5;
+  assert.match(game.fuseItem(p, boots.id, [copy.id, other.id]).error, /максимальная/);
+});
+
 test('Розыгрыш талантов учитывает редкость, пороги и старые уровни', () => {
   const p = importProfile(JSON.stringify({ ...newProfile(), coins: 1000, attr: { str: 2, vit: 4, dex: 1 } }));
   assert.deepEqual(p.attr, { str: 2, vit: 4, dex: 1, guard: 0, aim: 0, reach: 0 });

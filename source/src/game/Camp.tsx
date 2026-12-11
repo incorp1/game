@@ -13,8 +13,8 @@ import { ArrowDownWideNarrow, ChevronLeft, ChevronRight, Clock3, Crosshair, Gift
 import { useState } from 'react';
 import {
   ROUTES, TROPHY_COST, craftTrophy, trophyProgress, type Biome, type Route,  BASES, SLOTS, SLOT_NAMES, SLOT_PROPS, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
-  reforgeItem, REFORGE_COST, MAT_EPIC, craftEpic, craftRelic, EPIC_RECIPE, RELIC_RECIPE, setInscription, NAMED_FX, MAT_ICON, MAT_NAME, SCHOOLS, SCHOOL_IDS, schoolPower, BOOK_STUDY, SUPPLY_COST, SEAL_FLOOR, temperMaterials, CONTRACTS, lawsOf, LAWS, isAtlas, JUNCTION_REWARD, ORE_DROP, ELITE_SCROLL_CHANCE, bossScrollChance, type Mat, type School, craftScroll, craftSeal, temper, temperCost, disassemble, dustValue, DUST_CHANCE,
-  sharpInfo, sharpen, bookUpgrade, bookUpgradeCost, bookBind, setBranch, notch, NOTCH, TALENTS, TALENT_IDS, TALENT_RARITIES, talentPrice, talentFloor, talentPool, trainTalent, type Talent,
+  reforgeItem, REFORGE_COST, MAT_EPIC, craftEpic, craftRelic, EPIC_RECIPE, RELIC_RECIPE, setInscription, NAMED_FX, MAT_ICON, MAT_NAME, SCHOOLS, SCHOOL_IDS, schoolPower, BOOK_STUDY, SUPPLY_COST, SEAL_FLOOR, temperMaterials, CONTRACTS, lawsOf, LAWS, isAtlas, JUNCTION_REWARD, ORE_DROP, ELITE_SCROLL_CHANCE, bossScrollChance, type Mat, type School, craftScroll, craftSeal, temper, temperCost, fuseItem, fusionCopies, disassemble, dustValue, DUST_CHANCE,
+  sharpInfo, sharpen, bookUpgrade, bookUpgradeCost, bookBind, setBranch, notch, NOTCH, TALENTS, TALENT_IDS, TALENT_RARITIES, talentPrice, talentBonus, talentFloor, talentPool, trainTalent, type Talent,
   saveProfile, importProfile, newProfile, replaceProfile, biomeOf, BIOMES, MAX_OPEN_HORIZON, type Profile, type Item, type PropKey, type Err, type Slot,
 } from './model';
 import { ENAMES, LESSONS, ATTACK_NAMES } from './engine';
@@ -124,7 +124,7 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
             <Dialog.Content className={`inv-sheet ${avatarPage === 'training' ? 'talent-sheet' : ''}`} aria-describedby={undefined}>
               <div className="inv-sheet-head">
                 {avatarPage !== 'training' && <button type="button" className="btn-sec" aria-label="Назад в тренировку" onClick={() => setAvatarPage('training')}><ChevronLeft size={18} /></button>}
-                <Dialog.Title className="font-display">{{ training: 'Тренировка', settings: 'Настройки', notices: 'Уведомления' }[avatarPage]}</Dialog.Title>
+                <Dialog.Title className="font-display">{{ training: 'Таланты', settings: 'Настройки', notices: 'Уведомления' }[avatarPage]}</Dialog.Title>
                 <Dialog.Close className="btn-sec" aria-label="Закрыть меню аватара">×</Dialog.Close>
               </div>
               {avatarPage === 'training' && <>
@@ -361,6 +361,7 @@ function GearTab({ p, act }: { p: Profile; act: Act }) {
   const [filter, setFilter] = useState<'all' | Slot>('all');
   const [sort, setSort] = useState<'rarity' | 'recent'>('rarity');
   const [confirm, setConfirm] = useState(false);
+  const [fusion, setFusion] = useState(false);
   const [batch, setBatch] = useState(false);
   const [marked, setMarked] = useState<string[]>([]);
   const [outcome, setOutcome] = useState('');
@@ -383,8 +384,8 @@ function GearTab({ p, act }: { p: Profile; act: Act }) {
   const it = findItem(p, sel);
   const equipped = !!it && isEquipped(p, it.id);
   const replacement = !!it && !!p.equip[baseOf(it.base).slot];
-  const openItem = (id: string) => { setConfirm(false); setSel(id); };
-  const closeItem = () => { setConfirm(false); setSel(null); };
+  const openItem = (id: string) => { setConfirm(false); setFusion(false); setSel(id); };
+  const closeItem = () => { setConfirm(false); setFusion(false); setSel(null); };
 
   const slots = (group: readonly Slot[], label: string) => <div className="inv-slots" role="group" aria-label={label}>{group.map((slot) => {
     const item = findItem(p, p.equip[slot]);
@@ -464,22 +465,48 @@ function GearTab({ p, act }: { p: Profile; act: Act }) {
           <div className="inv-sheet-head"><Dialog.Title>Карточка предмета</Dialog.Title><Dialog.Close className="btn-sec" aria-label="Закрыть карточку">×</Dialog.Close></div>
           <Dialog.Description className="sr-only">Свойства, сравнение и действия с предметом</Dialog.Description>
           <div className="inv-sheet-scroll"><ItemDetails it={it} p={p} /><Compare p={p} it={it} /></div>
-          <div className="inv-actions">
+          {fusion ? <FusionPanel p={p} item={it} onCancel={() => setFusion(false)} onConfirm={(ids) => act(() => {
+            const result = fuseItem(p, it.id, ids);
+            if ('error' in result) return result.error;
+            setOutcome(`Объединено: ${itemName(result.item)} · ${Q_NAMES[result.item.q]}`);
+            closeItem();
+            return null;
+          }, '')} /> : <div className="inv-actions">
             <button className={equipped ? 'btn-sec' : 'btn-primary'} onClick={() => {
               act(() => { p.equip[baseOf(it.base).slot] = equipped ? null : it.id; return null; }, equipped ? 'Предмет снят' : 'Предмет экипирован');
               closeItem();
             }}>{equipped ? 'Снять' : replacement ? 'Заменить' : 'Надеть'}</button>
+            {!confirm && !equipped && Q_NAMES[it.q + 1] && <button type="button" className="btn-sec" onClick={() => setFusion(true)}>Объединить</button>}
             {!equipped && p.flags.forge && <button className="btn-sec" onClick={() => {
               if (!confirm) { setConfirm(true); return; }
               if (breakItems([it.id])) { setMarked((prev) => prev.filter((id) => id !== it.id)); closeItem(); }
             }}>{confirm ? 'Подтвердить разбор' : `Разобрать · ${DUST_CHANCE}%`}</button>}
             {confirm && <p className="col-span-full text-xs text-[#e2c6a4]">{DUST_CHANCE}% получить пыль ({dustValue(it)} шт.). Вещь исчезнет при любом исходе.</p>}
             {confirm && <button className="btn-sec" onClick={() => setConfirm(false)}>Отмена</button>}
-          </div>
+          </div>}
         </Dialog.Content>
       </Dialog.Portal>}
     </Dialog.Root>
   </section>;
+}
+
+function FusionPanel({ p, item, onCancel, onConfirm }: { p: Profile; item: Item; onCancel: () => void; onConfirm: (ids: string[]) => void }) {
+  const copies = fusionCopies(p, item);
+  const next = item.q + 1;
+  return <div className="inv-fusion">
+    <div className="inv-fusion-recipe">
+      <span style={{ color: Q_COLORS[item.q] }}><ItemImg base={item.base} s={30} /> 3 × {Q_NAMES[item.q]}</span>
+      <span aria-hidden="true">→</span>
+      <span style={{ color: Q_COLORS[next] }}><ItemImg base={item.base} s={30} /> 1 × {Q_NAMES[next]}</span>
+    </div>
+    <p>Две ненадетые копии без заточки, закалки и ремесленных улучшений будут потрачены. Основной предмет сохранит свои улучшения.</p>
+    <div className="inv-actions">
+      <button type="button" className="btn-sec" onClick={onCancel}>Назад</button>
+      <button type="button" className="btn-primary" disabled={copies.length < 2} onClick={() => onConfirm(copies.slice(0, 2).map((copy) => copy.id))}>
+        {copies.length >= 2 ? 'Подтвердить объединение' : `Доступно ${copies.length + 1} из 3`}
+      </button>
+    </div>
+  </div>;
 }
 
 function ForgeTab({ p, act }: { p: Profile; act: Act }) {
@@ -685,18 +712,29 @@ function TrainingPanel({ p, act }: { p: Profile; act: Act }) {
         <ul className="talent-grid" aria-label="Таланты и шансы улучшения">{TALENT_IDS.map((key, i) => {
           const info = TALENTS[key], rank = p.attr[key];
           const floor = talentFloor(key, rank);
+          const maxed = rank >= info.max;
           const weight = pool.find((entry) => entry.id === key)?.weight;
-          return <li key={key} className="talent-card" data-rarity={info.rarity} data-result={result === key}>
-            <span className="talent-level">{rank >= info.max ? 'МАКС.' : `${rank} / ${info.max}`}</span>
-            <span aria-hidden="true" className="talent-art" style={{ backgroundPosition: `${(i % 3) * 50}% ${Math.floor(i / 3) * 100}%` }} />
-            <b>{info.name}</b>
-            <small>{TALENT_RARITIES[info.rarity].label}</small>
-            <small>{rank >= info.max ? info.effect : weight ? `${(100 * weight / totalWeight).toLocaleString('ru-RU', { maximumFractionDigits: 1 })}%` : `С этажа ${floor}`}</small>
-          </li>;
+          return <li key={key}><Popover.Root>
+            <Popover.Trigger type="button" className="talent-card" data-rarity={info.rarity} data-result={result === key} aria-label={`${info.name}, уровень ${rank} из ${info.max}, подробнее`}>
+              <span className="talent-level">{maxed ? 'МАКС.' : `${rank} / ${info.max}`}</span>
+              <span aria-hidden="true" className="talent-art" style={{ backgroundPosition: `${(i % 3) * 50}% ${Math.floor(i / 3) * 100}%` }} />
+              <b>{info.name}</b>
+              <small>{TALENT_RARITIES[info.rarity].label}</small>
+              <small>{maxed ? 'Улучшен полностью' : weight ? `${(100 * weight / totalWeight).toLocaleString('ru-RU', { maximumFractionDigits: 1 })}%` : `С этажа ${floor}`}</small>
+            </Popover.Trigger>
+            <Popover.Portal><Popover.Content className="talent-tip" aria-label={info.name} side="top" sideOffset={7} collisionPadding={10} onOpenAutoFocus={(event) => event.preventDefault()}>
+              <div><strong>{info.name}</strong><span>Ур. {rank} / {info.max}</span></div>
+              <p>За уровень: {talentBonus(key, 1)}</p>
+              <p>Сейчас: <b>{rank ? talentBonus(key, rank) : 'нет бонуса'}</b></p>
+              {key === 'aim' && <p>Общий шанс крита не выше 30%.</p>}
+              {!maxed && !weight && <p>Следующее улучшение с этажа {floor}.</p>}
+              <Popover.Arrow className="talent-tip-arrow" />
+            </Popover.Content></Popover.Portal>
+          </Popover.Root></li>;
         })}</ul>
       </div>
       <div className="talent-purchase">
-        <div role="status">{result ? <><b>{TALENTS[result].name} · ур. {p.attr[result]}</b><p>{TALENTS[result].effect}</p></> : <p>Редкие таланты выпадают реже</p>}</div>
+        <div role="status">{result ? <><b>{TALENTS[result].name} · ур. {p.attr[result]}</b><p>{talentBonus(result, p.attr[result])}</p></> : <p>Редкие таланты выпадают реже</p>}</div>
         <button type="button" className="btn-primary w-full" disabled={!canBuy} onClick={() => act(() => {
           const draw = trainTalent(p);
           if ('error' in draw) return draw.error;

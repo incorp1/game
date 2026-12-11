@@ -331,15 +331,20 @@ export const TALENT_RARITIES = {
   epic: { label: 'Эпический', weight: 4 },
 } as const;
 export const TALENTS = {
-  str: { name: 'Атака', effect: '+2% базового урона', rarity: 'common', max: 15, floor: 1 },
-  vit: { name: 'Здоровье', effect: '+4 здоровья', rarity: 'common', max: 15, floor: 1 },
-  dex: { name: 'Темп стрельбы', effect: '−1% к паузе между выстрелами', rarity: 'common', max: 15, floor: 1 },
-  guard: { name: 'Защита', effect: '+1 брони', rarity: 'uncommon', max: 10, floor: 3 },
-  aim: { name: 'Точность', effect: '+0,5 п. п. шанса крита (предел 30%)', rarity: 'rare', max: 10, floor: 5 },
-  reach: { name: 'Дальность', effect: '+0,08 клетки дальности', rarity: 'epic', max: 10, floor: 7 },
+  str: { name: 'Атака', step: 2, unit: '% базового урона', rarity: 'common', max: 15, floor: 1 },
+  vit: { name: 'Здоровье', step: 4, unit: ' здоровья', rarity: 'common', max: 15, floor: 1 },
+  dex: { name: 'Темп стрельбы', step: -1, unit: '% к паузе между выстрелами', rarity: 'common', max: 15, floor: 1 },
+  guard: { name: 'Защита', step: 1, unit: ' брони', rarity: 'uncommon', max: 10, floor: 3 },
+  aim: { name: 'Точность', step: 0.5, unit: ' п. п. шанса крита', rarity: 'rare', max: 10, floor: 5 },
+  reach: { name: 'Дальность', step: 0.08, unit: ' клетки дальности', rarity: 'epic', max: 10, floor: 7 },
 } as const;
 export type Talent = keyof typeof TALENTS;
 export const TALENT_IDS = Object.keys(TALENTS) as Talent[];
+export function talentBonus(id: Talent, rank: number): string {
+  const { step, unit } = TALENTS[id];
+  const sign = rank === 0 ? '' : step < 0 ? '−' : '+';
+  return `${sign}${Math.abs(step * rank).toLocaleString('ru-RU', { maximumFractionDigits: 2 })}${unit}`;
+}
 export function talentPrice(p: Pick<Profile, 'attr'>): number {
   const n = TALENT_IDS.reduce((total, id) => total + p.attr[id], 0);
   return 5 * Math.ceil((80 + 12 * n + n ** 2 / 3) / 5);
@@ -615,6 +620,32 @@ export function temper(p: Profile, id: string): Err {
   if (p.maxHorizon < floor) return `Закалка ${it.temper + 1} доступна с этажа ${floor}`;
   const e = pay(p, { coins, ore, [temperMaterials(it.temper)]: catalyst }); if (e) return e;
   it.temper++; return null;
+}
+
+export function fusionCopies(p: Profile, item: Item): Item[] {
+  return p.items.filter((copy) => copy.id !== item.id && copy.base === item.base && copy.q === item.q
+    && copy.named === item.named && !copy.sharp && !copy.temper && !copy.crafted && !isEquipped(p, copy.id));
+}
+
+export function fuseItem(p: Profile, id: string, copyIds: readonly string[]): { error: string } | { item: Item } {
+  const item = findItem(p, id);
+  if (!item || isEquipped(p, id)) return { error: 'Выбери предмет из сумки' };
+  if (!Q_NAMES[item.q + 1]) return { error: 'Уже максимальная редкость' };
+  const copies = new Set(copyIds);
+  const eligible = new Set(fusionCopies(p, item).map((copy) => copy.id));
+  if (copyIds.length !== 2 || copies.size !== 2 || copyIds.some((copyId) => !eligible.has(copyId))) {
+    return { error: 'Нужны две подходящие копии без улучшений' };
+  }
+  bindRng(p);
+  item.q++;
+  item.props = rollProps(baseOf(item.base).slot, item.q === 1 ? 1 : 2, item.props);
+  if (item.q >= 3) {
+    item.cond = true;
+    if (!item.epic) item.epic = pick(Object.keys(EPICS));
+  }
+  if (item.q === 5 && item.named) { item.alt = true; item.ins = 0; }
+  p.items = [...p.items.filter((copy) => copy.id !== id && !copies.has(copy.id)), item];
+  return { item };
 }
 
 export const DUST = [1, 2, 5, 12, 24, 24];
