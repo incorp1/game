@@ -19,31 +19,41 @@ try {
 } finally { rmSync(out, { recursive: true, force: true }); }
 const { newProfile, importProfile, rollRoom, commitRoom, emptyReward, mergeReward } = game;
 
-test('Таланты покупаются за монеты, дорожают и сохраняют прежние уровни', () => {
+test('Розыгрыш талантов учитывает редкость, пороги и старые уровни', () => {
   const p = importProfile(JSON.stringify({ ...newProfile(), coins: 1000, attr: { str: 2, vit: 4, dex: 1 } }));
   assert.deepEqual(p.attr, { str: 2, vit: 4, dex: 1, guard: 0, aim: 0, reach: 0 });
-  assert.equal(game.talentPrice('str', 0), 110);
-  assert.equal(game.talentPrice('str', 2), 210);
-  assert.equal(game.talentPrice('str', 14), 2295);
-  assert.match(game.trainTalent(p, 'guard'), /этаж 3/);
-  assert.equal(p.coins, 1000);
-  for (const id of game.TALENT_IDS) {
-    const { max } = game.TALENTS[id];
-    for (let i = 1; i < max; i++) assert.ok(game.talentPrice(id, i) > game.talentPrice(id, i - 1));
-  }
+  assert.equal(game.talentPrice(newProfile()), 80);
+  assert.equal(game.talentPrice(p), 185);
+  assert.deepEqual(game.talentPool(p).map(({ id }) => id), ['str', 'vit', 'dex']);
   p.maxHorizon = 7;
+  const pool = game.talentPool(p);
+  assert.deepEqual(pool.map(({ weight }) => weight), [50, 50, 50, 25, 10, 4]);
+  for (const [ticket, expected] of [[49, 'str'], [50, 'vit'], [149, 'dex'], [150, 'guard'], [175, 'aim'], [185, 'reach']]) {
+    const copy = importProfile(JSON.stringify(p));
+    assert.deepEqual(game.trainTalent(copy, () => (ticket + 0.5) / 189), { id: expected });
+    assert.equal(copy.coins, 815);
+    assert.deepEqual(copy.attr, { ...p.attr, [expected]: p.attr[expected] + 1 });
+    assert.ok(game.talentPrice(copy) > 185);
+  }
   const before = game.heroStats(p);
-  assert.equal(game.trainTalent(p, 'guard'), null);
-  assert.equal(game.trainTalent(p, 'aim'), null);
-  assert.equal(game.trainTalent(p, 'reach'), null);
-  assert.equal(p.coins, 630);
+  for (const [id, roll] of [['guard', .82], ['aim', .94], ['reach', .99]]) assert.deepEqual(game.trainTalent(p, () => roll), { id });
   const after = game.heroStats(p);
   assert.equal(after.armor, before.armor + 1);
   assert.equal(after.crit, before.crit + 0.005);
   assert.equal(after.range, before.range + 0.08);
-  p.coins = 0;
-  assert.match(game.trainTalent(p, 'str'), /монет/);
-  assert.equal(p.attr.str, 2);
+});
+
+test('Розыгрыш не списывает монеты при отказе и исключает максимальные таланты', () => {
+  const p = newProfile();
+  assert.match(game.trainTalent(p, () => assert.fail('не должно быть розыгрыша')).error, /монет/);
+  assert.deepEqual(p.attr, newProfile().attr);
+  p.coins = 1000;
+  p.attr.str = p.attr.vit = p.attr.dex = 5;
+  assert.match(game.trainTalent(p, () => assert.fail('не должно быть розыгрыша')).error, /доступных/);
+  assert.equal(p.coins, 1000);
+  p.maxHorizon = 7;
+  p.attr.guard = 10;
+  assert.deepEqual(game.talentPool(p).map(({ id }) => id), ['str', 'vit', 'dex', 'aim', 'reach']);
 });
 
 for (const hz of [60, 120]) {

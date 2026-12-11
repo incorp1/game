@@ -324,32 +324,49 @@ export function addXp(p: Profile, n: number) {
   p.xp += n;
   while (p.level < MAX_LEVEL && p.xp >= xpNeed(p.level)) { p.xp -= xpNeed(p.level); p.level++; }
 }
+export const TALENT_RARITIES = {
+  common: { label: 'Обычный', weight: 50 },
+  uncommon: { label: 'Необычный', weight: 25 },
+  rare: { label: 'Редкий', weight: 10 },
+  epic: { label: 'Эпический', weight: 4 },
+} as const;
 export const TALENTS = {
-  str: { name: 'Атака', effect: '+2% базового урона', base: 110, max: 15, floor: 1 },
-  vit: { name: 'Здоровье', effect: '+4 здоровья', base: 100, max: 15, floor: 1 },
-  dex: { name: 'Темп стрельбы', effect: '−1% к паузе между выстрелами', base: 130, max: 15, floor: 1 },
-  guard: { name: 'Защита', effect: '+1 брони', base: 120, max: 10, floor: 3 },
-  aim: { name: 'Точность', effect: '+0,5 п. п. шанса крита (предел 30%)', base: 150, max: 10, floor: 5 },
-  reach: { name: 'Дальность', effect: '+0,08 клетки дальности', base: 100, max: 10, floor: 7 },
+  str: { name: 'Атака', effect: '+2% базового урона', rarity: 'common', max: 15, floor: 1 },
+  vit: { name: 'Здоровье', effect: '+4 здоровья', rarity: 'common', max: 15, floor: 1 },
+  dex: { name: 'Темп стрельбы', effect: '−1% к паузе между выстрелами', rarity: 'common', max: 15, floor: 1 },
+  guard: { name: 'Защита', effect: '+1 брони', rarity: 'uncommon', max: 10, floor: 3 },
+  aim: { name: 'Точность', effect: '+0,5 п. п. шанса крита (предел 30%)', rarity: 'rare', max: 10, floor: 5 },
+  reach: { name: 'Дальность', effect: '+0,08 клетки дальности', rarity: 'epic', max: 10, floor: 7 },
 } as const;
 export type Talent = keyof typeof TALENTS;
 export const TALENT_IDS = Object.keys(TALENTS) as Talent[];
-export function talentPrice(id: Talent, level: number): number {
-  return 5 * Math.ceil((TALENTS[id].base + 30 * level + 9 * level ** 2) / 5);
+export function talentPrice(p: Pick<Profile, 'attr'>): number {
+  const n = TALENT_IDS.reduce((total, id) => total + p.attr[id], 0);
+  return 5 * Math.ceil((80 + 12 * n + n ** 2 / 3) / 5);
 }
 export function talentFloor(id: Talent, level: number): number {
   return TALENTS[id].floor + (level >= 10 ? 15 : level >= 5 ? 6 : 0);
 }
-export function trainTalent(p: Profile, id: Talent): Err {
-  const level = p.attr[id];
-  if (level >= TALENTS[id].max) return 'Достигнут предел таланта';
-  const floor = talentFloor(id, level);
-  if (p.maxHorizon < floor) return `Открой этаж ${floor}`;
-  const price = talentPrice(id, level);
-  if (p.coins < price) return 'Не хватает монет';
-  p.coins -= price;
-  p.attr[id]++;
-  return null;
+export function talentPool(p: Pick<Profile, 'attr' | 'maxHorizon'>) {
+  return TALENT_IDS.filter((id) => p.attr[id] < TALENTS[id].max && p.maxHorizon >= talentFloor(id, p.attr[id]))
+    .map((id) => ({ id, weight: TALENT_RARITIES[TALENTS[id].rarity].weight }));
+}
+export function trainTalent(p: Profile, random = Math.random): { id: Talent } | { error: string } {
+  const pool = talentPool(p);
+  if (!pool.length) return { error: 'Нет доступных улучшений' };
+  const price = talentPrice(p);
+  if (p.coins < price) return { error: 'Не хватает монет' };
+  const weight = pool.reduce((total, entry) => total + entry.weight, 0);
+  let roll = random() * weight;
+  for (const entry of pool) {
+    roll -= entry.weight;
+    if (roll < 0) {
+      p.coins -= price;
+      p.attr[entry.id]++;
+      return { id: entry.id };
+    }
+  }
+  return { error: 'Не удалось разыграть талант' };
 }
 
 // ——— Добыча ———

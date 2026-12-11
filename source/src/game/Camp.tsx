@@ -14,7 +14,7 @@ import { useState } from 'react';
 import {
   ROUTES, TROPHY_COST, craftTrophy, trophyProgress, type Biome, type Route,  BASES, SLOTS, SLOT_NAMES, SLOT_PROPS, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
   reforgeItem, REFORGE_COST, MAT_EPIC, craftEpic, craftRelic, EPIC_RECIPE, RELIC_RECIPE, setInscription, NAMED_FX, MAT_ICON, MAT_NAME, SCHOOLS, SCHOOL_IDS, schoolPower, BOOK_STUDY, SUPPLY_COST, SEAL_FLOOR, temperMaterials, CONTRACTS, lawsOf, LAWS, isAtlas, JUNCTION_REWARD, ORE_DROP, ELITE_SCROLL_CHANCE, bossScrollChance, type Mat, type School, craftScroll, craftSeal, temper, temperCost, disassemble, dustValue, DUST_CHANCE,
-  sharpInfo, sharpen, bookUpgrade, bookUpgradeCost, bookBind, setBranch, notch, NOTCH, TALENTS, TALENT_IDS, talentPrice, talentFloor, trainTalent, type Talent,
+  sharpInfo, sharpen, bookUpgrade, bookUpgradeCost, bookBind, setBranch, notch, NOTCH, TALENTS, TALENT_IDS, TALENT_RARITIES, talentPrice, talentFloor, talentPool, trainTalent, type Talent,
   saveProfile, importProfile, newProfile, replaceProfile, biomeOf, BIOMES, MAX_OPEN_HORIZON, type Profile, type Item, type PropKey, type Err, type Slot,
 } from './model';
 import { ENAMES, LESSONS, ATTACK_NAMES } from './engine';
@@ -33,7 +33,7 @@ const mainTab = (tab: Tab) => tab === 'forge' || tab === 'hero' ? 'gear' : tab;
 const SHARP_FX: Record<Slot, [string, number, string]> = { weapon: ['ATK', 2, '%'], armor: ['DEF', 1, ''], boots: ['DEF', 1, ''], ring: ['HP', 2, ''], amulet: ['HP', 2, ''] };
 const TEMPER_FX: Record<Slot, [string, number, string]> = { weapon: ['ATK', 3, '%'], armor: ['DEF', 2, ''], boots: ['DEF', 2, ''], ring: ['HP', 3, ''], amulet: ['HP', 3, ''] };
 const RES_INFO: Record<string, [string, string, string]> = {
-  coin: ['Монеты', 'Оплата заточки, улучшения, крафта, навыков и сброса очков.', 'монстр 2, элита 15, босс 70.'],
+  coin: ['Монеты', 'Оплата талантов, заточки, крафта и навыков.', 'монстр 2, элита 15, босс 70.'],
   ore: ['Руда', 'Нужна для крафта и улучшения вещей.', `Обычный враг: ${ORE_DROP.mobChance * 100}% на 1; элитный враг: ${ORE_DROP.elite}; босс: ${ORE_DROP.boss}; элитная развилка: ${JUNCTION_REWARD.ore}.`],
   dust: ['Пыль', 'Для крафта эпиков, свитков заточки и защиты от отката.', 'разбор лишних вещей в Сумке: шанс 75% на пыль с каждой вещи.'],
   page: ['Страница', 'Изучение и ранги навыков.', 'элита 25%, босс 1.'],
@@ -69,7 +69,7 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
   useEffect(() => subscribePwa(setPwa), []);
   const [shopPage, setShopPage] = useState<'chest' | 'skins'>('chest');
   const [tab, setTab] = useState<Tab>(hunt ? 'bestiary' : 'run');
-  const [trainingOpen, setTrainingOpen] = useState(false);
+  const [avatarPage, setAvatarPage] = useState<'training' | 'settings' | 'notices' | null>(null);
   const [, force] = useState(0);
   const [msg, setMsg] = useState('');
   const [tip, setTip] = useState<string | null>(null);
@@ -94,7 +94,16 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
     p.notices = queued.filter((notice) => !keys.includes(notice.key));
     saveProfile(p); force((x) => x + 1);
   };
-  const latestNotice = p.notices?.find((notice) => notice.key === 'atlas') ?? p.notices?.[p.notices.length - 1];
+  const openNotice = (notice: (typeof queued)[number]) => {
+    if (notice.key.startsWith('level:')) { setAvatarPage('training'); return; }
+    if (!notice.tab) return;
+    if (notice.key === 'atlas' && !isAtlas(p.horizon)) { p.horizon = 13; saveProfile(p); }
+    if (notice.key.startsWith('skin:')) setShopPage('skins');
+    setAvatarPage(null);
+    openTab(notice.tab);
+    const key = notice.key.startsWith('chapter:') || notice.key.startsWith('law:') ? 'atlas' : notice.key;
+    setJump({ key });
+  };
   const act: Act = (fn, ok = 'Готово') => {
     const before = milestones(p);
     const e = fn();
@@ -105,11 +114,40 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
     <NoticeContext.Provider value={{ queued, dismiss }}><TipCtx.Provider value={setTip}>
     <div className="relative flex h-full flex-col bg-[#121014] text-[#ece6da]">
       <header className="camp-header">
-        <Dialog.Root open={trainingOpen} onOpenChange={setTrainingOpen}>
-          <Dialog.Trigger className="camp-avatar" aria-label="Тренировка и характеристики">
+        <Dialog.Root open={avatarPage !== null} onOpenChange={(open) => setAvatarPage(open ? 'training' : null)}>
+          <Dialog.Trigger className="camp-avatar" aria-label={queued.length ? `Меню аватара, новых событий: ${queued.length}` : 'Меню аватара'}>
             <img src={`./assets/spr/${p.activeHero}-thumb.webp`} width="44" height="44" alt="" />
+            {queued.length > 0 && <span className="camp-avatar-badge" aria-hidden="true">{queued.length > 9 ? '9+' : queued.length}</span>}
           </Dialog.Trigger>
-          <TrainingSheet p={p} act={act} />
+          {avatarPage && <Dialog.Portal>
+            <Dialog.Overlay className="inv-overlay" />
+            <Dialog.Content className={`inv-sheet ${avatarPage === 'training' ? 'talent-sheet' : ''}`} aria-describedby={undefined}>
+              <div className="inv-sheet-head">
+                {avatarPage !== 'training' && <button type="button" className="btn-sec" aria-label="Назад в тренировку" onClick={() => setAvatarPage('training')}><ChevronLeft size={18} /></button>}
+                <Dialog.Title className="font-display">{{ training: 'Тренировка', settings: 'Настройки', notices: 'Уведомления' }[avatarPage]}</Dialog.Title>
+                <Dialog.Close className="btn-sec" aria-label="Закрыть меню аватара">×</Dialog.Close>
+              </div>
+              {avatarPage === 'training' && <>
+                <div className="avatar-actions">
+                  <button type="button" className="btn-sec" onClick={() => setAvatarPage('settings')}>Настройки</button>
+                  <button type="button" className="btn-sec" onClick={() => setAvatarPage('notices')}>Уведомления{queued.length > 0 && ` (${queued.length})`}</button>
+                </div>
+                <TrainingPanel p={p} act={act} />
+              </>}
+              {avatarPage === 'settings' && <div className="inv-sheet-scroll space-y-2"><SettingsPanel p={p} act={act} />{msg && <p role="status" className="text-center text-sm text-[#f2ce93]">{msg}</p>}</div>}
+              {avatarPage === 'notices' && <div className="inv-sheet-scroll">
+                {queued.length ? <>
+                  <ul className="space-y-2">{[...queued].reverse().map((notice) => <li key={notice.key} className="rounded-lg border border-[#554437] bg-[#231c21] p-2.5 text-xs">
+                    <b className="text-[#f2ce93]">{notice.title}</b><p className="mt-0.5 text-[#ded1c4]">{notice.detail}</p>
+                    {notice.tab && <button type="button" className="min-h-11 text-left text-[#f2ce93] underline underline-offset-2" onClick={() => openNotice(notice)}>
+                      Открыть «{notice.key.startsWith('level:') ? 'Тренировка' : [...INVENTORY_TABS, ...TABS].find(([id]) => id === notice.tab)?.[1]}»
+                    </button>}
+                  </li>)}</ul>
+                  <button type="button" className="btn-sec mt-2 w-full" onClick={() => dismiss(queued.map(({ key }) => key))}>Отметить всё прочитанным</button>
+                </> : <p className="px-2 py-4 text-sm text-[#ded1c4]">Нет новых уведомлений.</p>}
+              </div>}
+            </Dialog.Content>
+          </Dialog.Portal>}
         </Dialog.Root>
         <div className="camp-brand">
           <b title="Колодец погасших маяков">Колодец маяков</b>
@@ -135,20 +173,6 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
         <button onClick={applyUpdate} className="mx-2.5 mb-1.5 rounded-md bg-[#f2b544] px-3 py-2 text-[12.5px] font-semibold text-[#121014]">Доступна новая версия — обновить (прогресс сохранится)</button>
       )}
       <main ref={main} className="camp-main flex-1 space-y-2 overflow-y-auto px-2.5 pb-3">
-        {latestNotice && p.notices && <details className="rounded-lg border border-[#554437] bg-[#231c21] text-xs">
-          <summary className="flex min-h-11 cursor-pointer items-center gap-2 px-3 font-semibold text-[#f2ce93]"><span aria-hidden="true">✦</span><span>{latestNotice.title}</span><span className="ml-auto shrink-0 font-normal text-[#cbbdaf]" aria-label={`Новых событий: ${p.notices.length}`}>{p.notices.length}</span></summary>
-          <ul className="max-h-48 space-y-2 overflow-auto px-3 pb-2">{[...p.notices].reverse().map((notice) => <li key={notice.key} className="border-l border-[#69533c] pl-2">
-            <b className="text-[#f2ce93]">{notice.title}</b><p className="mt-0.5 text-[#ded1c4]">{notice.detail}</p>
-            {notice.tab && <button className="min-h-11 text-left text-[#f2ce93] underline underline-offset-2" onClick={() => {
-              if (notice.key === 'atlas' && !isAtlas(p.horizon)) { p.horizon = 13; saveProfile(p); }
-              if (notice.key.startsWith('skin:')) setShopPage('skins');
-              if (notice.key.startsWith('level:')) { setTrainingOpen(true); return; }
-              openTab(notice.tab!); setJump({ key: notice.key });
-            }}>Открыть «{notice.key.startsWith('level:') ? 'Тренировка' : [...INVENTORY_TABS, ...TABS].find(([id]) => id === notice.tab)?.[1]}»</button>}
-          </li>)}</ul>
-          <button className="min-h-11 px-3 text-[#cbbdaf] underline underline-offset-2" onClick={() => { dismiss(queued.map(({ key }) => key)); }}>Отметить прочитанным</button>
-        </details>}
-
         {tab === 'run' && <RunTab p={p} onStart={onStart} act={act} />}
         {mainTab(tab) === 'gear' && <>
           <header className="inventory-heading"><h1 className="font-display">Инвентарь</h1><span>Личный арсенал</span></header>
@@ -176,7 +200,7 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
       <nav className="camp-nav grid grid-cols-5 border-t border-[#2a2530] bg-[#17141a] px-1">
         {TABS.map(([k, n]) => {
           const selected = mainTab(tab) === k;
-          const count = queued.filter((notice) => notice.tab && !notice.key.startsWith('level:') && mainTab(notice.tab) === k).length;
+          const count = k === 'run' ? 0 : queued.filter((notice) => notice.tab && mainTab(notice.tab) === k).length;
           return (
           <button key={k} aria-label={count ? `${n}, новых: ${count}` : n} aria-current={selected ? 'page' : undefined} onClick={() => openTab(k)}
             className={`flex min-h-[52px] flex-col items-center justify-center gap-0.5 ${selected ? 'text-[#f2b544]' : 'text-[#b5a79b]'}`}>
@@ -235,12 +259,10 @@ function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
           <span><TriangleAlert size={13} aria-hidden="true" /><b>Риск</b>{selected.risk}</span>
           <strong><Gift size={13} aria-hidden="true" /><b>Награда</b>{selected.reward}</strong>
         </div>
-        <NoticeMark match="atlas" />
         {!advanced && isAtlas(p.maxHorizon) && <button className="atlas-jump" onClick={() => selectFloor(13)}>К маршрутам · этаж 13 ›</button>}
       </div>
       {laws.length > 0 && <details className="expedition-laws"><summary>{laws.map((id) => LAWS[id].name).join(' · ')}</summary>{laws.map((id) => <p key={id}>{LAWS[id].desc}</p>)}</details>}
       <button className={saved ? 'btn-sec w-full' : 'btn-primary w-full'} onClick={startNew}>{saved ? 'Начать новый поход' : 'В бой'}</button>
-      <div className="relative flex flex-wrap"><NoticeMark match="chapter:" /><NoticeMark match="law:" /></div>
     </section>
     <details className="rounded-lg border border-[#443941] bg-[#211d23] px-3"><summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">Цели похода</summary><div className="space-y-2 pb-3"><ContractCard p={p} act={act} /><TrophyGuide p={p} biome={area} act={act} /></div></details>
     {p.lastLesson && LESSONS[p.lastLesson] && <Card><p className="text-xs text-[#e9beb1]"><b>Совет после боя:</b> {LESSONS[p.lastLesson]}</p></Card>}
@@ -649,47 +671,51 @@ function ContractCard({ p, act }: { p: Profile; act: Act }) {
   );
 }
 
-function TrainingSheet({ p, act }: { p: Profile; act: Act }) {
-  const [id, select] = useState<Talent>('str');
-  const talent = TALENTS[id], level = p.attr[id];
-  const maxed = level >= talent.max;
-  const floor = talentFloor(id, level);
-  const locked = p.maxHorizon < floor;
-  const price = talentPrice(id, level);
-  const canBuy = !maxed && !locked && p.coins >= price;
+function TrainingPanel({ p, act }: { p: Profile; act: Act }) {
+  const [result, setResult] = useState<Talent | null>(null);
+  const pool = talentPool(p);
+  const totalWeight = pool.reduce((sum, entry) => sum + entry.weight, 0);
+  const price = talentPrice(p);
+  const canBuy = pool.length > 0 && p.coins >= price;
   const format = (value: number) => value.toLocaleString('ru-RU');
-  return <Dialog.Portal>
-    <Dialog.Overlay className="inv-overlay" />
-    <Dialog.Content className="inv-sheet talent-sheet">
-      <div className="inv-sheet-head"><Dialog.Title className="font-display">Таланты</Dialog.Title><Dialog.Close className="btn-sec" aria-label="Закрыть тренировку">×</Dialog.Close></div>
+  const nextFloor = Math.min(...TALENT_IDS.filter((key) => p.attr[key] < TALENTS[key].max).map((key) => talentFloor(key, p.attr[key])));
+  return <>
       <div className="inv-sheet-scroll">
-        <div className="talent-intro"><Dialog.Description>Постоянные бонусы для всех героев</Dialog.Description><b><Ico n="coin" />{format(p.coins)}</b></div>
-        <div className="talent-grid" role="group" aria-label="Выбор таланта">{TALENT_IDS.map((key, i) => {
+        <div className="talent-intro"><p>Случайный талант · бонус для всех героев</p><b><Ico n="coin" />{format(p.coins)}</b></div>
+        <ul className="talent-grid" aria-label="Таланты и шансы улучшения">{TALENT_IDS.map((key, i) => {
           const info = TALENTS[key], rank = p.attr[key];
-          return <button key={key} type="button" className="talent-card" data-talent={key} aria-pressed={id === key}
-            aria-label={`${info.name}, уровень ${rank} из ${info.max}`} onClick={() => select(key)}>
+          const floor = talentFloor(key, rank);
+          const weight = pool.find((entry) => entry.id === key)?.weight;
+          return <li key={key} className="talent-card" data-rarity={info.rarity} data-result={result === key}>
             <span className="talent-level">{rank >= info.max ? 'МАКС.' : `${rank} / ${info.max}`}</span>
             <span aria-hidden="true" className="talent-art" style={{ backgroundPosition: `${(i % 3) * 50}% ${Math.floor(i / 3) * 100}%` }} />
             <b>{info.name}</b>
-          </button>;
-        })}</div>
+            <small>{TALENT_RARITIES[info.rarity].label}</small>
+            <small>{rank >= info.max ? info.effect : weight ? `${(100 * weight / totalWeight).toLocaleString('ru-RU', { maximumFractionDigits: 1 })}%` : `С этажа ${floor}`}</small>
+          </li>;
+        })}</ul>
       </div>
       <div className="talent-purchase">
-        <div aria-live="polite"><b>{talent.name}</b><p>{maxed ? 'Достигнут предел' : `Следующий уровень: ${talent.effect}`}</p></div>
-        <button type="button" className="btn-primary w-full" disabled={!canBuy}
-          onClick={() => act(() => trainTalent(p, id), '')}>
-          {maxed ? 'Максимальный уровень' : locked ? `Откроется с этажа ${floor}` : <>{canBuy ? 'Улучшить' : 'Не хватает монет'} · <Ico n="coin" /> {format(price)}</>}
+        <div role="status">{result ? <><b>{TALENTS[result].name} · ур. {p.attr[result]}</b><p>{TALENTS[result].effect}</p></> : <p>Редкие таланты выпадают реже</p>}</div>
+        <button type="button" className="btn-primary w-full" disabled={!canBuy} onClick={() => act(() => {
+          const draw = trainTalent(p);
+          if ('error' in draw) return draw.error;
+          setResult(draw.id);
+          return null;
+        }, '')}>
+          {!pool.length ? (Number.isFinite(nextFloor) ? `Следующее улучшение с этажа ${nextFloor}` : 'Все таланты улучшены') : <>{canBuy ? 'Улучшить' : 'Не хватает монет'} · <Ico n="coin" /> {format(price)}</>}
         </button>
       </div>
-    </Dialog.Content>
-  </Dialog.Portal>;
+  </>;
 }
 
 function HeroTab({ p, act, onShop }: { p: Profile; act: Act; onShop: () => void }) {
+  return <><HeroRoster p={p} act={act} onShop={onShop} /><EngravingCard p={p} act={act} /></>;
+}
+
+function SettingsPanel({ p, act }: { p: Profile; act: Act }) {
   const [text, setText] = useState('');
   return (<>
-    <HeroRoster p={p} act={act} onShop={onShop} />
-    <EngravingCard p={p} act={act} />
     <Card>
       <Title>Настройки</Title>
       {([['shake', 'Тряска'], ['flaskLeft', 'Зелье слева'], ['sound', 'Звук'], ['chestAnimation', 'Анимация сундука']] as const).map(([k, n]) => (

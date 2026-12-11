@@ -7,7 +7,7 @@ import { Engine, H, W, ROWS, setRows, PERKS, PERK_RARITY, ATTACK_NAMES, LESSONS,
 import { sfx, unlockAudio } from './sfx';
 import { rollRoom, commitRoom, biomeOf, BIOMES, MAX_OPEN_HORIZON, lawsOf, LAWS, contractEvent, schoolPower, SCHOOLS, type Roll, heroStats, mergeReward, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward, type RunSave, isAtlas, ROUTES, JUNCTION_REWARD, MAT_NAME, type Biome } from './model';
 import { skinOf, ENGRAVINGS } from './model';
-import { milestones, collectNotices, type Notice } from './notices';
+import { milestones, collectNotices } from './notices';
 
 type Overlay =
   | { k: 'none' } | { k: 'perk'; opts: typeof PERKS } | { k: 'rest' }
@@ -25,7 +25,6 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   const [showLearned, setShowLearned] = useState(false);
   const [total, setTotal] = useState<Reward>(resume?.total ?? emptyReward());
   const totalRef = useRef(total); totalRef.current = total;
-  const [notices, setNotices] = useState<Notice[]>([]);
   const idleStick = useRef<HTMLDivElement>(null);
   const stickUi = useRef<HTMLDivElement>(null);
   const thumb = useRef<HTMLDivElement>(null);
@@ -117,8 +116,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
           const cb = contractEvent(p, { boss: biome, seenBefore, flaskUsed: e.flaskUsed }); if (cb) r.notes.push(cb);
           if (p.horizon === p.maxHorizon && p.maxHorizon < MAX_OPEN_HORIZON) { p.maxHorizon++; p.horizon = p.maxHorizon; }
         }
-        const newNotices = collectNotices(p, previous);
-        if (newNotices.length) setNotices(newNotices);
+        collectNotices(p, previous);
         const nt = mergeReward(totalRef.current, r); totalRef.current = nt;
         if (kind === 'boss') { p.run = null; saveProfile(p); }
         else snap(n, true, nt); // награда и снимок — одной записью
@@ -129,8 +127,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
         if (!training) {
           const previous = milestones(p);
           p.lastLesson = src; if (nodeRef.current === 9) p.flags[B.seen] = true;
-          const newNotices = collectNotices(p, previous);
-          if (newNotices.length) setNotices(newNotices);
+          collectNotices(p, previous);
           p.run = null; saveProfile(p);
         }
         setOv({ k: 'end', win: false, src });
@@ -202,17 +199,10 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   const restHeal = () => { eng.current!.heal(0.3); setOv({ k: 'none' }); advance(6); };
   const restPerk = () => offer(6);
   const restHealAmount = Math.round(hud.max * 0.30);
-  const pendingOpenings = p.notices?.length ?? 0;
   const openedFloor = p.maxHorizon > startingMaxHorizon;
   const hpPct = (hud.hp / hud.max) * 100;
   const riskText = hpPct <= 50 ? 'Мало здоровья: лучше выбрать привал.' : hud.flask > 0 ? 'Прибереги зелье на вторую волну.' : 'Фляга пуста — береги здоровье.';
   const kind = node === 6 && junction.current === 'elite' ? 'elite' : NODE_KINDS[node - 1];
-  useEffect(() => {
-    if (!notices.length || ov.k === 'end') return;
-    const timer = window.setTimeout(() => setNotices([]), 5500);
-    return () => clearTimeout(timer);
-  }, [notices, ov.k]);
-  const primaryNotice = notices.find((n) => n.key === 'atlas') ?? notices.find((n) => n.key === 'forge') ?? notices[0];
 
   return (
     <div ref={root} className="battle-screen relative flex h-full flex-col select-none" style={{ touchAction: ov.k === 'none' ? 'none' : 'pan-y' }}
@@ -253,7 +243,6 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
           {hud.flaskCd > 0 ? `${Math.ceil(hud.flaskCd)}с` : `🧪${hud.flask}`}
         </button>
       </div>
-      {ov.k === 'none' && primaryNotice && <div role="status" className="pointer-events-none absolute inset-x-7 top-[72px] z-10 mx-auto w-fit max-w-[88%] rounded border border-[#69533c] bg-[#211b20]/95 px-3 py-1 text-xs text-[#f2ce93]">✦ {primaryNotice.title}{notices.length > 1 && ` · +${notices.length - 1}`}</div>}
       {node === 1 && !training && p.stats.runs <= 1 && <div className="pointer-events-none absolute inset-x-0 bottom-3 text-center text-[11px] text-[#a59d92]">Тяни палец где угодно. Стой — стреляешь.</div>}
       <div ref={idleStick} hidden={ov.k !== 'none'} className="battle-stick battle-stick-idle" aria-hidden="true"><i /></div>
       <div ref={stickUi} hidden aria-hidden="true" className="pointer-events-none absolute z-10">
@@ -316,7 +305,6 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
               {showLearned && <ul id="learned-perks" className="learned-perks">{taken.current.size
                 ? PERKS.filter((perk) => taken.current.has(perk.id)).map((perk) => <li key={perk.id}><b>{perk.name}</b> · {perk.desc}</li>)
                 : <li>В этом походе пока нет усилений.</li>}</ul>}
-              {primaryNotice && <p role="status" className="mt-2 text-center text-xs text-[#f2ce93]">✦ {primaryNotice.title}</p>}
             </section>}
             {(ov.k === 'junction' || ov.k === 'rest') && <button className="btn-sec mt-2 w-full" onClick={() => onExit(p)}>На базу · сохранить забег</button>}
             {ov.k === 'end' && (<>
@@ -328,7 +316,6 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
                 <b className="text-[#ffad98]">{ATTACK_NAMES[ov.src]}</b><p className="mt-1 text-[#e5ccc3]">{LESSONS[ov.src]}</p>
               </div>}
               {!training && <BattleLoot r={total} />}
-              {!training && pendingOpenings > 0 && <p className="mt-3 text-xs text-[#f2ce93]">✦ Новых событий: {pendingOpenings} · смотри в лагере</p>}
               <button className="btn-primary mt-4 w-full" onClick={() => onExit(p)}>На базу</button>
               {(training || (!ov.win && node === 9)) && <button className="btn-sec mt-2 w-full" onClick={() => { if (training) retryTraining(); else onTrain(horizon); }}>Тренировка босса · без наград</button>}
               <details className="mt-3 border-t border-[#3a3440] text-xs text-[#cbbdaf]">
