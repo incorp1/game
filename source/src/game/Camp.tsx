@@ -8,12 +8,13 @@ import { HEROES, heroArt, readHeroBuild } from './heroes';
 import * as Dialog from '@radix-ui/react-dialog';
 import './inventory.css';
 import './camp-layout.css';
-import { ArrowDownWideNarrow, ChevronLeft, ChevronRight, Clock3, Crosshair, Gift, Grid2X2, Heart, Layers, Lock, Shield, Sparkles, TriangleAlert, Zap } from 'lucide-react';
+import './talents.css';
+import { ArrowDownWideNarrow, ChevronLeft, ChevronRight, Clock3, Crosshair, Gift, Grid2X2, Heart, Layers, Lock, Shield, Sparkles, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import {
   ROUTES, TROPHY_COST, craftTrophy, trophyProgress, type Biome, type Route,  BASES, SLOTS, SLOT_NAMES, SLOT_PROPS, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
   reforgeItem, REFORGE_COST, MAT_EPIC, craftEpic, craftRelic, EPIC_RECIPE, RELIC_RECIPE, setInscription, NAMED_FX, MAT_ICON, MAT_NAME, SCHOOLS, SCHOOL_IDS, schoolPower, BOOK_STUDY, SUPPLY_COST, SEAL_FLOOR, temperMaterials, CONTRACTS, lawsOf, LAWS, isAtlas, JUNCTION_REWARD, ORE_DROP, ELITE_SCROLL_CHANCE, bossScrollChance, type Mat, type School, craftScroll, craftSeal, temper, temperCost, disassemble, dustValue, DUST_CHANCE,
-  sharpInfo, sharpen, bookUpgrade, bookUpgradeCost, bookBind, setBranch, notch, NOTCH, xpNeed, freePoints,
+  sharpInfo, sharpen, bookUpgrade, bookUpgradeCost, bookBind, setBranch, notch, NOTCH, TALENTS, TALENT_IDS, talentPrice, talentFloor, trainTalent, type Talent,
   saveProfile, importProfile, newProfile, replaceProfile, biomeOf, BIOMES, MAX_OPEN_HORIZON, type Profile, type Item, type PropKey, type Err, type Slot,
 } from './model';
 import { ENAMES, LESSONS, ATTACK_NAMES } from './engine';
@@ -107,7 +108,6 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
         <Dialog.Root open={trainingOpen} onOpenChange={setTrainingOpen}>
           <Dialog.Trigger className="camp-avatar" aria-label="Тренировка и характеристики">
             <img src={`./assets/spr/${p.activeHero}-thumb.webp`} width="44" height="44" alt="" />
-            {freePoints(p) > 0 && <span className="camp-avatar-badge" aria-label={`Свободных очков: ${freePoints(p)}`}>{freePoints(p)}</span>}
           </Dialog.Trigger>
           <TrainingSheet p={p} act={act} />
         </Dialog.Root>
@@ -650,36 +650,36 @@ function ContractCard({ p, act }: { p: Profile; act: Act }) {
 }
 
 function TrainingSheet({ p, act }: { p: Profile; act: Act }) {
-  const fp = freePoints(p);
-  const max = p.level >= 30;
-  const next = xpNeed(p.level);
-  const attrs = [
-    ['str', 'Атака', '+2% к базовому урону', Crosshair],
-    ['vit', 'Здоровье', '+4 к запасу здоровья', Heart],
-    ['dex', 'Скорострельность', '−1% к паузе между выстрелами', Zap],
-  ] as const;
+  const [id, select] = useState<Talent>('str');
+  const talent = TALENTS[id], level = p.attr[id];
+  const maxed = level >= talent.max;
+  const floor = talentFloor(id, level);
+  const locked = p.maxHorizon < floor;
+  const price = talentPrice(id, level);
+  const canBuy = !maxed && !locked && p.coins >= price;
+  const format = (value: number) => value.toLocaleString('ru-RU');
   return <Dialog.Portal>
     <Dialog.Overlay className="inv-overlay" />
-    <Dialog.Content className="inv-sheet training-sheet">
-      <div className="inv-sheet-head"><Dialog.Title className="font-display">Тренировка</Dialog.Title><Dialog.Close className="btn-sec" aria-label="Закрыть тренировку">×</Dialog.Close></div>
-      <div className="inv-sheet-scroll training-scroll">
-        <div className="training-profile">
-          <img src={`./assets/spr/${p.activeHero}-thumb.webp`} width="54" height="54" alt="" />
-          <div><b>Уровень {p.level}</b><span>{max ? 'Максимальный уровень' : `${p.xp} / ${next} опыта`}</span><progress aria-label="Опыт до нового уровня" value={max ? 1 : p.xp} max={max ? 1 : next} /></div>
-          <div className="training-points"><strong>{fp}</strong><span>Своб. очки</span></div>
-        </div>
-        <Dialog.Description className="training-caption">Бонусы для всех героев. Каждый уровень даёт 1 очко.</Dialog.Description>
-        <NoticeMark match="level:" />
-        <div className="training-attrs">{attrs.map(([key, name, detail, Icon]) => <div key={key} className="training-row">
-          <span className={`training-icon training-${key}`}><Icon size={19} aria-hidden="true" /></span>
-          <div className="training-label"><b>{name}</b><small>{detail}</small></div>
-          <span className="training-rank">{p.attr[key]}/15</span>
-          <button className="btn-sec training-add" disabled={fp <= 0 || p.attr[key] >= 15} aria-label={`Повысить: ${name}`} onClick={() => act(() => { p.attr[key]++; return null; }, 'Тренировка улучшена')}>+1</button>
-        </div>)}</div>
-        <button className="training-reset" disabled={p.attr.str + p.attr.vit + p.attr.dex === 0} onClick={() => {
-          if (!window.confirm(p.respecs ? 'Вернуть все очки за 120 монет?' : 'Вернуть все очки бесплатно?')) return;
-          act(() => { if (p.respecs && p.coins < 120) return 'Не хватает монет'; if (p.respecs) p.coins -= 120; p.respecs++; p.attr = { str: 0, vit: 0, dex: 0 }; return null; }, 'Очки возвращены');
-        }}>Вернуть очки · {p.respecs ? '120 монет' : 'бесплатно'}</button>
+    <Dialog.Content className="inv-sheet talent-sheet">
+      <div className="inv-sheet-head"><Dialog.Title className="font-display">Таланты</Dialog.Title><Dialog.Close className="btn-sec" aria-label="Закрыть тренировку">×</Dialog.Close></div>
+      <div className="inv-sheet-scroll">
+        <div className="talent-intro"><Dialog.Description>Постоянные бонусы для всех героев</Dialog.Description><b><Ico n="coin" />{format(p.coins)}</b></div>
+        <div className="talent-grid" role="group" aria-label="Выбор таланта">{TALENT_IDS.map((key, i) => {
+          const info = TALENTS[key], rank = p.attr[key];
+          return <button key={key} type="button" className="talent-card" data-talent={key} aria-pressed={id === key}
+            aria-label={`${info.name}, уровень ${rank} из ${info.max}`} onClick={() => select(key)}>
+            <span className="talent-level">{rank >= info.max ? 'МАКС.' : `${rank} / ${info.max}`}</span>
+            <span aria-hidden="true" className="talent-art" style={{ backgroundPosition: `${(i % 3) * 50}% ${Math.floor(i / 3) * 100}%` }} />
+            <b>{info.name}</b>
+          </button>;
+        })}</div>
+      </div>
+      <div className="talent-purchase">
+        <div aria-live="polite"><b>{talent.name}</b><p>{maxed ? 'Достигнут предел' : `Следующий уровень: ${talent.effect}`}</p></div>
+        <button type="button" className="btn-primary w-full" disabled={!canBuy}
+          onClick={() => act(() => trainTalent(p, id), '')}>
+          {maxed ? 'Максимальный уровень' : locked ? `Откроется с этажа ${floor}` : <>{canBuy ? 'Улучшить' : 'Не хватает монет'} · <Ico n="coin" /> {format(price)}</>}
+        </button>
       </div>
     </Dialog.Content>
   </Dialog.Portal>;

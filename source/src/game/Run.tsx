@@ -3,7 +3,7 @@ import { BookOpen, Pause, Skull, Sparkles, Swords } from 'lucide-react';
 import { AbilityIcon } from './AbilityIcon';
 import { HEROES, heroBuild, heroEffect, readHeroBuild } from './heroes';
 import { useEffect, useRef, useState } from 'react';
-import { Engine, H, W, ROWS, setRows, PERKS, PERK_RARITY, ATTACK_NAMES, LESSONS, makeRoom, NODE_KINDS, loadSprites, perkOptions, type Hud, type RoomSpec } from './engine';
+import { Engine, H, W, ROWS, setRows, PERKS, PERK_RARITY, ATTACK_NAMES, LESSONS, makeRoom, NODE_KINDS, perkOptions, type Hud, type RoomSpec } from './engine';
 import { sfx, unlockAudio } from './sfx';
 import { rollRoom, commitRoom, biomeOf, BIOMES, MAX_OPEN_HORIZON, lawsOf, LAWS, contractEvent, schoolPower, SCHOOLS, type Roll, heroStats, mergeReward, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward, type RunSave, isAtlas, ROUTES, JUNCTION_REWARD, MAT_NAME, type Biome } from './model';
 import { skinOf, ENGRAVINGS } from './model';
@@ -138,7 +138,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
     }, p.shake, build);
     e.school = schoolBuild.id; e.schoolPow = schoolBuild.power; e.branch = schoolBuild.branch; e.sound = p.sound;
     e.markDmg = schoolBuild.id === 'mark' ? e.schoolPow : 0;
-    e.trail = p.trail; e.skin = skinOf(p.trail); { const en = ENGRAVINGS.find((x) => x.id === p.engraving); e.engr = en ? { c: en.c, rune: en.rune } : null; } loadSprites(); eng.current = e;
+    e.trail = p.trail; e.skin = skinOf(p.trail); { const en = ENGRAVINGS.find((x) => x.id === p.engraving); e.engr = en ? { c: en.c, rune: en.rune } : null; } eng.current = e;
     if (resume && !training) {
       for (const id of resume.perks) e.addPerk(id);
       e.hero.max = resume.max; e.hero.hp = resume.hp; e.flask = resume.flask;

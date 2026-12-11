@@ -116,7 +116,7 @@ export interface Profile {
   v: 1;
   activeHero: HeroId; heroArchive?: HeroArchive; heroMastery?: Partial<Record<HeroId, HeroProgress>>;
   level: number; xp: number; mastery: number; rng?: number; engraving?: string | null;
-  attr: { str: number; vit: number; dex: number }; respecs: number;
+  attr: Record<Talent, number>;
   legendaryChestMisses?: number;
   heroChestMisses?: Partial<Record<HeroId, number>>;
   coins: number; ore: number; dust: number; scrolls: number; seals: number; horns: number; leaves: number; pages: number;
@@ -173,7 +173,7 @@ function mkItem(p: Profile, base: string, q: number, props: PropKey[] = []): Ite
 
 export function newProfile(): Profile {
   const p: Profile = {
-    v: 1, activeHero: STARTER.id, level: 1, xp: 0, mastery: 0, attr: { str: 0, vit: 0, dex: 0 }, respecs: 0,
+    v: 1, activeHero: STARTER.id, level: 1, xp: 0, mastery: 0, attr: { str: 0, vit: 0, dex: 0, guard: 0, aim: 0, reach: 0 },
     coins: 0, ore: 0, dust: 0, scrolls: 0, seals: 0, horns: 0, leaves: 0, pages: 0, maxHorizon: 1, pityArchive: 0,
     items: [], equip: { weapon: null, armor: null, boots: null, ring: null, amulet: null }, nextId: 1,
     horizon: 1, pity: 0, legendTarget: true, sharpFails: {},
@@ -205,13 +205,17 @@ export function loadProfile(): Profile {
   const n = newProfile(); bindRng(n); return n;
 }
 function migrate(p: Profile): Profile {
-  const legacy = p as Profile & { bowStyle?: unknown; takePotion?: unknown; potions?: unknown };
-  delete legacy.bowStyle; delete legacy.takePotion; delete legacy.potions;
+  const legacy = p as Profile & { bowStyle?: unknown; takePotion?: unknown; potions?: unknown; respecs?: unknown };
+  delete legacy.bowStyle; delete legacy.takePotion; delete legacy.potions; delete legacy.respecs;
   if (p.run) {
     p.run.flask = p.run.flask > 0 ? 1 : 0;
     p.run.perks = (p.run.perks ?? []).filter((id) => id !== 'fracture');
   }
   const d = newProfile();
+  p.attr = Object.fromEntries(TALENT_IDS.map((id) => {
+    const level = p.attr?.[id];
+    return [id, Number.isFinite(level) ? Math.max(0, Math.min(TALENTS[id].max, Math.floor(level))) : 0];
+  })) as Profile['attr'];
   p.maxHorizon = Math.max(p.maxHorizon || 1, p.horizon); p.flags = { ...d.flags, ...p.flags };
   if (!p.books || !p.books.mark) {
     p.books = d.books; p.books.mark = { rank: p.bookRank ?? 0, branch: p.branch ?? null, notches: p.notches ?? 0 };
@@ -227,8 +231,8 @@ function migrate(p: Profile): Profile {
     ? { ...notice, title: 'Открыты маршруты', detail: 'Выбери этаж 13 или выше и сложность в карточке боя.' }
     : notice.key.startsWith('skin:') && notice.tab === 'hero'
     ? { ...notice, tab: 'shop', detail: 'Найди его в разделе «Облики стрел» на вкладке «Магазин».' }
-    : notice.key.startsWith('level:') && notice.tab === 'hero'
-      ? { ...notice, tab: 'run', detail: 'Распредели очки: нажми на аватар в левом верхнем углу.' }
+    : notice.key.startsWith('level:')
+      ? { ...notice, tab: 'run', detail: 'Таланты за монеты доступны через аватар.' }
       : notice);
   return p;
 }
@@ -291,7 +295,7 @@ export interface HeroStats {
 
 export function heroStats(p: Profile, build = heroBuild(p, p.activeHero)): HeroStats {
   const hero = HERO_BASE[build.id];
-  let hp = 120 + p.attr.vit * 4, armor = 0, crit = 0.05, range = 9, as = 0, ms = 0;
+  let hp = 120 + p.attr.vit * 4, armor = p.attr.guard ?? 0, crit = 0.05 + (p.attr.aim ?? 0) * 0.005, range = 9 + (p.attr.reach ?? 0) * 0.08, as = 0, ms = 0;
   let dmgBonus = p.attr.str * 0.02, pierceMove = false; const named: string[] = []; const epics: string[] = [];
   let w = baseOf('bow');
   for (const s of SLOTS) {
@@ -320,7 +324,33 @@ export function addXp(p: Profile, n: number) {
   p.xp += n;
   while (p.level < MAX_LEVEL && p.xp >= xpNeed(p.level)) { p.xp -= xpNeed(p.level); p.level++; }
 }
-export const freePoints = (p: Profile) => p.level - 1 - p.attr.str - p.attr.vit - p.attr.dex;
+export const TALENTS = {
+  str: { name: 'Атака', effect: '+2% базового урона', base: 110, max: 15, floor: 1 },
+  vit: { name: 'Здоровье', effect: '+4 здоровья', base: 100, max: 15, floor: 1 },
+  dex: { name: 'Темп стрельбы', effect: '−1% к паузе между выстрелами', base: 130, max: 15, floor: 1 },
+  guard: { name: 'Защита', effect: '+1 брони', base: 120, max: 10, floor: 3 },
+  aim: { name: 'Точность', effect: '+0,5 п. п. шанса крита (предел 30%)', base: 150, max: 10, floor: 5 },
+  reach: { name: 'Дальность', effect: '+0,08 клетки дальности', base: 100, max: 10, floor: 7 },
+} as const;
+export type Talent = keyof typeof TALENTS;
+export const TALENT_IDS = Object.keys(TALENTS) as Talent[];
+export function talentPrice(id: Talent, level: number): number {
+  return 5 * Math.ceil((TALENTS[id].base + 30 * level + 9 * level ** 2) / 5);
+}
+export function talentFloor(id: Talent, level: number): number {
+  return TALENTS[id].floor + (level >= 10 ? 15 : level >= 5 ? 6 : 0);
+}
+export function trainTalent(p: Profile, id: Talent): Err {
+  const level = p.attr[id];
+  if (level >= TALENTS[id].max) return 'Достигнут предел таланта';
+  const floor = talentFloor(id, level);
+  if (p.maxHorizon < floor) return `Открой этаж ${floor}`;
+  const price = talentPrice(id, level);
+  if (p.coins < price) return 'Не хватает монет';
+  p.coins -= price;
+  p.attr[id]++;
+  return null;
+}
 
 // ——— Добыча ———
 const QROWS = { enemy: [70, 25, 4.8, 0.2], elite: [35, 45, 18, 2], boss: [0, 60, 35, 5] };

@@ -6,14 +6,16 @@ import { sfx } from './sfx';
 import { nextWaypoint, type Point } from './navigation';
 
 const SPR: Record<string, HTMLImageElement> = {};
-export function loadSprites() {
-  if (!SPR.arena) {
-    const arena = new Image(); arena.src = './assets/spr/salt-arena.webp'; SPR.arena = arena;
-  }
-  const add = (k: string, src: string) => { if (SPR[k]) return; const i = new Image(); i.src = src; SPR[k] = i; };
-  for (const n of ['salt', 'moth', 'watcher', 'root', 'binder', 'bull', 'mother', 'copper', 'bell']) add(n, `./assets/spr/${n}.png`);
-  for (const id of HERO_IDS) add(id, `./assets/spr/${id}-battle.webp`);
-  for (const n of ['coin', 'ore', 'scroll', 'page', 'horn', 'livepage', 'potion', 'tongue']) add('i_' + n, `./assets/ui/${n}.png`);
+function loadSprite(key: string, src: string) {
+  if (SPR[key]) return;
+  const image = new Image(); image.decoding = 'async'; image.src = src; SPR[key] = image;
+}
+
+function loadRoomSprites(spec: RoomSpec, hero: HeroBuild) {
+  loadSprite('arena', './assets/spr/salt-arena.webp');
+  loadSprite(hero.id, `./assets/spr/${hero.id}-battle.webp`);
+  for (const wave of spec.waves) for (const enemy of wave) loadSprite(enemy.type, `./assets/spr/${enemy.type}.png`);
+  for (const icon of ['coin', 'ore', 'scroll', 'page', 'horn', 'livepage', 'tongue']) loadSprite(`i_${icon}`, `./assets/ui/${icon}.png`);
 }
 const ok = (i?: HTMLImageElement) => !!i && i.complete && i.naturalWidth > 0;
 interface Pickup { x: number; y: number; vx: number; vy: number; kind: string; q?: number; age: number; got?: boolean }
@@ -25,6 +27,7 @@ export let ROWS = 16, H = ROWS * CELL;
 export function setRows(r: number) { ROWS = Math.max(16, Math.min(22, Math.floor(r))); H = ROWS * CELL; }
 const isBoss = (t: string) => t === 'bull' || t === 'mother' || t === 'bell';
 const STEP = 1 / 30;
+const DRAW_INTERVAL = 1000 / 30;
 
 import { skinOf, type Skin } from './model';
 /** Отрисовка стрелы по скину — общая для боя и превью в лагере. */
@@ -196,7 +199,20 @@ function rng(seed: number) {
 
 export class Engine {
   private ctx: CanvasRenderingContext2D; private hatch: CanvasPattern | null = null; private hatchV: CanvasPattern | null = null;
-  private raf = 0; private last = 0; private acc = 0; private running = false; paused = false;
+  private raf = 0; private last = 0; private acc = 0; private running = false;
+  private nextDraw = 0;
+  private isPaused = false;
+  set paused(value: boolean) {
+    if (value === this.isPaused) return;
+    this.isPaused = value;
+    if (value) { cancelAnimationFrame(this.raf); this.raf = 0; }
+    else this.schedule();
+  }
+  private schedule() {
+    if (!this.running || this.isPaused || this.raf) return;
+    this.last = performance.now(); this.nextDraw = this.last;
+    this.raf = requestAnimationFrame(this.loop);
+  }
   private spec!: RoomSpec; private pillars: Rect[] = [];
   private nova: { x: number; y: number; t: number; c: string }[] = []; private enemies: Enemy[] = []; private arrows: Arrow[] = []; private shots: Shot[] = []; private hazards: Hazard[] = []; private fx: Fx[] = [];
   private junctionClock = 0; private pulseClock = 0;
@@ -212,6 +228,9 @@ export class Engine {
   private roomRandom = Math.random;
   private safe: { x: number; t: number } | null = null; private stopBuff = false; trail = '#ece6da'; engr: { c: string; rune: string } | null = null; skin: Skin = skinOf('#ece6da');
   private stick = { on: false, id: -1, ox: 0, oy: 0, dx: 0, dy: 0 };
+  private arenaLayer: HTMLCanvasElement | null = null;
+  private arenaLayerBiome: Biome | null = null;
+  private arenaHasTexture = false;
   private shakeT = 0; private hudT = 0;
   biome: Biome = 'salt'; private drops: Pickup[] = []; private dropQueue: DropVis[] = []; private delayed: { t: number; fn: () => void }[] = [];
   setDrops(v: DropVis[]) { this.dropQueue = [...v]; }
@@ -222,7 +241,7 @@ export class Engine {
     this.ability = new HeroAbility(build);
     const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     canvas.width = W * dpr; canvas.height = H * dpr;
-    this.ctx = canvas.getContext('2d')!; this.ctx.scale(dpr, dpr);
+    this.ctx = canvas.getContext('2d', { alpha: false })!; this.ctx.scale(dpr, dpr);
     this.hatch = this.mkHatch('rgba(217,84,63,0.55)'); this.hatchV = this.mkHatch('rgba(178,122,217,0.6)');
     this.hero.max = stats.maxHp; this.hero.hp = stats.maxHp;
     document.addEventListener('visibilitychange', this.onVis);
@@ -255,6 +274,7 @@ export class Engine {
   }
 
   startRoom(spec: RoomSpec) {
+    loadRoomSprites(spec, this.ability.build);
     this.ability.reset();
     this.spec = spec; this.contactCd = 0; this.roomRandom = rng(spec.seed ?? 1); this.aimEnemy = null; this.aimReady = false; this.shakeT = 0; this.releaseT = 0; this.pillars = spec.pillars.map((p) => ({ ...p }));
     this.nova = []; this.enemies = []; this.arrows = []; this.shots = []; this.hazards = []; this.fx = [];
@@ -265,7 +285,7 @@ export class Engine {
     Object.assign(this.hero, { x: 6, y: ROWS - 1.8, vx: 0, vy: 0, inv: 0, still: 0, cd: 0, shield: 0, run: 0, target: -1 });
     if (this.perks.has('ward')) this.giveShield(16, 8);
     this.spawnWave(); this.emitHud();
-    if (!this.running) { this.running = true; this.last = performance.now(); this.raf = requestAnimationFrame(this.loop); }
+    this.running = true; this.schedule();
   }
 
   private spawnWave() {
@@ -293,18 +313,22 @@ export class Engine {
   }
 
   private loop = (ts: number) => {
-    if (!this.running) return;
+    this.raf = 0;
+    if (!this.running || this.isPaused) return;
     // Следующий кадр планируется первым: ошибка в кадре больше не может остановить игру.
     this.raf = requestAnimationFrame(this.loop);
     const dt = Math.min((ts - this.last) / 1000, 0.25); this.last = ts;
     try {
-      if (!this.paused) {
+      if (!this.isPaused) {
         this.acc += dt; let n = 0;
         while (this.acc >= STEP && n < 3) { this.update(STEP); this.acc -= STEP; n++; }
         if (n === 3) this.acc = 0; // длинная задержка — мир замедляется, снаряды не телепортируются
       }
-      this.sanitize();
-      this.render();
+      if (ts + 1 >= this.nextDraw) {
+        this.nextDraw = Math.max(this.nextDraw + DRAW_INTERVAL, ts + DRAW_INTERVAL - 8);
+        this.sanitize();
+        this.render();
+      }
       this.hudT -= dt; if (this.hudT <= 0) { this.hudT = 0.1; this.emitHud(); }
     } catch (err) {
       console.error('frame', err);
@@ -1001,13 +1025,16 @@ export class Engine {
   private addFx(x: number, y: number, text: string, color: string, reward?: Fx['reward']) { this.fx.push({ x, y, t: 0.8, text, color, reward }); }
 
   // ——— Отрисовка ———
-  private render() {
-    const g = this.ctx, C = CELL;
-    g.save(); g.imageSmoothingEnabled = false;
-    if (this.shakeT > 0) g.translate((Math.random() - 0.5) * 4, (Math.random() - 0.5) * 4);
-    g.fillStyle = '#211b2a'; g.fillRect(-4, -4, W + 8, H + 8);
+  private getArenaLayer() {
     const stone = SPR.arena;
-    if (ok(stone)) {
+    const textured = ok(stone);
+    const layer = this.arenaLayer ??= document.createElement('canvas');
+    if (layer.width === W && layer.height === H && this.arenaHasTexture === textured && this.arenaLayerBiome === this.biome) return layer;
+    layer.width = W; layer.height = H;
+    this.arenaHasTexture = textured; this.arenaLayerBiome = this.biome;
+    const g = layer.getContext('2d', { alpha: false })!, C = CELL;
+    g.fillStyle = '#211b2a'; g.fillRect(-4, -4, W + 8, H + 8);
+    if (textured) {
       g.drawImage(stone, 0, 0, W, H);
       if (this.biome !== 'salt') {
         g.fillStyle = this.biome === 'archive' ? '#12291c55' : '#39251155';
@@ -1020,6 +1047,15 @@ export class Engine {
       }
     }
     g.strokeStyle = '#0c0912'; g.lineWidth = 5; g.strokeRect(1, 1, W - 2, H - 2);
+    return layer;
+  }
+
+  private render() {
+    const g = this.ctx, C = CELL;
+    g.save(); g.imageSmoothingEnabled = false;
+    if (this.shakeT > 0) g.translate((Math.random() - 0.5) * 4, (Math.random() - 0.5) * 4);
+    g.fillStyle = '#211b2a'; g.fillRect(-4, -4, W + 8, H + 8);
+    g.drawImage(this.getArenaLayer(), 0, 0);
     for (const p of this.pillars) {
       const arch = this.biome === 'archive', brz = this.biome === 'bronze';
       g.fillStyle = p.leaf ? '#d8cfa8' : arch ? '#3b2f24' : brz ? '#5a4326' : '#4a3f38'; g.fillRect(p.x * C, p.y * C, p.w * C, p.h * C);

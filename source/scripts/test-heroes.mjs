@@ -19,6 +19,71 @@ try {
 } finally { rmSync(out, { recursive: true, force: true }); }
 const { newProfile, importProfile, rollRoom, commitRoom, emptyReward, mergeReward } = game;
 
+test('Таланты покупаются за монеты, дорожают и сохраняют прежние уровни', () => {
+  const p = importProfile(JSON.stringify({ ...newProfile(), coins: 1000, attr: { str: 2, vit: 4, dex: 1 } }));
+  assert.deepEqual(p.attr, { str: 2, vit: 4, dex: 1, guard: 0, aim: 0, reach: 0 });
+  assert.equal(game.talentPrice('str', 0), 110);
+  assert.equal(game.talentPrice('str', 2), 210);
+  assert.equal(game.talentPrice('str', 14), 2295);
+  assert.match(game.trainTalent(p, 'guard'), /этаж 3/);
+  assert.equal(p.coins, 1000);
+  for (const id of game.TALENT_IDS) {
+    const { max } = game.TALENTS[id];
+    for (let i = 1; i < max; i++) assert.ok(game.talentPrice(id, i) > game.talentPrice(id, i - 1));
+  }
+  p.maxHorizon = 7;
+  const before = game.heroStats(p);
+  assert.equal(game.trainTalent(p, 'guard'), null);
+  assert.equal(game.trainTalent(p, 'aim'), null);
+  assert.equal(game.trainTalent(p, 'reach'), null);
+  assert.equal(p.coins, 630);
+  const after = game.heroStats(p);
+  assert.equal(after.armor, before.armor + 1);
+  assert.equal(after.crit, before.crit + 0.005);
+  assert.equal(after.range, before.range + 0.08);
+  p.coins = 0;
+  assert.match(game.trainTalent(p, 'str'), /монет/);
+  assert.equal(p.attr.str, 2);
+});
+
+for (const hz of [60, 120]) {
+  test(`Canvas рисуется около 30 раз в секунду при RAF ${hz} Гц и останавливается на паузе`, (t) => {
+    const noop = () => {};
+    const ctx = { scale: noop, createPattern: () => null, beginPath: noop, moveTo: noop, lineTo: noop, stroke: noop };
+    const makeCanvas = () => ({ getContext: () => ctx });
+    let next, renders = 0, updates = 0;
+    const globals = {
+      window: { devicePixelRatio: 1 },
+      document: { createElement: makeCanvas, addEventListener: noop, removeEventListener: noop },
+      requestAnimationFrame: (fn) => { next = fn; return 1; },
+      cancelAnimationFrame: () => { next = undefined; },
+    };
+    const descriptors = Object.getOwnPropertyDescriptors(globalThis);
+    let engine;
+    t.after(() => {
+      try { engine?.destroy(); } finally {
+        for (const key of Object.keys(globals)) {
+          if (descriptors[key]) Object.defineProperty(globalThis, key, descriptors[key]);
+          else delete globalThis[key];
+        }
+      }
+    });
+    Object.assign(globalThis, globals);
+    engine = new Engine(makeCanvas(), game.heroStats(newProfile()), {});
+    Object.assign(engine, { running: true, render() { renders++; }, update() { updates++; }, emitHud: noop, sanitize: noop });
+    engine.paused = true;
+    engine.paused = false;
+    const start = engine.last;
+    for (let i = 1; i <= hz; i++) next(start + i * 1000 / hz);
+    assert.ok(renders >= 29 && renders <= 31, `Отрисовок: ${renders}`);
+    assert.ok(updates >= 29 && updates <= 30, `Шагов: ${updates}`);
+    engine.paused = true;
+    assert.equal(next, undefined);
+    engine.paused = false;
+    assert.equal(typeof next, 'function');
+  });
+}
+
 test('Старый поход сохраняется без стойки, её усиления и дополнительной фляги', () => {
   const legacy = { ...newProfile(), horizon: 13, maxHorizon: 14, coins: 90, bowStyle: 'focus', takePotion: true, potions: 3,
     run: { h: 13, route: 'siege', node: 4, cleared: false, perks: ['pierce', 'fracture'], hp: 80, max: 120, flask: 2, roll: null, total: emptyReward() } };
