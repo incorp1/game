@@ -18,6 +18,19 @@ try {
   ({ milestones, collectNotices } = (await import(join(out, 'notices.js'))).default);
 } finally { rmSync(out, { recursive: true, force: true }); }
 const { newProfile, importProfile, rollRoom, commitRoom, emptyReward, mergeReward } = game;
+
+test('Старый поход сохраняется без стойки, её усиления и дополнительной фляги', () => {
+  const legacy = { ...newProfile(), horizon: 13, maxHorizon: 14, coins: 90, bowStyle: 'focus', takePotion: true, potions: 3,
+    run: { h: 13, route: 'siege', node: 4, cleared: false, perks: ['pierce', 'fracture'], hp: 80, max: 120, flask: 2, roll: null, total: emptyReward() } };
+  const restored = importProfile(JSON.stringify(legacy));
+  assert.ok(restored?.run);
+  assert.equal(restored.coins, 90);
+  assert.equal(restored.maxHorizon, 14);
+  assert.deepEqual(restored.run, { ...legacy.run, perks: ['pierce'], flask: 1, hero: { id: 'marksman', rank: 1, spec: null }, heroFocus: 'marksman' });
+  assert.ok(!('bowStyle' in restored) && !('takePotion' in restored) && !('potions' in restored));
+  legacy.run.flask = 0;
+  assert.equal(importProfile(JSON.stringify(legacy)).run.flask, 0);
+});
 const { HeroAbility, HERO_IDS, STARTER, heroOpen, heroBuild, heroProgress, heroFocus, equipHero, specializeHero, setHeroFocus, unlockHero, rankUpHero } = roster;
 const restore = (p) => importProfile(JSON.stringify(p));
 
@@ -53,14 +66,14 @@ test('Выбор усилений детерминирован, предлага
   const taken = new Set(['hide', 'eye']);
   for (let i = 0; i < 200; i++) {
     const seed = Math.imul(i, 2654435761);
-    const options = perkOptions(taken, null, seed, 5);
-    assert.deepEqual(options, perkOptions(taken, null, seed, 5));
+    const options = perkOptions(taken, seed, 5);
+    assert.deepEqual(options, perkOptions(taken, seed, 5));
     assert.equal(new Set(options.map((p) => p.id)).size, 3);
     assert.ok(options.some((p) => p.role === 'attack') && options.some((p) => p.role === 'defense'));
     assert.ok(options.every((p) => !taken.has(p.id) && p.id !== 'fracture'));
     assert.ok(options.filter((p) => p.rarity === 'epic').length <= 1);
   }
-  assert.deepEqual(perkOptions(new Set(PERKS.map((p) => p.id)), null, 1), []);
+  assert.deepEqual(perkOptions(new Set(PERKS.map((p) => p.id)), 1), []);
 });
 
 test('Миграция сохраняет героя, ветку, ранг и незаконченный забег', () => {

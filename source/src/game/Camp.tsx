@@ -4,17 +4,17 @@ import { AbilityIcon } from './AbilityIcon';
 import HeroRoster from './HeroRoster';
 import { NoticeContext, NoticeMark } from './NoticeMark';
 import { collectNotices, milestones } from './notices';
-import { HEROES, heroArt, heroBuild, readHeroBuild } from './heroes';
+import { HEROES, heroArt, readHeroBuild } from './heroes';
 import * as Dialog from '@radix-ui/react-dialog';
 import './inventory.css';
 import './camp-layout.css';
-import { Crosshair, Heart, Shield, Sparkles, Zap } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Crosshair, Heart, Layers, Lock, Shield, Sparkles, Zap } from 'lucide-react';
 import { useState } from 'react';
 import {
-  ROUTES, BOW_STYLES, TROPHY_COST, craftTrophy, trophyProgress, type Biome, type Route, type BowStyle, BASES, SLOTS, SLOT_NAMES, SLOT_PROPS, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
-  reforgeItem, REFORGE_COST, MAT_EPIC, craftEpic, craftRelic, EPIC_RECIPE, RELIC_RECIPE, setInscription, NAMED_FX, MAT_ICON, MAT_NAME, SCHOOLS, SCHOOL_IDS, schoolPower, BOOK_STUDY, SUPPLY_COST, SEAL_FLOOR, temperMaterials, CONTRACTS, lawsOf, LAWS, isAtlas, JUNCTION_REWARD, ORE_DROP, ELITE_SCROLL_CHANCE, bossScrollChance, type Mat, type School, craftPotion, craftScroll, craftSeal, temper, temperCost, disassemble, dustValue, DUST_CHANCE,
+  ROUTES, TROPHY_COST, craftTrophy, trophyProgress, type Biome, type Route,  BASES, SLOTS, SLOT_NAMES, SLOT_PROPS, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
+  reforgeItem, REFORGE_COST, MAT_EPIC, craftEpic, craftRelic, EPIC_RECIPE, RELIC_RECIPE, setInscription, NAMED_FX, MAT_ICON, MAT_NAME, SCHOOLS, SCHOOL_IDS, schoolPower, BOOK_STUDY, SUPPLY_COST, SEAL_FLOOR, temperMaterials, CONTRACTS, lawsOf, LAWS, isAtlas, JUNCTION_REWARD, ORE_DROP, ELITE_SCROLL_CHANCE, bossScrollChance, type Mat, type School, craftScroll, craftSeal, temper, temperCost, disassemble, dustValue, DUST_CHANCE,
   sharpInfo, sharpen, bookUpgrade, bookUpgradeCost, bookBind, setBranch, notch, NOTCH, xpNeed, freePoints,
-  saveProfile, importProfile, newProfile, replaceProfile, biomeOf, BIOMES, type Profile, type Item, type PropKey, type Err, type Slot,
+  saveProfile, importProfile, newProfile, replaceProfile, biomeOf, BIOMES, MAX_OPEN_HORIZON, type Profile, type Item, type PropKey, type Err, type Slot,
 } from './model';
 import { ENAMES, LESSONS, ATTACK_NAMES } from './engine';
 import { useEffect } from 'react';
@@ -33,9 +33,8 @@ const SHARP_FX: Record<Slot, [string, number, string]> = { weapon: ['ATK', 2, '%
 const TEMPER_FX: Record<Slot, [string, number, string]> = { weapon: ['ATK', 3, '%'], armor: ['DEF', 2, ''], boots: ['DEF', 2, ''], ring: ['HP', 3, ''], amulet: ['HP', 3, ''] };
 const RES_INFO: Record<string, [string, string, string]> = {
   coin: ['Монеты', 'Оплата заточки, улучшения, крафта, навыков и сброса очков.', 'монстр 2, элита 15, босс 70.'],
-  ore: ['Руда', 'Нужна для крафта вещей, улучшения и зелий.', `Обычный враг: ${ORE_DROP.mobChance * 100}% на 1; элитный враг: ${ORE_DROP.elite}; босс: ${ORE_DROP.boss}; элитная развилка: ${JUNCTION_REWARD.ore}.`],
+  ore: ['Руда', 'Нужна для крафта и улучшения вещей.', `Обычный враг: ${ORE_DROP.mobChance * 100}% на 1; элитный враг: ${ORE_DROP.elite}; босс: ${ORE_DROP.boss}; элитная развилка: ${JUNCTION_REWARD.ore}.`],
   dust: ['Пыль', 'Для крафта эпиков, свитков заточки и защиты от отката.', 'разбор лишних вещей в Сумке: шанс 75% на пыль с каждой вещи.'],
-  potion: ['Зелье', 'Лечит 25% HP в бою (одно доп. зелье на забег).', 'элита 10%, крафт в Кузнице.'],
   page: ['Страница', 'Изучение и ранги навыков.', 'элита 25%, босс 1.'],
   horn: ['Соляной рог', 'Крафт редких/эпических вещей Штолен.', 'босс Шахтный Бык.'],
   livepage: ['Живая страница', 'Крафт редких/эпических вещей Архива.', 'босс Мать Страниц.'],
@@ -150,7 +149,7 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
           <button className="min-h-11 px-3 text-[#cbbdaf] underline underline-offset-2" onClick={() => { dismiss(queued.map(({ key }) => key)); }}>Отметить прочитанным</button>
         </details>}
 
-        {tab === 'run' && <RunTab p={p} onStart={onStart} act={act} onHeroes={() => openTab('hero')} />}
+        {tab === 'run' && <RunTab p={p} onStart={onStart} act={act} />}
         {mainTab(tab) === 'gear' && <>
           <header className="inventory-heading"><h1 className="font-display">Инвентарь</h1><span>Личный арсенал</span></header>
           <div className="inventory-tabs" role="group" aria-label="Раздел инвентаря">
@@ -191,59 +190,88 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
   );
 }
 
-function RunTab({ p, onStart, act, onHeroes }: { p: Profile; onStart: Start; act: Act; onHeroes: () => void }) {
-  const build = heroBuild(p, p.activeHero), hero = HEROES[build.id];
-  const saved = p.run, area = biomeOf(p.horizon), B = BIOMES[area];
+function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
+  const saved = p.run, area = biomeOf(p.horizon), zone = BIOMES[area];
   const laws = lawsOf(p.horizon), advanced = isAtlas(p.horizon);
-  const bow = findItem(p, p.equip.weapon)?.base === 'bow';
+  const route = advanced ? p.route : 'standard';
+  const selected = ROUTES[route];
+  const selectFloor = (h: number) => act(() => { p.horizon = h; return null; }, '');
+  const startNew = () => {
+    if (!saved) { onStart(false); return; }
+    if (window.confirm('Начать новый поход? Текущий поход завершится, но добыча останется.')) {
+      act(() => { p.run = null; onStart(false); return null; });
+    }
+  };
   return <>
-    <section className="relative overflow-hidden rounded-xl border border-[#65503b] bg-gradient-to-br from-[#3b2b20] to-[#201a20] p-4">
-      <img src={`./assets/spr/${{ salt: 'bull', archive: 'mother', bronze: 'bell' }[area]}.png`} alt="" className="pointer-events-none absolute right-1 top-1 h-24 w-24 opacity-60 [image-rendering:pixelated]" />
-      <div className="relative pr-20"><p className="text-xs font-semibold uppercase tracking-wide text-[#d1b99f]">{B.name}</p><h1 className="mt-1 font-display text-2xl text-[#f8d49b]">Этаж {p.horizon}</h1><p className="mt-1 text-sm text-[#ebd9c5]">9 комнат · босс: {B.boss}</p></div>
-      {saved ? <><p className="mt-3 text-xs text-[#e3cdb3]">Сохранённый поход: этаж {saved.h}, комната {saved.node}/9 · {HEROES[readHeroBuild(saved.hero).id].short}</p>
-        <button className="btn-primary relative mt-2 w-full" onClick={() => act(() => { p.horizon = saved.h; onStart(false, true); return null; })}>Продолжить поход</button></> : <button className="btn-primary relative mt-4 w-full" onClick={() => onStart(false)}>В бой</button>}
-      <div className="relative mt-3 flex items-center justify-between gap-2">
-        <label className="flex min-w-0 items-center gap-2 text-xs text-[#dfcfbf]">Этаж<select aria-label="Выбрать этаж" className="min-h-11 rounded border border-[#76614a] bg-[#231c22] px-2 text-sm text-[#f4e4d1]" value={p.horizon} onChange={(e) => { const h = Number(e.target.value); act(() => { p.horizon = h; return null; }, `Этаж ${h}`); }}>{Array.from({length:p.maxHorizon}, (_,i) => i+1).map((h) => <option key={h} value={h}>{h}</option>)}</select></label>
-        <span className="text-right text-xs text-[#dfcfbf]">Открыто: {p.maxHorizon}</span>
+    {saved && <section className="saved-expedition">
+      <div><h2 className="font-display">Поход в процессе</h2><p>Этаж {saved.h} · комната {saved.node}/9 · {HEROES[readHeroBuild(saved.hero).id].short}</p></div>
+      <button className="btn-primary" onClick={() => onStart(false, true)}>Продолжить</button>
+    </section>}
+    <section className="expedition" aria-label="Новый поход">
+      <div className="expedition-hero">
+        <img src={`./assets/spr/${{ salt: 'bull', archive: 'mother', bronze: 'bell' }[area]}.png`} alt="" />
+        <p>{zone.name}</p><h1 className="font-display">Этаж {p.horizon}</h1><small>9 комнат · {zone.boss}</small>
       </div>
-      {saved && <button className="btn-sec relative mt-2 w-full" onClick={() => { if (window.confirm('Начать новый поход? Сохранённый поход завершится, полученная добыча останется.')) act(() => { p.run = null; onStart(false); return null; }); }}>Начать новый поход</button>}
+      <div className="floor-stepper">
+        <button aria-label="Предыдущий этаж" disabled={p.horizon <= 1} onClick={() => selectFloor(p.horizon - 1)}><ChevronLeft size={20} /></button>
+        <FloorMap current={p.horizon} unlocked={p.maxHorizon} onSelect={selectFloor} />
+        <button aria-label="Следующий этаж" disabled={p.horizon >= p.maxHorizon} onClick={() => selectFloor(p.horizon + 1)}><ChevronRight size={20} /></button>
+      </div>
+      <div className="expedition-route" data-notice-keys="atlas">
+        <div className="expedition-caption"><h2>Сложность</h2>{!advanced && <small>Другие маршруты с этажа 13</small>}</div>
+        <div className="route-options" role="group" aria-label="Сложность похода">
+          {(Object.keys(ROUTES) as Route[]).map((id, index) => {
+            const locked = !advanced && id !== 'standard';
+            return <button key={id} type="button" disabled={locked} aria-pressed={route === id}
+              onClick={() => act(() => { p.route = id; return null; }, '')}>
+              {locked ? <Lock size={12} aria-hidden="true" /> : <span className="route-rank" aria-hidden="true">{'▮'.repeat(index + 1)}</span>}{ROUTES[id].name}
+            </button>;
+          })}
+        </div>
+        <div className="route-summary" aria-live="polite"><span>{selected.risk}</span><strong>{selected.reward}</strong></div>
+        <NoticeMark match="atlas" />
+        {!advanced && isAtlas(p.maxHorizon) && <button className="atlas-jump" onClick={() => selectFloor(13)}>К маршрутам · этаж 13 ›</button>}
+      </div>
+      {laws.length > 0 && <details className="expedition-laws"><summary>{laws.map((id) => LAWS[id].name).join(' · ')}</summary>{laws.map((id) => <p key={id}>{LAWS[id].desc}</p>)}</details>}
+      <button className={saved ? 'btn-sec w-full' : 'btn-primary w-full'} onClick={startNew}>{saved ? 'Начать новый поход' : 'В бой'}</button>
       <div className="relative flex flex-wrap"><NoticeMark match="chapter:" /><NoticeMark match="law:" /></div>
-    </section>
-    <section className="run-prep" id="run-settings" aria-labelledby="run-prep-label">
-      <header><h2 id="run-prep-label" className="font-display">Подготовка</h2>{saved && <span>Для нового похода</span>}</header>
-      <div className="prep-loadout">
-        <button type="button" className="prep-hero" aria-label={`Выбрать героя: ${hero.name}`} onClick={onHeroes}>
-          <img src={`./assets/spr/${build.id}-thumb.webp`} width="34" height="34" alt="" />
-          <span><b>{hero.short}</b><small>{p.books[p.school].rank ? SCHOOLS[p.school].name : 'Без навыка'} · ранг {build.rank}</small></span>
-          <span aria-hidden="true">›</span>
-        </button>
-        <label className="prep-potion" title="Взять дополнительное зелье">
-          <Ico n="potion" s={19} /><span>×{p.potions}</span>
-          <input aria-label="Взять дополнительное зелье" type="checkbox" checked={p.takePotion} disabled={!p.potions && !p.takePotion} onChange={(e) => {
-            const checked = e.target.checked;
-            act(() => { p.takePotion = checked; return null; });
-          }} />
-        </label>
-      </div>
-      {advanced && <PrepOption label="Маршрут" value={p.route} options={ROUTES} detail={`${ROUTES[p.route].risk} ${ROUTES[p.route].reward}`} onChange={(id) => act(() => { p.route = id; return null; }, ROUTES[id].name)} />}
-      {bow && <PrepOption label="Стойка лука" value={p.bowStyle} options={BOW_STYLES} detail={BOW_STYLES[p.bowStyle].desc} onChange={(id) => act(() => { p.bowStyle = id; return null; }, BOW_STYLES[id].name)} />}
-      {laws.length > 0 && <details className="prep-laws"><summary>{laws.map((id) => LAWS[id].name).join(' · ')}</summary>{laws.map((id) => <p key={id}>{LAWS[id].desc}</p>)}</details>}
-      {isAtlas(p.maxHorizon) && <div className="prep-notice" data-notice-keys="atlas"><NoticeMark match="atlas" />{!advanced && <button className="prep-atlas" onClick={() => act(() => { p.horizon = 13; return null; }, 'Этаж 13')}>К маршрутам · этаж 13 ›</button>}</div>}
     </section>
     <details className="rounded-lg border border-[#443941] bg-[#211d23] px-3"><summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">Добыча и цели</summary><div className="space-y-2 pb-3"><DropTable b={area} depth={p.horizon} /><ContractCard p={p} act={act} /><TrophyGuide p={p} biome={area} act={act} /></div></details>
     {p.lastLesson && LESSONS[p.lastLesson] && <Card><p className="text-xs text-[#e9beb1]"><b>Совет после боя:</b> {LESSONS[p.lastLesson]}</p></Card>}
   </>;
 }
 
-function PrepOption<T extends Route | BowStyle>({ label, value, options, detail, onChange }: {
-  label: string; value: T; options: Record<T, { name: string }>; detail: string; onChange: (value: T) => void;
-}) {
-  return <div className="prep-option">
-    <label><span>{label}</span><select value={value} onChange={(e) => onChange(e.target.value as T)}>
-      {(Object.keys(options) as T[]).map((id) => <option key={id} value={id}>{options[id].name}</option>)}
-    </select></label>
-    <details><summary aria-label={`Подробнее: ${label}`} title="Подробнее">?</summary><p>{detail}</p></details>
-  </div>;
+function FloorMap({ current, unlocked, onSelect }: { current: number; unlocked: number; onSelect: (floor: number) => void }) {
+  const finalFloor = Math.min(MAX_OPEN_HORIZON, unlocked + 1);
+  return <Dialog.Root>
+    <Dialog.Trigger className="floor-map-trigger" aria-label={`Карта этажей. Выбран этаж ${current}, открыто этажей: ${unlocked}`}>
+      <Layers size={17} aria-hidden="true" /><span>Карта этажей</span><small>{current} / {unlocked}</small>
+    </Dialog.Trigger>
+    <Dialog.Portal>
+      <Dialog.Overlay className="inv-overlay" />
+      <Dialog.Content className="inv-sheet floor-sheet" onOpenAutoFocus={(e) => {
+        const selected = document.querySelector<HTMLButtonElement>('.floor-sheet [aria-current="true"]');
+        if (selected) { e.preventDefault(); selected.focus(); }
+      }}>
+        <div className="inv-sheet-head"><Dialog.Title className="font-display">Карта этажей</Dialog.Title><Dialog.Close className="btn-sec" aria-label="Закрыть карту">×</Dialog.Close></div>
+        <Dialog.Description className="floor-map-hint">Победи босса последнего открытого этажа, чтобы пройти глубже.</Dialog.Description>
+        <div className="inv-sheet-scroll">
+          {Array.from({ length: Math.ceil(finalFloor / 4) }, (_, index) => {
+            const first = index * 4 + 1;
+            const zone = BIOMES[biomeOf(first)];
+            return <section key={first} className="floor-map-group">
+              <h3>{isAtlas(first) ? `Атлас · ${zone.name.split(' · ')[1]}` : zone.name}</h3>
+              <div className="floor-map-grid">
+                {Array.from({ length: Math.min(4, finalFloor - first + 1) }, (_, i) => first + i).map((floor) => floor > unlocked
+                  ? <button key={floor} type="button" disabled aria-label={`Этаж ${floor} закрыт`}><Lock size={13} aria-hidden="true" />{floor}</button>
+                  : <Dialog.Close key={floor} aria-current={floor === current ? 'true' : undefined} aria-label={`Выбрать этаж ${floor}`} onClick={() => onSelect(floor)}>{floor}</Dialog.Close>)}
+              </div>
+            </section>;
+          })}
+        </div>
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>;
 }
 
 function SlotCell({ it, label, onClick, sel }: { it?: Item; label?: string; onClick?: () => void; sel?: boolean }) {
@@ -356,7 +384,7 @@ function GearTab({ p, act }: { p: Profile; act: Act }) {
     <details className="inv-resources">
       <summary>Материалы и расходники</summary>
       <div>{([
-        ['potion', p.potions, 'Зелья'], ['ore', p.ore, 'Руда'], ['dust', p.dust, 'Пыль'], ['scroll', p.scrolls, 'Свитки'],
+        ['ore', p.ore, 'Руда'], ['dust', p.dust, 'Пыль'], ['scroll', p.scrolls, 'Свитки'],
         ['page', p.pages, 'Страницы'], ['horn', p.horns, 'Соляной рог'], ['livepage', p.leaves, 'Живая страница'], ['tongue', p.tongues, 'Бронзовый язык'], ['seal', p.seals, 'Печати'],
       ] as const).map(([key, count, label]) => {
         const icon = key === 'seal' ? 'dust' : key;
@@ -506,7 +534,6 @@ function ForgeTab({ p, act }: { p: Profile; act: Act }) {
       <Card>
         <Title>Припасы и расходники</Title>
         {([
-          ['potion', 'Походное зелье', 'Дополнительное лечение. Включается перед походом.', p.potions, craftPotion, [['coin', SUPPLY_COST.potion.coins], ['ore', SUPPLY_COST.potion.ore]], 1],
           ['scroll', 'Свиток заточки', 'Расходуется при попытке, даже если она не удалась.', p.scrolls, craftScroll, [['coin', SUPPLY_COST.scroll.coins], ['dust', SUPPLY_COST.scroll.dust]], 1],
           ['dust', 'Печать сохранения', 'Защищает +9 от отката при попытке получить +10. Включается на вкладке «Заточка».', p.seals, craftSeal, [['coin', SUPPLY_COST.seal.coins], ['dust', SUPPLY_COST.seal.dust], ['scroll', SUPPLY_COST.seal.scrolls]], SEAL_FLOOR],
         ] as [string, string, string, number, (p: Profile) => Err, [string, number][], number][]).map(([ic, name, desc, owned, craft, cost, floor]) => (
@@ -716,7 +743,7 @@ function DropTable({ b, depth }: { b: ReturnType<typeof biomeOf>; depth: number 
   type Pair = [string, string][];
   const rows: [string, string, Pair, Pair][] = [
     ['salt', '×30', [], [['coin', '2 · 80%'], ['ore', `${ORE_DROP.mobChance * 100}%`], ['tab-gear', '2%']]],
-    [eliteImg, '×2', [['ore', String(ORE_DROP.elite)]], [['scroll', `${Math.round(ELITE_SCROLL_CHANCE * 100)}%`], ['coin', '15 · 80%'], ['tab-gear', '25%'], ['page', '25%'], ['potion', '10%']]],
+    [eliteImg, '×2', [['ore', String(ORE_DROP.elite)]], [['scroll', `${Math.round(ELITE_SCROLL_CHANCE * 100)}%`], ['coin', '15 · 80%'], ['tab-gear', '25%'], ['page', '25%']]],
     [bossImg, '👑', [['coin', '70'], ['ore', String(ORE_DROP.boss)], [B.matIcon, '1'], ['page', '1'], ['tab-gear', '1']], [['scroll', `${Math.round(bossScrollChance(depth) * 100)}%`], ['tab-gear', '8% ★'], ['tab-school', '10%']]],
   ];
   return (

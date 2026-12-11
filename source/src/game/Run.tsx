@@ -3,7 +3,7 @@ import { HEROES, heroBuild, heroEffect, readHeroBuild } from './heroes';
 import { useEffect, useRef, useState } from 'react';
 import { Engine, H, W, ROWS, setRows, PERKS, PERK_RARITY, ATTACK_NAMES, LESSONS, makeRoom, NODE_KINDS, loadSprites, perkOptions, type Hud, type RoomSpec } from './engine';
 import { sfx, unlockAudio } from './sfx';
-import { rollRoom, commitRoom, biomeOf, BIOMES, MAX_OPEN_HORIZON, lawsOf, LAWS, contractEvent, schoolPower, SCHOOLS, type Roll, heroStats, mergeReward, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward, type RunSave, isAtlas, ROUTES, findItem, JUNCTION_REWARD, MAT_NAME, type Biome } from './model';
+import { rollRoom, commitRoom, biomeOf, BIOMES, MAX_OPEN_HORIZON, lawsOf, LAWS, contractEvent, schoolPower, SCHOOLS, type Roll, heroStats, mergeReward, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward, type RunSave, isAtlas, ROUTES, JUNCTION_REWARD, MAT_NAME, type Biome } from './model';
 import { skinOf, ENGRAVINGS } from './model';
 import { milestones, collectNotices, type Notice } from './notices';
 
@@ -41,7 +41,6 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   const [horizon] = useState(training ? trainingHorizon ?? p.horizon : resume?.h ?? p.horizon);
   const [route] = useState(() => !training && isAtlas(horizon) ? resume ? resume.route ?? 'standard' : p.route : 'standard');
   const [seed] = useState(() => resume?.seed ?? (Math.random() * 2 ** 32) >>> 0);
-  const [bowStyle] = useState(() => findItem(p, p.equip.weapon)?.base === 'bow' ? p.bowStyle : null);
   const biome = biomeOf(horizon); const B = BIOMES[biome]; const laws = lawsOf(horizon);
   const room = (n: number) => makeRoom(n, horizon, route, seed);
   // Поле занимает всю высоту под HUD: ширина 12 клеток, высота 16–22 клетки по пропорциям экрана.
@@ -65,7 +64,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
     eng.current!.startRoom(spec);
   };
 
-  const offer = (n: number) => setOv({ k: 'perk', opts: perkOptions(taken.current, bowStyle, (seed + n * 268582165) >>> 0, n) });
+  const offer = (n: number) => setOv({ k: 'perk', opts: perkOptions(taken.current, (seed + n * 268582165) >>> 0, n) });
   const showRoom = (next: number) => {
     setNode(next); nodeRef.current = next; setOv({ k: 'none' });
     startRoom(room(next));
@@ -78,7 +77,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
     showRoom(next);
   };
   const nextOverlay = (n: number) => {
-    if ([2, 3, 5, 6].includes(n) && perkOptions(taken.current, bowStyle, seed).length) offer(n);
+    if ([2, 3, 5, 6].includes(n) && perkOptions(taken.current, seed).length) offer(n);
     else advance(n);
   };
 
@@ -134,7 +133,6 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
       },
     }, p.shake, build);
     e.school = schoolBuild.id; e.schoolPow = schoolBuild.power; e.branch = schoolBuild.branch; e.sound = p.sound;
-    e.bowStyle = bowStyle;
     e.markDmg = schoolBuild.id === 'mark' ? e.schoolPow : 0;
     e.trail = p.trail; e.skin = skinOf(p.trail); { const en = ENGRAVINGS.find((x) => x.id === p.engraving); e.engr = en ? { c: en.c, rune: en.rune } : null; } loadSprites(); eng.current = e;
     if (resume && !training) {
@@ -145,8 +143,6 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
       else if (resume.node === 6 && junction.current !== 'elite') setOv({ k: junction.current === 'rest' ? 'rest' : 'junction' });
       else startRoom(makeRoom(resume.node, horizon, route, seed, !!resume.roll && !resume.roll.challenge, !!resume.roll?.challenge && !resume.roll.challengeVersion), resume.roll);
     } else {
-      e.flask = 1 + (p.takePotion && !training && p.potions > 0 ? 1 : 0);
-      if (e.flask === 2) { p.potions--; saveProfile(p); }
       if (!training) p.stats.runs++;
       startRoom(room(training ? 9 : 1));
     }
@@ -204,7 +200,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   const pendingOpenings = p.notices?.length ?? 0;
   const openedFloor = p.maxHorizon > startingMaxHorizon;
   const hpPct = (hud.hp / hud.max) * 100;
-  const riskText = hpPct <= 50 ? 'Мало здоровья: лучше выбрать привал.' : hud.flask > 0 ? 'Прибереги зелье на вторую волну.' : 'Зелий нет: ошибка дорого обойдётся.';
+  const riskText = hpPct <= 50 ? 'Мало здоровья: лучше выбрать привал.' : hud.flask > 0 ? 'Прибереги зелье на вторую волну.' : 'Фляга пуста — береги здоровье.';
   const kind = node === 6 && junction.current === 'elite' ? 'elite' : NODE_KINDS[node - 1];
   useEffect(() => {
     if (!notices.length || ov.k === 'end') return;
@@ -290,8 +286,8 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
             {ov.k === 'rest' && (<>
               <h2 className="font-display text-xl">Отдых</h2>
               <p className="mt-1 text-sm text-[#a59d92]">Выбери одно:</p>
-              <button className="btn-primary mt-4 w-full" disabled={hud.hp >= hud.max && perkOptions(taken.current, bowStyle, seed).length > 0} onClick={restHeal}>❤ Восстановить до {restHealAmount} HP</button>
-              <button className="btn-sec mt-2 w-full" disabled={!perkOptions(taken.current, bowStyle, seed).length} onClick={restPerk}>✦ Ещё одно умение</button>
+              <button className="btn-primary mt-4 w-full" disabled={hud.hp >= hud.max && perkOptions(taken.current, seed).length > 0} onClick={restHeal}>❤ Восстановить до {restHealAmount} HP</button>
+              <button className="btn-sec mt-2 w-full" disabled={!perkOptions(taken.current, seed).length} onClick={restPerk}>✦ Ещё одно умение</button>
             </>)}
             {ov.k === 'perk' && (<>
               {primaryNotice && <p role="status" className="mb-2 border-l border-[#91714c] pl-2 text-xs text-[#f2ce93]">✦ {primaryNotice.title} <span className="block text-[#cbbdaf]">{primaryNotice.detail}</span></p>}
@@ -304,8 +300,6 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
                     <AbilityIcon icon={o.icon} />
                     <div className="min-w-0"><span className="block text-[10px] uppercase tracking-wide" style={{ color: rarity.color }}>{rarity.name}</span><div className="font-semibold" style={{color: o.rarity === 'common' ? '#f5e4cf' : rarity.color}}>{o.name}</div>
                     <div className="text-xs text-[#a59d92]">{o.desc}</div>
-                    {bowStyle === 'stride' && o.id === 'pierce' && <div className="mt-1 text-xs text-[#f2b544]">Перебежка: заряженный выстрел пробивает двух врагов.</div>}
-                    {bowStyle === 'focus' && o.id === 'fracture' && <div className="mt-1 text-xs text-[#f2b544]">Связка с «Пристрелкой».</div>}
                     </div>
                   </button>
                 ); })}
@@ -345,7 +339,7 @@ function BattleLoot({ r }: { r: Reward }) {
   const loot: [string, number][] = [
     ['Монеты', r.coins], ['Руда', r.ore], ['Свитки', r.scrolls], ['Страницы', r.pages],
     [MAT_NAME.horns, r.horns], [MAT_NAME.leaves, r.leaves], [MAT_NAME.tongues, r.tongues],
-    ['Зелья', r.potions], ['Опыт', r.xp], ['Вещи', r.items.length],
+    ['Опыт', r.xp], ['Вещи', r.items.length],
   ];
   const earned = loot.filter(([, value]) => value > 0);
   return <section className="mt-3 rounded-md border border-[#3a3440] bg-[#252129] px-3 py-2">
