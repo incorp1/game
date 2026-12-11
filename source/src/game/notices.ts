@@ -7,7 +7,7 @@ export type Notice = NonNullable<Profile['notices']>[number];
 export function milestones(p: Profile): Notice[] {
   const result: Notice[] = [];
   const add = (key: string, title: string, detail: string, tab?: Notice['tab']) => result.push({ key, title, detail, tab });
-  if (p.level > 1) add(`level:${p.level}`, `Уровень ${p.level}`, 'Распредели очки в разделе «Тренировка» на вкладке «Бой».', 'run');
+  if (p.level > 1) add(`level:${p.level}`, `Уровень ${p.level}`, 'Распредели очки: нажми на аватар в левом верхнем углу.', 'run');
   if (p.flags.forge) add('forge', 'Кузница открыта', 'Улучшай находки в «Кузнице» или разбирай их в «Инвентаре».', 'forge');
   if (isAtlas(p.maxHorizon)) add('atlas', 'Открыт Атлас: выбор маршрута', 'На вкладке «Бой» выбери этаж 13 или выше и маршрут перед новым забегом.', 'run');
   for (const h of [5, 9]) if (p.maxHorizon >= h) add(`chapter:${h}`, BIOMES[biomeOf(h)].name, 'Новая глава доступна на вкладке «Бой».', 'run');

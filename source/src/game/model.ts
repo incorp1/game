@@ -225,7 +225,7 @@ function migrate(p: Profile): Profile {
   p.notices = p.notices?.map((notice) => notice.key.startsWith('skin:') && notice.tab === 'hero'
     ? { ...notice, tab: 'shop', detail: 'Найди его в разделе «Облики стрел» на вкладке «Магазин».' }
     : notice.key.startsWith('level:') && notice.tab === 'hero'
-      ? { ...notice, tab: 'run', detail: 'Распредели очки в разделе «Тренировка» на вкладке «Бой».' }
+      ? { ...notice, tab: 'run', detail: 'Распредели очки: нажми на аватар в левом верхнем углу.' }
       : notice);
   return p;
 }

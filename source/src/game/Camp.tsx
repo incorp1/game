@@ -4,9 +4,11 @@ import { AbilityIcon } from './AbilityIcon';
 import HeroRoster from './HeroRoster';
 import { NoticeContext, NoticeMark } from './NoticeMark';
 import { collectNotices, milestones } from './notices';
-import { HEROES, heroArt, heroBuild, heroPortrait, readHeroBuild } from './heroes';
+import { HEROES, heroArt, heroBuild, readHeroBuild } from './heroes';
 import * as Dialog from '@radix-ui/react-dialog';
 import './inventory.css';
+import './camp-layout.css';
+import { Crosshair, Heart, Shield, Sparkles, Zap } from 'lucide-react';
 import { useState } from 'react';
 import {
   ROUTES, BOW_STYLES, TROPHY_COST, craftTrophy, trophyProgress, type Biome, type Route, type BowStyle, BASES, SLOTS, SLOT_NAMES, SLOT_PROPS, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
@@ -24,7 +26,9 @@ import { useRef } from 'react';
 import { createContext, useContext } from 'react';
 
 type Tab = 'run' | 'gear' | 'forge' | 'school' | 'hero' | 'bestiary' | 'shop';
-const TABS: [Tab, string][] = [['run', 'Бой'], ['gear', 'Инвентарь'], ['forge', 'Кузница'], ['school', 'Навыки'], ['hero', 'Герои'], ['bestiary', 'Монстры'], ['shop', 'Магазин']];
+const TABS: [Tab, string][] = [['run', 'Бой'], ['gear', 'Инвентарь'], ['school', 'Навыки'], ['bestiary', 'Монстры'], ['shop', 'Магазин']];
+const INVENTORY_TABS = [['gear', 'Снаряжение'], ['forge', 'Кузница'], ['hero', 'Герои']] as const;
+const mainTab = (tab: Tab) => tab === 'forge' || tab === 'hero' ? 'gear' : tab;
 const SHARP_FX: Record<Slot, [string, number, string]> = { weapon: ['ATK', 2, '%'], armor: ['DEF', 1, ''], boots: ['DEF', 1, ''], ring: ['HP', 2, ''], amulet: ['HP', 2, ''] };
 const TEMPER_FX: Record<Slot, [string, number, string]> = { weapon: ['ATK', 3, '%'], armor: ['DEF', 2, ''], boots: ['DEF', 2, ''], ring: ['HP', 3, ''], amulet: ['HP', 3, ''] };
 const RES_INFO: Record<string, [string, string, string]> = {
@@ -65,15 +69,20 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
   useEffect(() => subscribePwa(setPwa), []);
   const [shopPage, setShopPage] = useState<'chest' | 'skins'>('chest');
   const [tab, setTab] = useState<Tab>(hunt ? 'bestiary' : 'run');
+  const [trainingOpen, setTrainingOpen] = useState(false);
   const [, force] = useState(0);
   const [msg, setMsg] = useState('');
   const [tip, setTip] = useState<string | null>(null);
   const [jump, setJump] = useState<{ key: string } | null>(null);
   const main = useRef<HTMLElement>(null);
+  const openTab = (next: Tab) => {
+    setTab(next);
+    if (main.current) main.current.scrollTop = 0;
+  };
   useEffect(() => {
     if (!jump) return;
     const marker = main.current?.querySelector(`[data-notice-keys~="${CSS.escape(jump.key)}"]`);
-    const target = marker ?? (jump.key.startsWith('level:') ? main.current?.querySelector('[data-notice-keys="level:"]') : null);
+    const target = marker;
     const panel = target?.closest('details');
     if (panel) panel.open = true;
     target?.scrollIntoView({ block: 'center', inline: 'nearest' });
@@ -95,10 +104,17 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
   return (
     <NoticeContext.Provider value={{ queued, dismiss }}><TipCtx.Provider value={setTip}>
     <div className="relative flex h-full flex-col bg-[#121014] text-[#ece6da]">
-      <header className="flex items-center gap-2 px-3 pb-1.5 pt-2">
-        <div className="min-w-0 flex-1">
-          <div className="font-display truncate text-[13px] text-[#f2b544]">Колодец погасших маяков</div>
-          <div className="text-[10.5px] text-[#a59d92]">Ур. {p.level} · побед {p.stats.wins}{pwa.offline && <span className="ml-1 text-[#6fbf73]">· ✓ офлайн</span>}</div>
+      <header className="camp-header">
+        <Dialog.Root open={trainingOpen} onOpenChange={setTrainingOpen}>
+          <Dialog.Trigger className="camp-avatar" aria-label="Тренировка и характеристики">
+            <img src={`./assets/spr/${p.activeHero}-thumb.webp`} width="44" height="44" alt="" />
+            {freePoints(p) > 0 && <span className="camp-avatar-badge" aria-label={`Свободных очков: ${freePoints(p)}`}>{freePoints(p)}</span>}
+          </Dialog.Trigger>
+          <TrainingSheet p={p} act={act} />
+        </Dialog.Root>
+        <div className="camp-brand">
+          <b title="Колодец погасших маяков">Колодец маяков</b>
+          <span>Ур. {p.level}{pwa.offline && ' · офлайн'}</span>
         </div>
         <div className="flex items-center gap-0.5 text-[11.5px] font-semibold">
           {([['coin', p.coins], ['ore', p.ore], ['dust', p.dust], ['scroll', p.scrolls]] as [string, number][]).map(([k, v]) => (
@@ -119,7 +135,7 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
       {pwa.update && (
         <button onClick={applyUpdate} className="mx-2.5 mb-1.5 rounded-md bg-[#f2b544] px-3 py-2 text-[12.5px] font-semibold text-[#121014]">Доступна новая версия — обновить (прогресс сохранится)</button>
       )}
-      <main ref={main} className="flex-1 space-y-2 overflow-y-auto px-2.5 pb-3">
+      <main ref={main} className="camp-main flex-1 space-y-2 overflow-y-auto px-2.5 pb-3">
         {latestNotice && p.notices && <details className="rounded-lg border border-[#554437] bg-[#231c21] text-xs">
           <summary className="flex min-h-11 cursor-pointer items-center gap-2 px-3 font-semibold text-[#f2ce93]"><span aria-hidden="true">✦</span><span>{latestNotice.title}</span><span className="ml-auto shrink-0 font-normal text-[#cbbdaf]" aria-label={`Новых событий: ${p.notices.length}`}>{p.notices.length}</span></summary>
           <ul className="max-h-48 space-y-2 overflow-auto px-3 pb-2">{[...p.notices].reverse().map((notice) => <li key={notice.key} className="border-l border-[#69533c] pl-2">
@@ -127,36 +143,46 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
             {notice.tab && <button className="min-h-11 text-left text-[#f2ce93] underline underline-offset-2" onClick={() => {
               if (notice.key === 'atlas' && !isAtlas(p.horizon)) { p.horizon = 13; saveProfile(p); }
               if (notice.key.startsWith('skin:')) setShopPage('skins');
-              setTab(notice.tab!); setJump({ key: notice.key });
-            }}>Открыть «{TABS.find(([id]) => id === notice.tab)?.[1]}»</button>}
+              if (notice.key.startsWith('level:')) { setTrainingOpen(true); return; }
+              openTab(notice.tab!); setJump({ key: notice.key });
+            }}>Открыть «{notice.key.startsWith('level:') ? 'Тренировка' : [...INVENTORY_TABS, ...TABS].find(([id]) => id === notice.tab)?.[1]}»</button>}
           </li>)}</ul>
           <button className="min-h-11 px-3 text-[#cbbdaf] underline underline-offset-2" onClick={() => { dismiss(queued.map(({ key }) => key)); }}>Отметить прочитанным</button>
         </details>}
 
-        {tab === 'run' && <RunTab p={p} onStart={onStart} act={act} onHeroes={() => setTab('hero')} />}
+        {tab === 'run' && <RunTab p={p} onStart={onStart} act={act} onHeroes={() => openTab('hero')} />}
+        {mainTab(tab) === 'gear' && <>
+          <header className="inventory-heading"><h1 className="font-display">Инвентарь</h1><span>Личный арсенал</span></header>
+          <div className="inventory-tabs" role="group" aria-label="Раздел инвентаря">
+            {INVENTORY_TABS.map(([id, label]) => <button key={id} aria-pressed={tab === id} onClick={() => openTab(id)}>
+              <Ico n={`tab-${id}`} s={18} />{label}{queued.some((notice) => notice.tab === id) && <i aria-label="Есть новые события" />}
+            </button>)}
+          </div>
+        </>}
         {tab === 'gear' && <GearTab p={p} act={act} />}
         {tab === 'forge' && <ForgeTab p={p} act={act} />}
         {tab === 'school' && <SchoolTab p={p} act={act} />}
-        {tab === 'hero' && <HeroTab p={p} act={act} onShop={() => { setShopPage('chest'); setTab('shop'); if (main.current) main.current.scrollTop = 0; }} />}
+        {tab === 'hero' && <HeroTab p={p} act={act} onShop={() => { setShopPage('chest'); openTab('shop'); }} />}
         {tab === 'shop' && <>
           <header className="market-header"><h1 className="font-display">Магазин</h1><span><Ico n="coin" /> {p.coins.toLocaleString('ru-RU')}</span></header>
           <div className="market-switch" role="group" aria-label="Раздел магазина">
             <button aria-pressed={shopPage === 'chest'} onClick={() => setShopPage('chest')}>Сундук героев</button>
             <button aria-pressed={shopPage === 'skins'} onClick={() => setShopPage('skins')}>Облики стрел</button>
           </div>
-          {shopPage === 'chest' ? <HeroShop p={p} act={act} onHeroes={() => { setTab('hero'); if (main.current) main.current.scrollTop = 0; }} /> : <SkinShop p={p} act={act} />}
+          {shopPage === 'chest' ? <HeroShop p={p} act={act} onHeroes={() => { openTab('hero'); }} /> : <SkinShop p={p} act={act} />}
         </>}
         {tab === 'bestiary' && <BestiaryTab p={p} onStart={onStart} hunt={hunt} act={act} />}
       </main>
       {msg && <div className="pointer-events-none absolute left-1/2 top-12 z-50 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#27232b]/95 px-3 py-1 text-[11.5px] font-semibold shadow ring-1 ring-[#3a3440]">{msg}</div>}
-      <nav className="grid grid-cols-7 border-t border-[#2a2530] bg-[#17141a] px-1">
+      <nav className="camp-nav grid grid-cols-5 border-t border-[#2a2530] bg-[#17141a] px-1">
         {TABS.map(([k, n]) => {
-          const count = queued.filter((notice) => notice.tab === k).length;
+          const selected = mainTab(tab) === k;
+          const count = queued.filter((notice) => notice.tab && !notice.key.startsWith('level:') && mainTab(notice.tab) === k).length;
           return (
-          <button key={k} aria-label={count ? `${n}, новых: ${count}` : n} aria-current={tab === k ? 'page' : undefined} onClick={() => { setTab(k); if (main.current) main.current.scrollTop = 0; }}
-            className={`flex min-h-[52px] flex-col items-center justify-center gap-0.5 ${tab === k ? 'text-[#f2b544]' : 'text-[#6f675f]'}`}>
-            <span className={`relative rounded-md p-0.5 ${tab === k ? 'bg-[#f2b544]/15' : 'opacity-70'}`}>{k === 'shop' ? <img src="./assets/ui/tab-shop.webp" width="24" height="24" className="rounded" alt="" /> : <Ico n={`tab-${k}`} s={24} />}{count > 0 && <span aria-hidden="true" className="absolute -right-2 -top-0.5 rounded-full bg-[#f2b544] px-1 text-[9px] font-bold leading-4 text-[#121014]">{count > 9 ? '9+' : count}</span>}</span>
-            <span className="text-[9px] font-semibold leading-none">{n}</span>
+          <button key={k} aria-label={count ? `${n}, новых: ${count}` : n} aria-current={selected ? 'page' : undefined} onClick={() => openTab(k)}
+            className={`flex min-h-[52px] flex-col items-center justify-center gap-0.5 ${selected ? 'text-[#f2b544]' : 'text-[#b5a79b]'}`}>
+            <span className={`relative rounded-md p-0.5 ${selected ? 'bg-[#f2b544]/15' : 'opacity-70'}`}>{k === 'shop' ? <img src="./assets/ui/tab-shop.webp" width="24" height="24" className="rounded" alt="" /> : <Ico n={`tab-${k}`} s={24} />}{count > 0 && <span aria-hidden="true" className="absolute -right-2 -top-0.5 rounded-full bg-[#f2b544] px-1 text-[9px] font-bold leading-4 text-[#121014]">{count > 9 ? '9+' : count}</span>}</span>
+            <span className="text-[11px] font-semibold leading-none">{n}</span>
           </button>
         ); })}
       </nav>
@@ -167,7 +193,7 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
 
 function RunTab({ p, onStart, act, onHeroes }: { p: Profile; onStart: Start; act: Act; onHeroes: () => void }) {
   const build = heroBuild(p, p.activeHero), hero = HEROES[build.id];
-  const saved = p.run, st = heroStats(p), area = biomeOf(p.horizon), B = BIOMES[area];
+  const saved = p.run, area = biomeOf(p.horizon), B = BIOMES[area];
   const laws = lawsOf(p.horizon), advanced = isAtlas(p.horizon);
   const bow = findItem(p, p.equip.weapon)?.base === 'bow';
   return <>
@@ -183,26 +209,41 @@ function RunTab({ p, onStart, act, onHeroes }: { p: Profile; onStart: Start; act
       {saved && <button className="btn-sec relative mt-2 w-full" onClick={() => { if (window.confirm('Начать новый поход? Сохранённый поход завершится, полученная добыча останется.')) act(() => { p.run = null; onStart(false); return null; }); }}>Начать новый поход</button>}
       <div className="relative flex flex-wrap"><NoticeMark match="chapter:" /><NoticeMark match="law:" /></div>
     </section>
-    <Card>
-      <button aria-label="Выбрать героя" className="flex min-h-11 w-full items-center gap-2 text-left" onClick={onHeroes}>
-        <img src={heroArt(build.id)} alt="" className="h-10 w-10" /><span className="min-w-0 flex-1 text-sm"><b className="block" style={{color: hero.color}}>{hero.name}</b><span className="text-xs text-[#cbbdaf]">Ранг {build.rank} · {p.books[p.school].rank ? SCHOOLS[p.school].name : 'навык не изучен'}</span></span><span aria-hidden="true" className="pr-1 text-[#f2b544]">›</span>
-      </button>
-      <div className="mt-2 grid grid-cols-4 gap-1 text-center text-[11px]">{[['Атака', st.dmg.toFixed(0)], ['Выстр./с', (1/st.period).toFixed(2)], ['Здоровье', st.maxHp], ['Защита', st.armor]].map(([k,v]) => <div key={k} className="rounded bg-[#28232a] py-1.5"><b className="block text-sm">{v}</b><span className="text-[#cbbdaf]">{k}</span></div>)}</div>
-      <label className="mt-2 flex min-h-11 items-center gap-2 border-t border-[#3a3440] text-sm"><Ico n="potion" s={20}/><span className="flex-1">Взять доп. зелье <span className="text-[#cbbdaf]">({p.potions})</span></span><input className="h-5 w-5 accent-[#f2b544]" type="checkbox" checked={p.takePotion} disabled={!p.potions && !p.takePotion} onChange={(e) => { const checked = e.target.checked; act(() => { p.takePotion = checked; return null; }); }}/></label>
-    </Card>
-    <TrainingCard p={p} act={act} />
-    {!advanced && isAtlas(p.maxHorizon) && <div className="flex items-center gap-2"><button className="btn-sec" onClick={() => act(() => { p.horizon = 13; return null; }, 'Этаж 13')}>К маршрутам · этаж 13</button><NoticeMark match="atlas" /></div>}
-    {(advanced || bow || laws.length > 0) && <details id="run-settings" className="rounded-lg border border-[#443941] bg-[#211d23] px-3" open={advanced && p.route !== 'standard' ? true : undefined}>
-      <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">Подготовка: {advanced ? ROUTES[p.route].name : 'настройки похода'}</summary>
-      <div className="pb-3"><NoticeMark match="atlas" />
-      {laws.map((l) => <p key={l} className="mb-2 text-xs text-[#e2c6a4]"><b>{LAWS[l].name}:</b> {LAWS[l].desc}</p>)}
-      {advanced && <fieldset className="space-y-1.5"><legend className="mb-1 text-xs font-semibold text-[#f2ce93]">Маршрут нового похода</legend>{(Object.keys(ROUTES) as Route[]).map((id) => <label key={id} className="flex min-h-11 items-start gap-2 rounded border border-[#51454d] p-2 text-xs"><input type="radio" name="atlas-route" checked={p.route === id} onChange={() => act(() => { p.route = id; return null; }, ROUTES[id].name)} /><span><b>{ROUTES[id].name}</b><br />{ROUTES[id].risk} <span className="text-[#f2ce93]">{ROUTES[id].reward}</span></span></label>)}</fieldset>}
-      {bow && <fieldset className="mt-3 space-y-1.5"><legend className="text-xs font-semibold text-[#f2ce93]">Стойка короткого лука</legend>{(Object.keys(BOW_STYLES) as BowStyle[]).map((id) => <label key={id} className="flex min-h-11 items-start gap-2 rounded border border-[#51454d] p-2 text-xs"><input type="radio" name="bow-style" checked={p.bowStyle === id} onChange={() => act(() => { p.bowStyle = id; return null; }, BOW_STYLES[id].name)} /><span><b>{BOW_STYLES[id].name}</b><br />{BOW_STYLES[id].desc}</span></label>)}</fieldset>}
+    <section className="run-prep" id="run-settings" aria-labelledby="run-prep-label">
+      <header><h2 id="run-prep-label" className="font-display">Подготовка</h2>{saved && <span>Для нового похода</span>}</header>
+      <div className="prep-loadout">
+        <button type="button" className="prep-hero" aria-label={`Выбрать героя: ${hero.name}`} onClick={onHeroes}>
+          <img src={`./assets/spr/${build.id}-thumb.webp`} width="34" height="34" alt="" />
+          <span><b>{hero.short}</b><small>{p.books[p.school].rank ? SCHOOLS[p.school].name : 'Без навыка'} · ранг {build.rank}</small></span>
+          <span aria-hidden="true">›</span>
+        </button>
+        <label className="prep-potion" title="Взять дополнительное зелье">
+          <Ico n="potion" s={19} /><span>×{p.potions}</span>
+          <input aria-label="Взять дополнительное зелье" type="checkbox" checked={p.takePotion} disabled={!p.potions && !p.takePotion} onChange={(e) => {
+            const checked = e.target.checked;
+            act(() => { p.takePotion = checked; return null; });
+          }} />
+        </label>
       </div>
-    </details>}
+      {advanced && <PrepOption label="Маршрут" value={p.route} options={ROUTES} detail={`${ROUTES[p.route].risk} ${ROUTES[p.route].reward}`} onChange={(id) => act(() => { p.route = id; return null; }, ROUTES[id].name)} />}
+      {bow && <PrepOption label="Стойка лука" value={p.bowStyle} options={BOW_STYLES} detail={BOW_STYLES[p.bowStyle].desc} onChange={(id) => act(() => { p.bowStyle = id; return null; }, BOW_STYLES[id].name)} />}
+      {laws.length > 0 && <details className="prep-laws"><summary>{laws.map((id) => LAWS[id].name).join(' · ')}</summary>{laws.map((id) => <p key={id}>{LAWS[id].desc}</p>)}</details>}
+      {isAtlas(p.maxHorizon) && <div className="prep-notice" data-notice-keys="atlas"><NoticeMark match="atlas" />{!advanced && <button className="prep-atlas" onClick={() => act(() => { p.horizon = 13; return null; }, 'Этаж 13')}>К маршрутам · этаж 13 ›</button>}</div>}
+    </section>
     <details className="rounded-lg border border-[#443941] bg-[#211d23] px-3"><summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">Добыча и цели</summary><div className="space-y-2 pb-3"><DropTable b={area} depth={p.horizon} /><ContractCard p={p} act={act} /><TrophyGuide p={p} biome={area} act={act} /></div></details>
     {p.lastLesson && LESSONS[p.lastLesson] && <Card><p className="text-xs text-[#e9beb1]"><b>Совет после боя:</b> {LESSONS[p.lastLesson]}</p></Card>}
   </>;
+}
+
+function PrepOption<T extends Route | BowStyle>({ label, value, options, detail, onChange }: {
+  label: string; value: T; options: Record<T, { name: string }>; detail: string; onChange: (value: T) => void;
+}) {
+  return <div className="prep-option">
+    <label><span>{label}</span><select value={value} onChange={(e) => onChange(e.target.value as T)}>
+      {(Object.keys(options) as T[]).map((id) => <option key={id} value={id}>{options[id].name}</option>)}
+    </select></label>
+    <details><summary aria-label={`Подробнее: ${label}`} title="Подробнее">?</summary><p>{detail}</p></details>
+  </div>;
 }
 
 function SlotCell({ it, label, onClick, sel }: { it?: Item; label?: string; onClick?: () => void; sel?: boolean }) {
@@ -271,39 +312,45 @@ function GearTab({ p, act }: { p: Profile; act: Act }) {
 
   const slots = (group: readonly Slot[], label: string) => <div className="inv-slots" role="group" aria-label={label}>{group.map((slot) => {
     const item = findItem(p, p.equip[slot]);
-    return <button key={slot} type="button" aria-label={`${SLOT_NAMES[slot]}: ${item ? itemName(item) : 'пусто, показать предметы'}`} onClick={() => item && !batch ? openItem(item.id) : setFilter(slot)} style={{ borderColor: item ? Q_COLORS[item.q] : undefined }}>
-      <span className={item ? '' : 'opacity-45'}><ItemImg s={23} base={item?.base ?? BASES.find((b) => b.slot === slot)!.id} /></span><b>{SLOT_NAMES[slot]}</b>
+    return <button key={slot} type="button" aria-label={`${SLOT_NAMES[slot]}: ${item ? itemName(item) : 'пусто, показать предметы'}`} aria-pressed={!item ? filter === slot : undefined} onClick={() => item && !batch ? openItem(item.id) : setFilter(slot)} style={{ borderColor: item ? Q_COLORS[item.q] : undefined }}>
+      <span className={item ? '' : 'inv-slot-ghost'}><ItemImg s={32} base={item?.base ?? BASES.find((b) => b.slot === slot)!.id} /></span>
+      {item && item.sharp > 0 && <em>+{item.sharp}</em>}<b>{SLOT_NAMES[slot]}</b>
     </button>;
   })}</div>;
 
-  return <section className="inv" aria-label="Инвентарь">
+  return <section className="inv" aria-label="Снаряжение">
     <div className="inv-loadout">
-      <div className="inv-title"><span>ЭКИПИРОВКА</span><h2 className="font-display">{HEROES[p.activeHero].name}</h2></div>
+      <div className="inv-title"><span>АКТИВНЫЙ ГЕРОЙ</span><h2 className="font-display">{HEROES[p.activeHero].name}</h2></div>
       <div className="inv-paperdoll">
         {slots(['weapon', 'armor', 'boots'], 'Оружие и доспехи')}
-        <img className="inv-hero" src={heroPortrait(p.activeHero)} alt="" />
+        <div className="inv-stage"><div className="inv-pedestal" /><img src={heroArt(p.activeHero)} alt="" /></div>
         {slots(['ring', 'amulet'], 'Украшения')}
       </div>
-      <dl className="inv-stats">{([['Урон', st.dmg.toFixed(0)], ['Здоровье', st.maxHp], ['Защита', st.armor], ['Крит', `${Math.round(st.crit * 100)}%`]] as const).map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+      <dl className="inv-stats">{([
+        ['Атака', st.dmg.toFixed(0), Crosshair], ['Здоровье', st.maxHp, Heart],
+        ['Защита', st.armor, Shield], ['Крит', `${Math.round(st.crit * 100)}%`, Sparkles],
+      ] as const).map(([name, value, Icon]) => <div key={name}><dt><Icon size={12} aria-hidden="true" />{name}</dt><dd>{value}</dd></div>)}</dl>
     </div>
     <div className="inv-bag">
-      <header><div><h2 className="font-display">Сумка</h2><p>В сумке: {unequipped.length}</p></div><label>Порядок<select aria-label="Порядок предметов" value={sort} onChange={(e) => setSort(e.target.value === 'recent' ? 'recent' : 'rarity')}><option value="rarity">По редкости</option><option value="recent">Сначала новые</option></select></label></header>
-      <div className="inv-filters" role="group" aria-label="Категория предметов">{(['all', ...SLOTS] as const).map((slot) => <button key={slot} type="button" aria-pressed={filter === slot} onClick={() => setFilter(slot)}>{slot === 'all' ? 'Все' : SLOT_NAMES[slot]}</button>)}</div>
-      {p.flags.forge && unequipped.length > 0 && <div className="inv-break">
-        {batch ? <><p>Выбрано: {marked.length} · шанс на пыль: {DUST_CHANCE}% для каждой вещи.</p><div className="grid grid-cols-2 gap-2">
+      <header><h2 className="font-display">Сумка <span>{unequipped.length}</span></h2><select aria-label="Порядок предметов" value={sort} onChange={(e) => setSort(e.target.value === 'recent' ? 'recent' : 'rarity')}><option value="rarity">По редкости</option><option value="recent">Сначала новые</option></select></header>
+      <div className="inv-filter-row"><select aria-label="Категория предметов" value={filter} onChange={(e) => setFilter(e.target.value as Slot | 'all')}><option value="all">Все предметы</option>{SLOTS.map((slot) => <option key={slot} value={slot}>{SLOT_NAMES[slot]}</option>)}</select>
+        {!batch && p.flags.forge && unequipped.length > 0 && <button className="inv-break-toggle" onClick={() => { setOutcome(''); setBatch(true); }}>Разбор</button>}
+      </div>
+      {batch && p.flags.forge && unequipped.length > 0 && <div className="inv-break">
+        <p>Выбрано: {marked.length} · шанс на пыль: {DUST_CHANCE}% для каждой вещи.</p><div className="grid grid-cols-2 gap-2">
           <button className="btn-sec" onClick={() => { setBatch(false); setMarked([]); }}>Отмена</button>
           <button className="btn-primary" disabled={!marked.length} onClick={() => {
             if (window.confirm(`Разобрать выбранные вещи (${marked.length})? Они исчезнут, даже если пыль не выпадет.`) && breakItems(marked)) { setMarked([]); setBatch(false); }
           }}>Разобрать ({marked.length})</button>
-        </div></> : <button className="btn-sec w-full" onClick={() => { setOutcome(''); setBatch(true); }}>Выбрать для разбора</button>}
+        </div>
       </div>}
       {outcome && <p className="inv-break" role="status">{outcome}</p>}
-      {bag.length ? <div className="inv-grid">{bag.map((item) => <button key={item.id} type="button" className="inv-item" style={{ borderColor: Q_COLORS[item.q] }} aria-label={`${itemName(item)}${item.sharp ? ` +${item.sharp}` : ''}, ${Q_NAMES[item.q]}`} aria-pressed={batch ? marked.includes(item.id) : undefined} onClick={() => {
+      {bag.length ? <div className="inv-grid">{bag.map((item) => <button key={item.id} type="button" className="inv-item" style={{ borderColor: Q_COLORS[item.q], backgroundImage: `linear-gradient(155deg, ${Q_COLORS[item.q]}3d, transparent 80%)` }} aria-label={`${itemName(item)}${item.sharp ? ` +${item.sharp}` : ''}, ${Q_NAMES[item.q]}`} aria-pressed={batch ? marked.includes(item.id) : undefined} onClick={() => {
         if (!batch) { openItem(item.id); return; }
         setMarked((prev) => prev.includes(item.id) ? prev.filter((id) => id !== item.id) : [...prev, item.id]);
       }}>
         {batch && <span className="inv-break-check" aria-hidden="true">{marked.includes(item.id) ? '✓' : '□'}</span>}
-        <ItemImg base={item.base} s={36} />{item.sharp > 0 && <em>+{item.sharp}</em>}<b style={{ color: Q_COLORS[item.q] }}>{itemName(item)}</b>
+        <ItemImg base={item.base} s={39} />{item.sharp > 0 && <em>+{item.sharp}</em>}
       </button>)}</div> : <p className="inv-empty">{filter === 'all' ? 'Новые предметы появятся здесь после боя или получения трофея.' : 'В этой категории пока пусто.'}</p>}
     </div>
     <details className="inv-resources">
@@ -539,24 +586,40 @@ function ContractCard({ p, act }: { p: Profile; act: Act }) {
   );
 }
 
-function TrainingCard({ p, act }: { p: Profile; act: Act }) {
+function TrainingSheet({ p, act }: { p: Profile; act: Act }) {
   const fp = freePoints(p);
-  const attrs = [['str', 'Атака', '+2% к базовой атаке'], ['vit', 'Здоровье', '+4 к запасу здоровья'], ['dex', 'Скорострельность', '−1% к базовой паузе между выстрелами']] as const;
-  return <details className="market-odds" data-notice-keys="level:">
-    <summary>Тренировка <span className={fp > 0 ? 'text-[#f2b544]' : 'text-[#cbbdaf]'}>{fp > 0 ? `Очки: ${fp}` : 'Постоянные бонусы'}</span></summary>
-    <div className="space-y-2 px-3 pb-3">
-      <NoticeMark match="level:" />
-      <p className="text-xs text-[#cbbdaf]">Уровень {p.level} · {p.level >= 30 ? 'максимум' : `${p.xp}/${xpNeed(p.level)} опыта`}<br />Бонусы действуют на всех героев. За новый уровень — 1 очко.</p>
-      {attrs.map(([key, name, detail]) => <div key={key} className="flex items-center gap-2 rounded-md bg-[#27232b] px-2 py-1">
-        <div className="min-w-0 flex-1"><b className="text-sm">{name} · {p.attr[key]}/15</b><p className="text-xs text-[#cbbdaf]">{detail}</p></div>
-        <button className="btn-sec w-11 shrink-0" disabled={fp <= 0 || p.attr[key] >= 15} aria-label={`Повысить: ${name}`} onClick={() => act(() => { p.attr[key]++; return null; }, 'Тренировка улучшена')}>+1</button>
-      </div>)}
-      <button className="btn-sec w-full" disabled={p.attr.str + p.attr.vit + p.attr.dex === 0} onClick={() => {
-        if (!window.confirm(p.respecs ? 'Вернуть все очки за 120 монет?' : 'Вернуть все очки бесплатно?')) return;
-        act(() => { if (p.respecs && p.coins < 120) return 'Не хватает монет'; if (p.respecs) p.coins -= 120; p.respecs++; p.attr = { str: 0, vit: 0, dex: 0 }; return null; }, 'Очки возвращены');
-      }}>Вернуть очки · {p.respecs ? '120 монет' : 'бесплатно'}</button>
-    </div>
-  </details>;
+  const max = p.level >= 30;
+  const next = xpNeed(p.level);
+  const attrs = [
+    ['str', 'Атака', '+2% к базовому урону', Crosshair],
+    ['vit', 'Здоровье', '+4 к запасу здоровья', Heart],
+    ['dex', 'Скорострельность', '−1% к паузе между выстрелами', Zap],
+  ] as const;
+  return <Dialog.Portal>
+    <Dialog.Overlay className="inv-overlay" />
+    <Dialog.Content className="inv-sheet training-sheet">
+      <div className="inv-sheet-head"><Dialog.Title className="font-display">Тренировка</Dialog.Title><Dialog.Close className="btn-sec" aria-label="Закрыть тренировку">×</Dialog.Close></div>
+      <div className="inv-sheet-scroll training-scroll">
+        <div className="training-profile">
+          <img src={`./assets/spr/${p.activeHero}-thumb.webp`} width="54" height="54" alt="" />
+          <div><b>Уровень {p.level}</b><span>{max ? 'Максимальный уровень' : `${p.xp} / ${next} опыта`}</span><progress aria-label="Опыт до нового уровня" value={max ? 1 : p.xp} max={max ? 1 : next} /></div>
+          <div className="training-points"><strong>{fp}</strong><span>Своб. очки</span></div>
+        </div>
+        <Dialog.Description className="training-caption">Бонусы для всех героев. Каждый уровень даёт 1 очко.</Dialog.Description>
+        <NoticeMark match="level:" />
+        <div className="training-attrs">{attrs.map(([key, name, detail, Icon]) => <div key={key} className="training-row">
+          <span className={`training-icon training-${key}`}><Icon size={19} aria-hidden="true" /></span>
+          <div className="training-label"><b>{name}</b><small>{detail}</small></div>
+          <span className="training-rank">{p.attr[key]}/15</span>
+          <button className="btn-sec training-add" disabled={fp <= 0 || p.attr[key] >= 15} aria-label={`Повысить: ${name}`} onClick={() => act(() => { p.attr[key]++; return null; }, 'Тренировка улучшена')}>+1</button>
+        </div>)}</div>
+        <button className="training-reset" disabled={p.attr.str + p.attr.vit + p.attr.dex === 0} onClick={() => {
+          if (!window.confirm(p.respecs ? 'Вернуть все очки за 120 монет?' : 'Вернуть все очки бесплатно?')) return;
+          act(() => { if (p.respecs && p.coins < 120) return 'Не хватает монет'; if (p.respecs) p.coins -= 120; p.respecs++; p.attr = { str: 0, vit: 0, dex: 0 }; return null; }, 'Очки возвращены');
+        }}>Вернуть очки · {p.respecs ? '120 монет' : 'бесплатно'}</button>
+      </div>
+    </Dialog.Content>
+  </Dialog.Portal>;
 }
 
 function HeroTab({ p, act, onShop }: { p: Profile; act: Act; onShop: () => void }) {
