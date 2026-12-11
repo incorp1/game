@@ -186,7 +186,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
     if (!ptr || ptr.id !== ev.pointerId) return;
     const dx = ev.clientX - ptr.x, dy = ev.clientY - ptr.y;
     eng.current?.pointerMove(ev.pointerId, dx * ptr.scale, dy * ptr.scale);
-    const k = Math.min(1, 35 / (Math.hypot(dx, dy) || 1));
+    const k = Math.min(1, 22 / (Math.hypot(dx, dy) || 1));
     thumb.current!.style.transform = `translate(calc(-50% + ${dx * k}px), calc(-50% + ${dy * k}px))`;
   };
   const up = (ev: React.PointerEvent) => {
@@ -254,8 +254,9 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
       </div>
       {ov.k === 'none' && primaryNotice && <div role="status" className="pointer-events-none absolute inset-x-7 top-[72px] z-10 mx-auto w-fit max-w-[88%] rounded border border-[#69533c] bg-[#211b20]/95 px-3 py-1 text-xs text-[#f2ce93]">✦ {primaryNotice.title}{notices.length > 1 && ` · +${notices.length - 1}`}</div>}
       {node === 1 && !training && p.stats.runs <= 1 && <div className="pointer-events-none absolute inset-x-0 bottom-3 text-center text-[11px] text-[#a59d92]">Тяни палец где угодно. Стой — стреляешь.</div>}
-      <div ref={stickUi} hidden className="pointer-events-none absolute z-10 h-[70px] w-[70px] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#ece6da]/30">
-        <div ref={thumb} className="absolute left-1/2 top-1/2 h-7 w-7 rounded-full bg-[#f2b544]/60" />
+      <div ref={stickUi} hidden aria-hidden="true" className="pointer-events-none absolute z-10">
+        <div className="absolute h-1 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#f2ce93]/50" />
+        <div ref={thumb} className="absolute h-[18px] w-[18px] rounded-full border border-[#f2ce93]/65 bg-[#3e3024]/80" />
       </div>
 
       {ov.k !== 'none' && (

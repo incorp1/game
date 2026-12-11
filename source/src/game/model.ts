@@ -262,7 +262,7 @@ export const MAX_OPEN_HORIZON = 99;
 export type Law = 'bell' | 'draft';
 export const LAWS: Record<Law, { name: string; desc: string }> = {
   bell: { name: 'Закон колокола', desc: 'Место следующей волны видно на 2 с раньше, но враги входят ближе к середине зала.' },
-  draft: { name: 'Сквозняк', desc: 'В средней полосе ветер сносит вправо только вражеские снаряды с жёлтой лентой.' },
+  draft: { name: 'Сквозняк', desc: 'В средней полосе ветер сносит вправо только вражеские снаряды с золотым контуром.' },
 };
 /** Горизонты 1–3 без закона, затем по одному на тройку; после 24-го — два совместимых. */
 export function lawsOf(h: number): Law[] {
@@ -362,6 +362,7 @@ export interface Roll {
 export const MOB_COIN_CHANCE = 0.8;
 export const bossScrollChance = (depth: number) => depth >= 31 ? .65 : depth >= 13 ? .45 : .25;
 export const ELITE_SCROLL_CHANCE = 0.42;
+export const ORE_DROP = { mobChance: 0.1, elite: 1, boss: 4 } as const;
 export const JUNCTION_REWARD = { coins: 20, ore: 2, scrollChance: 0.55, gearChance: 30, epicChance: 3 } as const;
 
 export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: number, node: number, biome: Biome, challenge = false, depth = p.horizon): Roll {
@@ -372,7 +373,7 @@ export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: nu
   if (kind === 'fight') {
     for (let i = 0; i < kills; i++) {
       const d: DropVis = { coins: mobCoins(2), ore: 0, xp: killXp(i) }; r.coins += d.coins;
-      if (rnd() < 0.2) { r.ore++; d.ore = 1; }
+      if (rnd() < ORE_DROP.mobChance) { r.ore++; d.ore = 1; }
       if (rnd() < 0.02) { const it = genItem(p, 'enemy'); r.items.push(it); d.item = it.q; }
       vis.push(d);
     }
@@ -380,8 +381,8 @@ export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: nu
   } else if (kind === 'elite') {
     for (let i = 0; i < kills; i++) {
       if (challenge) { vis.push({ coins: 0, ore: 0, xp: killXp(i) }); continue; }
-      const d: DropVis = { coins: mobCoins(15), ore: 2, xp: killXp(i) };
-      r.coins += d.coins; r.ore += 2;
+      const d: DropVis = { coins: mobCoins(15), ore: ORE_DROP.elite, xp: killXp(i) };
+      r.coins += d.coins; r.ore += d.ore;
       if (rnd() < ELITE_SCROLL_CHANCE) { r.scrolls++; d.extra = 'scroll'; }
       if (rnd() < 0.25) { const it = genItem(p, 'elite'); r.items.push(it); d.item = it.q; }
       if (rnd() < 0.25) r.pages++;
@@ -400,7 +401,7 @@ export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: nu
     if (!p.flags.forge) { eff.forge = true; r.notes.push('Открыты кузница и разбор'); }
   } else {
     const B = BIOMES[biome];
-    r.coins += 70; r.ore += 6; r.pages += 1; r[B.mat] += 1;
+    r.coins += 70; r.ore += ORE_DROP.boss; r.pages += 1; r[B.mat] += 1;
     const advancedPages = Math.min(4, Math.floor(depth / 10));
     r.scrolls += Number(rnd() < bossScrollChance(depth));
     r.pages += advancedPages;
@@ -419,7 +420,7 @@ export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: nu
       if (p.books[learn].rank === 0) { eff.learn = learn; r.notes.push(`Навык «${SCHOOLS[learn].name}» изучен`); }
       else { r.pages += 3; r.notes.push(`Повторная книга «${SCHOOLS[learn].name}» → 3 страницы`); }
     }
-    vis.push({ coins: 70, ore: 6, xp: r.xp, item: top, extra: 'mat' });
+    vis.push({ coins: 70, ore: ORE_DROP.boss, xp: r.xp, item: top, extra: 'mat' });
   }
   return { enc: `${Date.now().toString(36)}-${Math.floor(rnd() * 1e9).toString(36)}`, r, vis, biome, kind, eff, challenge: challenge ? true : undefined, challengeVersion: challenge ? 2 : undefined };
 }

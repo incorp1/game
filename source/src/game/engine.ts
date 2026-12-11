@@ -95,9 +95,10 @@ export const PERK_RARITY = {
 };
 type PerkRole = 'attack' | 'defense' | 'utility';
 type Perk = { id: string; name: string; desc: string; rarity: keyof typeof PERK_RARITY; role: PerkRole; icon: number };
+const BASIC_PERK_BONUS = 0.05;
 export const PERKS: Perk[] = [
-  { id: 'force', name: 'Сила', desc: '+1% к атаке.', rarity: 'common', role: 'attack', icon: 0 },
-  { id: 'vitality', name: 'Запас сил', desc: '+1% к максимуму здоровья (минимум 1 HP).', rarity: 'common', role: 'defense', icon: 12 },
+  { id: 'force', name: 'Сила', desc: `+${BASIC_PERK_BONUS * 100}% к атаке.`, rarity: 'common', role: 'attack', icon: 0 },
+  { id: 'vitality', name: 'Запас сил', desc: `+${BASIC_PERK_BONUS * 100}% к максимуму здоровья (минимум 1).`, rarity: 'common', role: 'defense', icon: 12 },
   { id: 'quick', name: 'Быстрые руки', desc: '+3% к скорости стрельбы.', rarity: 'common', role: 'attack', icon: 4 },
   { id: 'padding', name: 'Подкладка', desc: '−3% получаемого урона.', rarity: 'common', role: 'defense', icon: 7 },
   { id: 'bowline', name: 'Дальний выстрел', desc: '+8% к дальности стрельбы.', rarity: 'common', role: 'utility', icon: 5 },
@@ -243,7 +244,7 @@ export class Engine {
   addPerk(id: string) {
     if (this.perks.has(id)) return;
     this.perks.add(id);
-    if (id === 'vitality') { const gain = Math.max(1, Math.round(this.hero.max * .01)); this.hero.max += gain; this.hero.hp += gain; }
+    if (id === 'vitality') { const gain = Math.max(1, Math.round(this.hero.max * BASIC_PERK_BONUS)); this.hero.max += gain; this.hero.hp += gain; }
     if (id === 'hide') { this.hero.max += 24; this.hero.hp = Math.min(this.hero.max, this.hero.hp + 24); }
   }
   heal(frac: number) { this.hero.hp = Math.min(this.hero.max, this.hero.hp + Math.round(this.hero.max * frac)); this.emitHud(); }
@@ -536,7 +537,7 @@ export class Engine {
     } else this.arrows.push(main);
   }
 
-  private attackPower() { return this.stats.dmg * (this.perks.has('force') ? 1.01 : 1); }
+  private attackPower() { return this.stats.dmg * (this.perks.has('force') ? 1 + BASIC_PERK_BONUS : 1); }
 
   private updateArrows(dt: number) {
     const range = this.stats.range * (this.perks.has('bowline') ? 1.08 : 1);
@@ -1147,8 +1148,9 @@ export class Engine {
       g.lineTo(((z.x1 + z.x2) / 2 + 0.2) * C, ((z.y1 + z.y2) / 2 - 0.2) * C); g.lineTo(z.x2 * C, z.y2 * C); g.stroke();
     }
     for (const s of this.shots) {
-      if (s.ribbon) { g.strokeStyle = '#f2d27a'; g.lineWidth = 3; g.beginPath(); g.moveTo(s.x * C, s.y * C); g.lineTo((s.x - s.vx * 0.12) * C, (s.y - s.vy * 0.12) * C); g.stroke(); }
-      g.fillStyle = '#2b1d3a'; g.strokeStyle = s.src === 'copper' ? '#e0905a' : '#b27ad9'; g.lineWidth = 2;
+      g.fillStyle = '#2b1d3a';
+      g.strokeStyle = s.ribbon ? '#f2d27a' : s.src === 'copper' ? '#e0905a' : '#b27ad9';
+      g.lineWidth = 2;
       const x = s.x * C, y = s.y * C;
       g.beginPath(); g.moveTo(x, y - 6); g.lineTo(x + 6, y); g.lineTo(x, y + 6); g.lineTo(x - 6, y); g.closePath(); g.fill(); g.stroke();
     }
@@ -1181,7 +1183,7 @@ export class Engine {
       g.strokeStyle = '#d9543f'; g.setLineDash([4, 4]); g.lineWidth = 2;
       g.beginPath(); g.arc(x, y, r + 4 + e.t * 6, 0, Math.PI * 2); g.stroke(); g.setLineDash([]); return;
     }
-    // линии рывков и прицела
+    // Предупреждения контактных атак и опасных зон.
     if (e.st === 'sig' && (e.type === 'watcher' || (e.type === 'bull' && e.dash !== -1))) {
       const len = e.type === 'bull' ? (e.dash === -2 ? 3 : 6) : e.dash;
       const wall = e.type === 'watcher' ? firstWall(e.x, e.y, e.fx * len, e.fy * len, this.pillars, e.r) : null;
@@ -1201,34 +1203,9 @@ export class Engine {
       g.moveTo(x, y); g.lineTo(x + Math.cos(e.ax) * 14 * C, y + Math.sin(e.ax) * 14 * C); g.stroke(); g.setLineDash([]);
       g.fillStyle = '#d9543f'; g.font = '700 12px Rubik'; g.textAlign = 'center'; g.fillText('ТОПОТ', x, y - r - 8);
     }
-    if (e.st === 'sig' && e.type === 'moth') {
-      g.strokeStyle = 'rgba(178,122,217,0.8)'; g.setLineDash([3, 4]); g.lineWidth = 2; g.beginPath();
-      g.moveTo(x, y); g.lineTo(x + e.fx * 9 * C, y + e.fy * 9 * C); g.stroke(); g.setLineDash([]);
-    }
-    if (e.st === 'sig' && e.type === 'copper') {
-      let x0 = e.x, y0 = e.y, dx = e.fx, dy = e.fy;
-      const bounces = this.spec.route === 'ricochet' ? 2 : 1;
-      for (let i = 0; i <= bounces; i++) {
-        const wall = firstWall(x0, y0, dx * 24, dy * 24, this.pillars);
-        const n = (wall?.t ?? 1) * 24;
-        g.setLineDash(i ? [6, 3] : [3, 4]); g.lineWidth = i ? 2.5 : 1.5;
-        g.strokeStyle = i ? '#e0905a' : '#aa7659';
-        g.beginPath(); g.moveTo(x0 * C, y0 * C); g.lineTo((x0 + dx * n) * C, (y0 + dy * n) * C); g.stroke();
-        if (!wall) break;
-        x0 += dx * n; y0 += dy * n;
-        if (wall.flipX) { dx = -dx; x0 += Math.sign(dx) * 0.001; }
-        if (wall.flipY) { dy = -dy; y0 += Math.sign(dy) * 0.001; }
-      }
-      g.setLineDash([]);
-    }
     if (e.st === 'sig' && e.type === 'binder' && e.link) {
       const a = this.enemies.find((o) => o.id === e.link);
       if (a) { g.strokeStyle = '#f2d27a'; g.lineWidth = 2; g.setLineDash([5, 3]); g.beginPath(); g.moveTo(x, y); g.lineTo(a.x * C, a.y * C); g.stroke(); g.setLineDash([]); }
-    }
-    if (e.st === 'sig' && e.type === 'mother') {
-      g.strokeStyle = 'rgba(178,122,217,0.7)'; g.setLineDash([3, 4]); g.lineWidth = 2; const b0 = Math.atan2(e.fy, e.fx);
-      for (const o of [-0.5, -0.25, 0, 0.25, 0.5]) { g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(b0 + o) * 8 * C, y + Math.sin(b0 + o) * 8 * C); g.stroke(); }
-      g.setLineDash([]);
     }
     const spr = SPR[e.type];
     const col = { salt: '#d9e2e6', moth: '#8a6fb0', watcher: '#7a8a96', root: '#6b8a4e', binder: '#c9a46a', bull: '#a8573f', mother: '#d8cfa8', copper: '#c87a48', bell: '#b08a4a' }[e.type];

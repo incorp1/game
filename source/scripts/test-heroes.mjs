@@ -407,3 +407,27 @@ test('Открытия появляются при пересечении пор
   assert.deepEqual(restore(p).notices.map((n) => n.key), ['forge', 'atlas', 'book:mark', 'level:3']);
   assert.deepEqual(collectNotices(p, milestones(p)), []);
 });
+
+
+test('Сила и Запас сил дают 5% и не начисляются повторно', () => {
+  const engine = Object.assign(Object.create(Engine.prototype), {
+    stats: { dmg: 40 }, hero: { hp: 80, max: 120 }, perks: new Set(),
+  });
+  engine.addPerk('force'); engine.addPerk('vitality'); engine.addPerk('vitality');
+  assert.equal(engine.attackPower(), 42);
+  assert.equal(engine.hero.max, 126);
+  assert.equal(engine.hero.hp, 86);
+});
+
+test('Руда за поход: 10% с обычных врагов, 1 с элиты, 4 с босса', () => {
+  const p = newProfile(); p.rng = 123; game.bindRng(p);
+  let ore = 0;
+  for (let i = 0; i < 500; i++) {
+    const roll = rollRoom(p, 'fight', 5, 1, 'salt');
+    const visual = roll.vis.reduce((sum, v) => sum + v.ore, 0);
+    assert.equal(roll.r.ore, visual); ore += visual;
+  }
+  assert.ok(ore >= 190 && ore <= 310, `Руда: ${ore}`);
+  assert.equal(rollRoom(p, 'elite', 2, 3, 'salt').r.ore, 2);
+  assert.equal(rollRoom(p, 'boss', 1, 9, 'salt').r.ore, 4);
+});

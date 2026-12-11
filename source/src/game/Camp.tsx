@@ -1,3 +1,4 @@
+import * as Popover from '@radix-ui/react-popover';
 import { HeroShop } from './HeroShop';
 import { AbilityIcon } from './AbilityIcon';
 import HeroRoster from './HeroRoster';
@@ -9,7 +10,7 @@ import './inventory.css';
 import { useState } from 'react';
 import {
   ROUTES, BOW_STYLES, TROPHY_COST, craftTrophy, trophyProgress, type Biome, type Route, type BowStyle, BASES, SLOTS, SLOT_NAMES, SLOT_PROPS, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
-  reforgeItem, REFORGE_COST, MAT_EPIC, craftEpic, craftRelic, EPIC_RECIPE, RELIC_RECIPE, setInscription, NAMED_FX, MAT_ICON, MAT_NAME, SCHOOLS, SCHOOL_IDS, schoolPower, BOOK_STUDY, SUPPLY_COST, SEAL_FLOOR, temperMaterials, CONTRACTS, lawsOf, LAWS, isAtlas, JUNCTION_REWARD, ELITE_SCROLL_CHANCE, bossScrollChance, type Mat, type School, craftPotion, craftScroll, craftSeal, temper, temperCost, disassemble, dustValue, DUST_CHANCE,
+  reforgeItem, REFORGE_COST, MAT_EPIC, craftEpic, craftRelic, EPIC_RECIPE, RELIC_RECIPE, setInscription, NAMED_FX, MAT_ICON, MAT_NAME, SCHOOLS, SCHOOL_IDS, schoolPower, BOOK_STUDY, SUPPLY_COST, SEAL_FLOOR, temperMaterials, CONTRACTS, lawsOf, LAWS, isAtlas, JUNCTION_REWARD, ORE_DROP, ELITE_SCROLL_CHANCE, bossScrollChance, type Mat, type School, craftPotion, craftScroll, craftSeal, temper, temperCost, disassemble, dustValue, DUST_CHANCE,
   sharpInfo, sharpen, bookUpgrade, bookUpgradeCost, bookBind, setBranch, notch, NOTCH, xpNeed, freePoints,
   saveProfile, importProfile, newProfile, replaceProfile, biomeOf, BIOMES, type Profile, type Item, type PropKey, type Err, type Slot,
 } from './model';
@@ -28,13 +29,14 @@ const SHARP_FX: Record<Slot, [string, number, string]> = { weapon: ['ATK', 2, '%
 const TEMPER_FX: Record<Slot, [string, number, string]> = { weapon: ['ATK', 3, '%'], armor: ['DEF', 2, ''], boots: ['DEF', 2, ''], ring: ['HP', 3, ''], amulet: ['HP', 3, ''] };
 const RES_INFO: Record<string, [string, string, string]> = {
   coin: ['Монеты', 'Оплата заточки, улучшения, крафта, навыков и сброса очков.', 'монстр 2, элита 15, босс 70.'],
-  ore: ['Руда', 'Нужна для крафта вещей, улучшения и зелий.', 'монстр 20% на 1 шт., элита 2, босс 6.'],
+  ore: ['Руда', 'Нужна для крафта вещей, улучшения и зелий.', `Обычный враг: ${ORE_DROP.mobChance * 100}% на 1; элитный враг: ${ORE_DROP.elite}; босс: ${ORE_DROP.boss}; элитная развилка: ${JUNCTION_REWARD.ore}.`],
   dust: ['Пыль', 'Для крафта эпиков, свитков заточки и защиты от отката.', 'разбор лишних вещей в Сумке: шанс 75% на пыль с каждой вещи.'],
   potion: ['Зелье', 'Лечит 25% HP в бою (одно доп. зелье на забег).', 'элита 10%, крафт в Кузнице.'],
   page: ['Страница', 'Изучение и ранги навыков.', 'элита 25%, босс 1.'],
   horn: ['Соляной рог', 'Крафт редких/эпических вещей Штолен.', 'босс Шахтный Бык.'],
   livepage: ['Живая страница', 'Крафт редких/эпических вещей Архива.', 'босс Мать Страниц.'],
   tongue: ['Бронзовый язык', 'Крафт редких/эпических вещей Звонницы.', 'босс Звонарь.'],
+  seal: ['Печать сохранения', 'Защищает заточку +9 от отката при попытке получить +10.', `Создание в кузнице с этажа ${SEAL_FLOOR}.`],
   scroll: ['Свиток заточки', 'Одна попытка заточки любой вещи (на поздних ступенях — до пяти свитков).', '42% с обычной элиты, 55% за элитную развилку, 25–65% с босса. Можно создать в кузнице.'],
 };
 type Act = (fn: () => Err | string | null, ok?: string) => void;
@@ -304,7 +306,24 @@ function GearTab({ p, act }: { p: Profile; act: Act }) {
         <ItemImg base={item.base} s={36} />{item.sharp > 0 && <em>+{item.sharp}</em>}<b style={{ color: Q_COLORS[item.q] }}>{itemName(item)}</b>
       </button>)}</div> : <p className="inv-empty">{filter === 'all' ? 'Новые предметы появятся здесь после боя или получения трофея.' : 'В этой категории пока пусто.'}</p>}
     </div>
-    <details className="inv-resources"><summary>Материалы и расходники</summary><div>{([['potion', p.potions, 'Зелья'], ['ore', p.ore, 'Руда'], ['dust', p.dust, 'Пыль'], ['scroll', p.scrolls, 'Свитки'], ['page', p.pages, 'Страницы'], ['horn', p.horns, 'Соляной рог'], ['livepage', p.leaves, 'Живая страница'], ['tongue', p.tongues, 'Бронзовый язык']] as const).map(([key, count, name]) => <span key={key} title={name}><Ico n={key} s={20} />{count}<small>{name}</small></span>)}</div></details>
+    <details className="inv-resources">
+      <summary>Материалы и расходники</summary>
+      <div>{([
+        ['potion', p.potions, 'Зелья'], ['ore', p.ore, 'Руда'], ['dust', p.dust, 'Пыль'], ['scroll', p.scrolls, 'Свитки'],
+        ['page', p.pages, 'Страницы'], ['horn', p.horns, 'Соляной рог'], ['livepage', p.leaves, 'Живая страница'], ['tongue', p.tongues, 'Бронзовый язык'], ['seal', p.seals, 'Печати'],
+      ] as const).map(([key, count, label]) => {
+        const icon = key === 'seal' ? 'dust' : key;
+        const [name, use, source] = RES_INFO[key];
+        return <Popover.Root key={key}>
+          <Popover.Trigger className="inv-resource" aria-label={`${name}: ${count}, подробнее`}>
+            <Popover.Anchor asChild><span><Ico n={icon} s={20} /></span></Popover.Anchor><b>{count}</b><small>{label}</small>
+          </Popover.Trigger>
+          <Popover.Portal><Popover.Content className="inv-resource-tip" side="top" sideOffset={8} collisionPadding={10} aria-label={name}>
+            <h3>{name}</h3><p>{use}</p><p>Где взять: {source}</p><Popover.Arrow className="fill-[#31262b]" />
+          </Popover.Content></Popover.Portal>
+        </Popover.Root>;
+      })}</div>
+    </details>
     <Dialog.Root open={!!it} onOpenChange={(open) => { if (!open) closeItem(); }}>
       {it && <Dialog.Portal>
         <Dialog.Overlay className="inv-overlay" />
@@ -633,9 +652,9 @@ function DropTable({ b, depth }: { b: ReturnType<typeof biomeOf>; depth: number 
   const bossImg = { salt: 'bull', archive: 'mother', bronze: 'bell' }[b]; const eliteImg = { salt: 'watcher', archive: 'root', bronze: 'copper' }[b];
   type Pair = [string, string][];
   const rows: [string, string, Pair, Pair][] = [
-    ['salt', '×30', [], [['coin', '2 · 80%'], ['ore', '20%'], ['tab-gear', '2%']]],
-    [eliteImg, '×2', [['ore', '2']], [['scroll', `${Math.round(ELITE_SCROLL_CHANCE * 100)}%`], ['coin', '15 · 80%'], ['tab-gear', '25%'], ['page', '25%'], ['potion', '10%']]],
-    [bossImg, '👑', [['coin', '70'], ['ore', '6'], [B.matIcon, '1'], ['page', '1'], ['tab-gear', '1']], [['scroll', `${Math.round(bossScrollChance(depth) * 100)}%`], ['tab-gear', '8% ★'], ['tab-school', '10%']]],
+    ['salt', '×30', [], [['coin', '2 · 80%'], ['ore', `${ORE_DROP.mobChance * 100}%`], ['tab-gear', '2%']]],
+    [eliteImg, '×2', [['ore', String(ORE_DROP.elite)]], [['scroll', `${Math.round(ELITE_SCROLL_CHANCE * 100)}%`], ['coin', '15 · 80%'], ['tab-gear', '25%'], ['page', '25%'], ['potion', '10%']]],
+    [bossImg, '👑', [['coin', '70'], ['ore', String(ORE_DROP.boss)], [B.matIcon, '1'], ['page', '1'], ['tab-gear', '1']], [['scroll', `${Math.round(bossScrollChance(depth) * 100)}%`], ['tab-gear', '8% ★'], ['tab-school', '10%']]],
   ];
   return (
     <Card>
@@ -643,7 +662,7 @@ function DropTable({ b, depth }: { b: ReturnType<typeof biomeOf>; depth: number 
         <h2 className="font-display text-[15px]">Дроп: «{B.name}»</h2><span className="text-[14px] text-[#a59d92]">{open ? '▴' : '▾'}</span>
       </button>
       {!open && <div className="mt-1 flex flex-wrap items-center gap-2.5 text-[12px] font-semibold">
-        {([['coin', '160'], ['ore', '~16'], ['page', '~1.5'], [B.matIcon, '1']] as [string, string][]).map(([k, v]) => <span key={k} className="inline-flex items-center gap-0.5"><Ico n={k} s={16} />{v}</span>)}
+        {([['coin', '160'], ['ore', `~${30 * ORE_DROP.mobChance + 2 * ORE_DROP.elite + ORE_DROP.boss}`], ['page', '~1.5'], [B.matIcon, '1']] as [string, string][]).map(([k, v]) => <span key={k} className="inline-flex items-center gap-0.5"><Ico n={k} s={16} />{v}</span>)}
         <span className="inline-flex items-center gap-0.5 text-[#5f9fd9]">◆~2</span></div>}
       {open && (<div className="mt-1.5 space-y-1 text-[12px]">
         {rows.map(([img, cnt, g, ch]) => (
