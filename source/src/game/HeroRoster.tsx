@@ -14,7 +14,7 @@ type Act = (fn: () => string | null, message?: string) => void;
 function Progress({ label, value, goal }: { label: string; value: number; goal: number }) {
   const actual = Math.min(value, goal);
   return <div className="hr-progress">
-    <div><span>{label}</span><b>{value} / {goal}</b></div>
+    <div><span>{label}</span><b>{actual} / {goal}</b></div>
     <div className="hr-track" role="progressbar" aria-label={label} aria-valuenow={actual} aria-valuemin={0} aria-valuemax={goal}>
       <i style={{ width: `${100 * actual / goal}%` }} />
     </div>
@@ -30,6 +30,7 @@ function HeroDetail({ p, id, act, onShop }: { p: Profile; id: HeroId; act: Act; 
   const maxed = build.rank === MAX_HERO_RANK;
   const cost = open ? rankShardCost(build.rank) : hero.cost;
   const goal = rankGoal(build.rank);
+  const rankStart = rankGoal(build.rank - 1);
   const canUnlock = !open && shards >= cost;
   const canRank = open && !maxed && shards >= cost && xp >= goal;
   const hunt = onShop;
@@ -49,9 +50,9 @@ function HeroDetail({ p, id, act, onShop }: { p: Profile; id: HeroId; act: Act; 
     <div className="hr-panel">
       <div className="hr-mission"><Gem size={17} /><b>{!open ? 'Открытие героя' : maxed ? 'Максимальный ранг' : `До ранга ${build.rank + 1}`}</b></div>
       {!maxed && <Progress label="Осколки" value={shards} goal={cost} />}
-      {open && !maxed && <Progress label="Мастерство · за бои этим героем" value={xp} goal={goal} />}
+      {open && !maxed && <Progress label="Мастерство этого ранга" value={xp - rankStart} goal={goal - rankStart} />}
 
-      {open && !maxed && !canRank && <p className="hr-hint">Для повышения нужно и мастерство, и осколки.{xp < goal && <> Не хватает мастерства: <b>{goal - xp}</b>. {equipped ? 'Побеждай в комнатах похода этим героем.' : 'Выбери этого героя для боя и побеждай в комнатах похода.'}</>}{shards < cost && <> Не хватает осколков: <b>{cost - shards}</b>.</>}</p>}
+      {open && !maxed && !canRank && <p className="hr-hint">Для повышения нужно и мастерство, и осколки.{xp < goal && <> Не хватает мастерства: <b>{goal - xp}</b>. {equipped ? 'Побеждай в комнатах похода этим героем.' : 'Выбери этого героя для боя и побеждай в комнатах похода.'}</>}{xp >= goal && <> Мастерство заполнено и снова будет расти после повышения.</>}{shards < cost && <> Не хватает осколков: <b>{cost - shards}</b>.</>}</p>}
       {cta && <button type="button" className="btn-primary w-full" onClick={cta.action}>{cta.text}</button>}
       {open && !equipped && canRank && <button type="button" className="btn-sec w-full" onClick={equip}>Выбрать для боя</button>}
       {open && !maxed && shards < cost && cta?.action !== hunt && <button type="button" className="hr-text-button" onClick={hunt}><Target size={15} /> К сундуку героев</button>}

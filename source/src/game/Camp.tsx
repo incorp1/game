@@ -8,7 +8,7 @@ import { HEROES, heroArt, readHeroBuild } from './heroes';
 import * as Dialog from '@radix-ui/react-dialog';
 import './inventory.css';
 import './camp-layout.css';
-import { ChevronLeft, ChevronRight, Crosshair, Heart, Layers, Lock, Shield, Sparkles, Zap } from 'lucide-react';
+import { ArrowDownWideNarrow, ChevronLeft, ChevronRight, Clock3, Crosshair, Gift, Grid2X2, Heart, Layers, Lock, Shield, Sparkles, TriangleAlert, Zap } from 'lucide-react';
 import { useState } from 'react';
 import {
   ROUTES, TROPHY_COST, craftTrophy, trophyProgress, type Biome, type Route,  BASES, SLOTS, SLOT_NAMES, SLOT_PROPS, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
@@ -208,6 +208,7 @@ function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
       <button className="btn-primary" onClick={() => onStart(false, true)}>Продолжить</button>
     </section>}
     <section className="expedition" aria-label="Новый поход">
+      <LootSheet area={area} depth={p.horizon} />
       <div className="expedition-hero">
         <img src={`./assets/spr/${{ salt: 'bull', archive: 'mother', bronze: 'bell' }[area]}.png`} alt="" />
         <p>{zone.name}</p><h1 className="font-display">Этаж {p.horizon}</h1><small>9 комнат · {zone.boss}</small>
@@ -224,11 +225,16 @@ function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
             const locked = !advanced && id !== 'standard';
             return <button key={id} type="button" disabled={locked} aria-pressed={route === id}
               onClick={() => act(() => { p.route = id; return null; }, '')}>
-              {locked ? <Lock size={12} aria-hidden="true" /> : <span className="route-rank" aria-hidden="true">{'▮'.repeat(index + 1)}</span>}{ROUTES[id].name}
+              <span className="route-option-name">{locked ? <Lock size={12} aria-hidden="true" /> : <span className="route-rank" aria-hidden="true">{'▮'.repeat(index + 1)}</span>}{ROUTES[id].name}</span>
+              <small>{(['Низкий риск', 'Средний риск', 'Высокий риск'] as const)[index]}</small>
+              <small>{(['Базовая добыча', '+1 материал', '+2 материала'] as const)[index]}</small>
             </button>;
           })}
         </div>
-        <div className="route-summary" aria-live="polite"><span>{selected.risk}</span><strong>{selected.reward}</strong></div>
+        <div className="route-summary" aria-live="polite">
+          <span><TriangleAlert size={13} aria-hidden="true" /><b>Риск</b>{selected.risk}</span>
+          <strong><Gift size={13} aria-hidden="true" /><b>Награда</b>{selected.reward}</strong>
+        </div>
         <NoticeMark match="atlas" />
         {!advanced && isAtlas(p.maxHorizon) && <button className="atlas-jump" onClick={() => selectFloor(13)}>К маршрутам · этаж 13 ›</button>}
       </div>
@@ -236,13 +242,30 @@ function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
       <button className={saved ? 'btn-sec w-full' : 'btn-primary w-full'} onClick={startNew}>{saved ? 'Начать новый поход' : 'В бой'}</button>
       <div className="relative flex flex-wrap"><NoticeMark match="chapter:" /><NoticeMark match="law:" /></div>
     </section>
-    <details className="rounded-lg border border-[#443941] bg-[#211d23] px-3"><summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">Добыча и цели</summary><div className="space-y-2 pb-3"><DropTable b={area} depth={p.horizon} /><ContractCard p={p} act={act} /><TrophyGuide p={p} biome={area} act={act} /></div></details>
+    <details className="rounded-lg border border-[#443941] bg-[#211d23] px-3"><summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">Цели похода</summary><div className="space-y-2 pb-3"><ContractCard p={p} act={act} /><TrophyGuide p={p} biome={area} act={act} /></div></details>
     {p.lastLesson && LESSONS[p.lastLesson] && <Card><p className="text-xs text-[#e9beb1]"><b>Совет после боя:</b> {LESSONS[p.lastLesson]}</p></Card>}
   </>;
 }
 
+function LootSheet({ area, depth }: { area: Biome; depth: number }) {
+  return <Dialog.Root>
+    <Dialog.Trigger className="expedition-loot" aria-label="Добыча на этаже" title="Добыча"><Gift size={19} aria-hidden="true" /></Dialog.Trigger>
+    <Dialog.Portal><Dialog.Overlay className="inv-overlay" />
+      <Dialog.Content className="inv-sheet">
+        <div className="inv-sheet-head"><Dialog.Title className="font-display">Добыча · этаж {depth}</Dialog.Title><Dialog.Close className="btn-sec" aria-label="Закрыть добычу">×</Dialog.Close></div>
+        <Dialog.Description className="sr-only">Награды и шансы выпадения на выбранном этаже</Dialog.Description>
+        <div className="inv-sheet-scroll"><DropTable b={area} depth={depth} /></div>
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>;
+}
+
 function FloorMap({ current, unlocked, onSelect }: { current: number; unlocked: number; onSelect: (floor: number) => void }) {
-  const finalFloor = Math.min(MAX_OPEN_HORIZON, unlocked + 1);
+  const finalFloor = Math.min(MAX_OPEN_HORIZON, Math.ceil((unlocked + 1) / 4) * 4);
+  const firstInChapter = Math.floor((current - 1) / 4) * 4 + 1;
+  const chapterSize = Math.min(4, MAX_OPEN_HORIZON - firstInChapter + 1);
+  const chapterOpen = Math.min(chapterSize, unlocked - firstInChapter + 1);
+  const chapterName = BIOMES[biomeOf(current)].name.split(' · ')[1];
   return <Dialog.Root>
     <Dialog.Trigger className="floor-map-trigger" aria-label={`Карта этажей. Выбран этаж ${current}, открыто этажей: ${unlocked}`}>
       <Layers size={17} aria-hidden="true" /><span>Карта этажей</span><small>{current} / {unlocked}</small>
@@ -255,12 +278,15 @@ function FloorMap({ current, unlocked, onSelect }: { current: number; unlocked: 
       }}>
         <div className="inv-sheet-head"><Dialog.Title className="font-display">Карта этажей</Dialog.Title><Dialog.Close className="btn-sec" aria-label="Закрыть карту">×</Dialog.Close></div>
         <Dialog.Description className="floor-map-hint">Победи босса последнего открытого этажа, чтобы пройти глубже.</Dialog.Description>
+        <div className="floor-chapter-progress"><div><b>{isAtlas(current) ? 'Атлас' : 'Текущая глава'} · {chapterName}</b><span>Открыто {chapterOpen}/{chapterSize}</span></div>
+          <progress aria-label="Открыто этажей в текущей главе" value={chapterOpen} max={chapterSize} />
+        </div>
         <div className="inv-sheet-scroll">
           {Array.from({ length: Math.ceil(finalFloor / 4) }, (_, index) => {
             const first = index * 4 + 1;
             const zone = BIOMES[biomeOf(first)];
-            return <section key={first} className="floor-map-group">
-              <h3>{isAtlas(first) ? `Атлас · ${zone.name.split(' · ')[1]}` : zone.name}</h3>
+            return <section key={first} className="floor-map-group" data-current={first === firstInChapter}>
+              <h3>{isAtlas(first) ? `Атлас · ${zone.name.split(' · ')[1]}` : zone.name}<small>{first}–{Math.min(first + 3, finalFloor)}</small></h3>
               <div className="floor-map-grid">
                 {Array.from({ length: Math.min(4, finalFloor - first + 1) }, (_, i) => first + i).map((floor) => floor > unlocked
                   ? <button key={floor} type="button" disabled aria-label={`Этаж ${floor} закрыт`}><Lock size={13} aria-hidden="true" />{floor}</button>
@@ -360,10 +386,21 @@ function GearTab({ p, act }: { p: Profile; act: Act }) {
       ] as const).map(([name, value, Icon]) => <div key={name}><dt><Icon size={12} aria-hidden="true" />{name}</dt><dd>{value}</dd></div>)}</dl>
     </div>
     <div className="inv-bag">
-      <header><h2 className="font-display">Сумка <span>{unequipped.length}</span></h2><select aria-label="Порядок предметов" value={sort} onChange={(e) => setSort(e.target.value === 'recent' ? 'recent' : 'rarity')}><option value="rarity">По редкости</option><option value="recent">Сначала новые</option></select></header>
-      <div className="inv-filter-row"><select aria-label="Категория предметов" value={filter} onChange={(e) => setFilter(e.target.value as Slot | 'all')}><option value="all">Все предметы</option>{SLOTS.map((slot) => <option key={slot} value={slot}>{SLOT_NAMES[slot]}</option>)}</select>
+      <header><h2 className="font-display">Сумка <span>{unequipped.length}</span></h2>
         {!batch && p.flags.forge && unequipped.length > 0 && <button className="inv-break-toggle" onClick={() => { setOutcome(''); setBatch(true); }}>Разбор</button>}
+      </header>
+      <div className="inv-category-strip" role="group" aria-label="Категория предметов">
+        {(['all', ...SLOTS] as const).map((slot) => {
+          const name = slot === 'all' ? 'Все предметы' : SLOT_NAMES[slot];
+          return <button key={slot} title={name} aria-label={name} aria-pressed={filter === slot} onClick={() => setFilter(slot)}>
+            {slot === 'all' ? <Grid2X2 size={18} aria-hidden="true" /> : <ItemImg s={23} base={BASES.find((b) => b.slot === slot)!.id} />}
+          </button>;
+        })}
       </div>
+      <div className="inv-sort-row"><span>{filter === 'all' ? 'Все предметы' : SLOT_NAMES[filter]}</span><div role="group" aria-label="Сортировка предметов">
+        <button aria-pressed={sort === 'rarity'} onClick={() => setSort('rarity')}><ArrowDownWideNarrow size={13} aria-hidden="true" />Редкость</button>
+        <button aria-pressed={sort === 'recent'} onClick={() => setSort('recent')}><Clock3 size={13} aria-hidden="true" />Новые</button>
+      </div></div>
       {batch && p.flags.forge && unequipped.length > 0 && <div className="inv-break">
         <p>Выбрано: {marked.length} · шанс на пыль: {DUST_CHANCE}% для каждой вещи.</p><div className="grid grid-cols-2 gap-2">
           <button className="btn-sec" onClick={() => { setBatch(false); setMarked([]); }}>Отмена</button>
@@ -381,24 +418,23 @@ function GearTab({ p, act }: { p: Profile; act: Act }) {
         <ItemImg base={item.base} s={39} />{item.sharp > 0 && <em>+{item.sharp}</em>}
       </button>)}</div> : <p className="inv-empty">{filter === 'all' ? 'Новые предметы появятся здесь после боя или получения трофея.' : 'В этой категории пока пусто.'}</p>}
     </div>
-    <details className="inv-resources">
-      <summary>Материалы и расходники</summary>
-      <div>{([
+    <section className="inv-bag inv-materials" aria-labelledby="inventory-materials"><h2 id="inventory-materials" className="font-display">Материалы и расходники</h2>
+      <div className="inv-grid">{([
         ['ore', p.ore, 'Руда'], ['dust', p.dust, 'Пыль'], ['scroll', p.scrolls, 'Свитки'],
         ['page', p.pages, 'Страницы'], ['horn', p.horns, 'Соляной рог'], ['livepage', p.leaves, 'Живая страница'], ['tongue', p.tongues, 'Бронзовый язык'], ['seal', p.seals, 'Печати'],
       ] as const).map(([key, count, label]) => {
         const icon = key === 'seal' ? 'dust' : key;
         const [name, use, source] = RES_INFO[key];
         return <Popover.Root key={key}>
-          <Popover.Trigger className="inv-resource" aria-label={`${name}: ${count}, подробнее`}>
-            <Popover.Anchor asChild><span><Ico n={icon} s={20} /></span></Popover.Anchor><b>{count}</b><small>{label}</small>
+          <Popover.Trigger className="inv-item inv-material" aria-label={`${name}: ${count}, подробнее`}>
+            <Ico n={icon} s={29} /><em>{count}</em><span className="sr-only">{label}</span>
           </Popover.Trigger>
           <Popover.Portal><Popover.Content className="inv-resource-tip" side="top" sideOffset={8} collisionPadding={10} aria-label={name}>
             <h3>{name}</h3><p>{use}</p><p>Где взять: {source}</p><Popover.Arrow className="fill-[#31262b]" />
           </Popover.Content></Popover.Portal>
         </Popover.Root>;
       })}</div>
-    </details>
+    </section>
     <Dialog.Root open={!!it} onOpenChange={(open) => { if (!open) closeItem(); }}>
       {it && <Dialog.Portal>
         <Dialog.Overlay className="inv-overlay" />
@@ -738,7 +774,7 @@ function BestiaryTab({ p, onStart, hunt, act }: { p: Profile; onStart: Start; hu
 }
 
 function DropTable({ b, depth }: { b: ReturnType<typeof biomeOf>; depth: number }) {
-  const [open, setOpen] = useState(false); const B = BIOMES[b];
+  const [open, setOpen] = useState(true); const B = BIOMES[b];
   const bossImg = { salt: 'bull', archive: 'mother', bronze: 'bell' }[b]; const eliteImg = { salt: 'watcher', archive: 'root', bronze: 'copper' }[b];
   type Pair = [string, string][];
   const rows: [string, string, Pair, Pair][] = [
@@ -748,7 +784,7 @@ function DropTable({ b, depth }: { b: ReturnType<typeof biomeOf>; depth: number 
   ];
   return (
     <Card>
-      <button className="flex w-full items-center justify-between" onClick={() => setOpen(!open)}>
+      <button className="flex min-h-11 w-full items-center justify-between" aria-expanded={open} onClick={() => setOpen(!open)}>
         <h2 className="font-display text-[15px]">Дроп: «{B.name}»</h2><span className="text-[14px] text-[#a59d92]">{open ? '▴' : '▾'}</span>
       </button>
       {!open && <div className="mt-1 flex flex-wrap items-center gap-2.5 text-[12px] font-semibold">
@@ -759,8 +795,8 @@ function DropTable({ b, depth }: { b: ReturnType<typeof biomeOf>; depth: number 
           <div key={img} className="flex items-center gap-2 rounded bg-[#27232b] p-1.5">
             <div className="relative shrink-0"><img src={`./assets/spr/${img}.png`} alt="" className="h-9 w-9 [image-rendering:pixelated]" /><span className="absolute -bottom-1 right-0 text-[10px] font-bold text-[#a59d92]">{cnt}</span></div>
             <div className="min-w-0 flex-1 space-y-0.5">
-              <div className="flex flex-wrap items-center gap-2 font-semibold">{g.map(([k, v]) => <Res key={k} n={k} v={v} s={15} />)}</div>
-              <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#a59d92]">🎲 {ch.map(([k, v]) => <Res key={k + v} n={k} v={v} s={13} />)}</div>
+              <div className="flex flex-wrap items-center gap-2 font-semibold">{g.map(([k, v]) => <span key={k} className="inline-flex items-center gap-1" title={RES_INFO[k]?.[0]}><Ico n={k} s={15} />{v}</span>)}</div>
+              <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#a59d92]">🎲 {ch.map(([k, v]) => <span key={k + v} className="inline-flex items-center gap-1" title={RES_INFO[k]?.[0]}><Ico n={k} s={13} />{v}</span>)}</div>
             </div>
           </div>
         ))}

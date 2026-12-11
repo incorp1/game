@@ -1,3 +1,5 @@
+import './battle-layout.css';
+import { BookOpen, Pause, Skull, Sparkles, Swords } from 'lucide-react';
 import { AbilityIcon } from './AbilityIcon';
 import { HEROES, heroBuild, heroEffect, readHeroBuild } from './heroes';
 import { useEffect, useRef, useState } from 'react';
@@ -20,9 +22,11 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   const [node, setNode] = useState(training ? 9 : resume?.node ?? 1);
   const [hud, setHud] = useState<Hud>({ hp: 1, max: 1, shield: 0, flask: 1, flaskCd: 0, alive: 0 });
   const [ov, setOv] = useState<Overlay>({ k: 'none' });
+  const [showLearned, setShowLearned] = useState(false);
   const [total, setTotal] = useState<Reward>(resume?.total ?? emptyReward());
   const totalRef = useRef(total); totalRef.current = total;
   const [notices, setNotices] = useState<Notice[]>([]);
+  const idleStick = useRef<HTMLDivElement>(null);
   const stickUi = useRef<HTMLDivElement>(null);
   const thumb = useRef<HTMLDivElement>(null);
   const pointer = useRef<{ id: number; x: number; y: number; scale: number } | null>(null);
@@ -64,7 +68,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
     eng.current!.startRoom(spec);
   };
 
-  const offer = (n: number) => setOv({ k: 'perk', opts: perkOptions(taken.current, (seed + n * 268582165) >>> 0, n) });
+  const offer = (n: number) => { setShowLearned(false); setOv({ k: 'perk', opts: perkOptions(taken.current, (seed + n * 268582165) >>> 0, n) }); };
   const showRoom = (next: number) => {
     setNode(next); nodeRef.current = next; setOv({ k: 'none' });
     startRoom(room(next));
@@ -175,6 +179,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
     eng.current?.pointerDown(ev.pointerId, 0, 0);
     const ui = stickUi.current!;
     ui.style.left = `${x - bounds.left}px`; ui.style.top = `${y - bounds.top}px`; ui.hidden = false;
+    if (idleStick.current) idleStick.current.hidden = true;
     thumb.current!.style.transform = 'translate(-50%, -50%)';
   };
   const move = (ev: React.PointerEvent) => {
@@ -187,7 +192,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   };
   const up = (ev: React.PointerEvent) => {
     if (pointer.current?.id !== ev.pointerId) return;
-    pointer.current = null; eng.current?.pointerUp(ev.pointerId); stickUi.current!.hidden = true;
+    pointer.current = null; eng.current?.pointerUp(ev.pointerId); stickUi.current!.hidden = true; if (idleStick.current) idleStick.current.hidden = ov.k !== 'none';
   };
 
   const worst = () => {
@@ -210,10 +215,10 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   const primaryNotice = notices.find((n) => n.key === 'atlas') ?? notices.find((n) => n.key === 'forge') ?? notices[0];
 
   return (
-    <div ref={root} className="relative flex h-full flex-col bg-[#121014] select-none" style={{ touchAction: ov.k === 'none' ? 'none' : 'pan-y' }}
+    <div ref={root} className="battle-screen relative flex h-full flex-col select-none" style={{ touchAction: ov.k === 'none' ? 'none' : 'pan-y' }}
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up}>
-      <div className="flex h-[52px] shrink-0 items-center gap-2 px-2 py-1">
-        <button aria-label="Пауза" disabled={hud.hp <= 0 || ov.k !== 'none'} onClick={() => setOv({ k: 'pause' })} className="h-11 w-11 shrink-0 rounded-md border border-[#3a3440] bg-[#27232b] text-[#ece6da]">II</button>
+      <div className="battle-hud flex h-[52px] shrink-0 items-center gap-2 px-2 py-1">
+        <button aria-label="Пауза" disabled={hud.hp <= 0 || ov.k !== 'none'} onClick={() => setOv({ k: 'pause' })} className="battle-pause"><Pause size={19} aria-hidden="true" /></button>
         <div className="min-w-0 flex-1">
           <div className="relative h-4 overflow-hidden rounded bg-[#27232b]">
             <div className="h-full bg-[#d9543f] transition-all" style={{ width: `${hpPct}%` }} />
@@ -231,17 +236,17 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
           <span aria-hidden="true" className="h-0.5 w-5 overflow-hidden rounded bg-[#3a3440]"><span className="block h-full bg-current" style={{ width: `${100 * (hud.ability?.charge ?? 0)}%` }} /></span>
         </div>
       </div>
-      <div className="flex shrink-0 gap-0.5 px-2 pb-0.5">
-        {NODE_KINDS.map((k, i) => (
-          <div key={i} className="h-1.5 flex-1 rounded" style={{ background: i + 1 < node ? '#f2b544' : i + 1 === node ? '#ece6da' : k === 'boss' ? '#a8573f' : '#3a3440' }} />
-        ))}
+      <div className="battle-timeline" aria-label={training ? 'Бой с боссом' : `Комната ${node} из 9`}>
+        {NODE_KINDS.map((k, i) => <span key={i} data-step={i + 1 === node ? 'current' : i + 1 < node ? 'done' : 'locked'}>
+          {k === 'boss' ? <Skull size={13} aria-hidden="true" /> : i + 1 === node ? <Swords size={12} aria-hidden="true" /> : <i />}
+        </span>)}
       </div>
       {/* Высота HUD не зависит от появления или гибели элиты и босса. */}
-      <div className="mx-2 mb-1 h-2 shrink-0 overflow-hidden rounded bg-[#27232b]" style={{ visibility: hud.boss ? 'visible' : 'hidden' }}>
+      <div className="mx-2 mb-0.5 h-1 shrink-0 overflow-hidden rounded bg-[#27232b]" style={{ visibility: hud.boss ? 'visible' : 'hidden' }}>
         {hud.boss && <div className="h-full bg-[#a8573f]" style={{ width: `${(hud.boss.hp / hud.boss.max) * 100}%` }} />}
       </div>
       <div className="relative mx-auto w-full shrink-0" style={{ maxWidth: `min(100%, calc((100vh - 80px) * ${W / H}))` }}>
-        <canvas ref={cv} className="block w-full" style={{ aspectRatio: `${W}/${H}` }} />
+        <canvas ref={cv} className="battle-canvas block w-full" style={{ aspectRatio: `${W}/${H}` }} />
         <button aria-label={hud.flaskCd > 0 ? `Зелье: ещё ${Math.ceil(hud.flaskCd)} с` : 'Зелье'} onClick={() => eng.current?.useFlask()} disabled={hud.flask <= 0 || hud.flaskCd > 0}
           className={`absolute bottom-2 ${p.flaskLeft ? 'left-2' : 'right-2'} h-12 w-12 rounded-full border-2 border-[#6fbf73] bg-[#1d1a20]/85 text-sm font-semibold text-[#6fbf73] disabled:opacity-40`}>
           {hud.flaskCd > 0 && <svg viewBox="0 0 44 44" className="pointer-events-none absolute inset-0 h-full w-full -rotate-90" aria-hidden="true"><circle cx="22" cy="22" r="18" pathLength="100" fill="none" stroke="#a5e4ad" strokeWidth="2" strokeDasharray={`${100 * (1 - hud.flaskCd / (taken.current.has('recovery') ? 3 : 4))} 100`} /></svg>}
@@ -250,14 +255,15 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
       </div>
       {ov.k === 'none' && primaryNotice && <div role="status" className="pointer-events-none absolute inset-x-7 top-[72px] z-10 mx-auto w-fit max-w-[88%] rounded border border-[#69533c] bg-[#211b20]/95 px-3 py-1 text-xs text-[#f2ce93]">✦ {primaryNotice.title}{notices.length > 1 && ` · +${notices.length - 1}`}</div>}
       {node === 1 && !training && p.stats.runs <= 1 && <div className="pointer-events-none absolute inset-x-0 bottom-3 text-center text-[11px] text-[#a59d92]">Тяни палец где угодно. Стой — стреляешь.</div>}
+      <div ref={idleStick} hidden={ov.k !== 'none'} className="battle-stick battle-stick-idle" aria-hidden="true"><i /></div>
       <div ref={stickUi} hidden aria-hidden="true" className="pointer-events-none absolute z-10">
-        <div className="absolute h-1 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#f2ce93]/50" />
-        <div ref={thumb} className="absolute h-[18px] w-[18px] rounded-full border border-[#f2ce93]/65 bg-[#3e3024]/80" />
+        <div className="battle-stick" />
+        <div ref={thumb} className="battle-thumb" />
       </div>
 
       {ov.k !== 'none' && (
-        <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/80 p-4" style={{ touchAction: 'pan-y' }}>
-          <div className="w-full max-w-[360px] max-h-full overflow-y-auto rounded-lg border border-[#3a3440] bg-[#1d1a20] p-4 text-[#ece6da]">
+        <div className={`absolute inset-0 z-20 flex items-center justify-center ${ov.k === 'perk' ? 'perk-overlay' : 'bg-black/80 p-4'}`} style={{ touchAction: 'pan-y' }}>
+          <div className={`w-full max-h-full overflow-y-auto text-[#ece6da] ${ov.k === 'perk' ? 'perk-panel' : 'max-w-[360px] rounded-lg border border-[#3a3440] bg-[#1d1a20] p-4'}`}>
             {ov.k === 'pause' && (<>
               <h2 className="font-display text-xl">Пауза</h2>
               <div className="mt-2 rounded border border-[#3a3440] p-2 text-xs text-[#cbbdaf]"><b style={{ color: hero.color }}>{hero.name} · ранг {build.rank}</b><p className="mt-1">{heroEffect(build)}</p></div>
@@ -289,23 +295,30 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
               <button className="btn-primary mt-4 w-full" disabled={hud.hp >= hud.max && perkOptions(taken.current, seed).length > 0} onClick={restHeal}>❤ Восстановить до {restHealAmount} HP</button>
               <button className="btn-sec mt-2 w-full" disabled={!perkOptions(taken.current, seed).length} onClick={restPerk}>✦ Ещё одно умение</button>
             </>)}
-            {ov.k === 'perk' && (<>
-              {primaryNotice && <p role="status" className="mb-2 border-l border-[#91714c] pl-2 text-xs text-[#f2ce93]">✦ {primaryNotice.title} <span className="block text-[#cbbdaf]">{primaryNotice.detail}</span></p>}
-              <h2 className="font-display mt-2 text-xl">Усиление забега</h2>
-              <p className="text-xs text-[#a59d92]">До конца забега.</p>
-              <div className="mt-3 space-y-2">
+            {ov.k === 'perk' && <section aria-labelledby="perk-heading">
+              <header className="perk-banner"><Sparkles size={18} aria-hidden="true" /><h2 id="perk-heading" className="font-display">Усиление забега</h2><Sparkles size={18} aria-hidden="true" /></header>
+              <p className="perk-instruction">Выбери одно · действует до конца похода</p>
+              <div className="perk-cards" style={{ gridTemplateColumns: `repeat(${ov.opts.length || 1}, minmax(0, 1fr))` }}>
                 {ov.opts.map((o) => { const rarity = PERK_RARITY[o.rarity]; return (
-                  <button key={o.id} className="flex w-full items-center gap-2.5 rounded-lg border bg-[#27232b] p-2.5 text-left" style={{ borderColor: `${rarity.color}80`, background: o.rarity === 'common' ? undefined : `linear-gradient(100deg, ${rarity.color}29, #252029 75%)`, boxShadow: o.rarity === 'common' ? undefined : `inset 3px 0 ${rarity.color}` }}
-                    onClick={() => { taken.current.add(o.id); eng.current!.addPerk(o.id); setOv({ k: 'none' }); advance(nodeRef.current); }}>
-                    <AbilityIcon icon={o.icon} />
-                    <div className="min-w-0"><span className="block text-[10px] uppercase tracking-wide" style={{ color: rarity.color }}>{rarity.name}</span><div className="font-semibold" style={{color: o.rarity === 'common' ? '#f5e4cf' : rarity.color}}>{o.name}</div>
-                    <div className="text-xs text-[#a59d92]">{o.desc}</div>
-                    </div>
+                  <button key={o.id} className="perk-card" data-rarity={o.rarity} onClick={() => {
+                    taken.current.add(o.id); eng.current!.addPerk(o.id); setOv({ k: 'none' }); advance(nodeRef.current);
+                  }}>
+                    <small>{rarity.name}</small><b>{o.name}</b>
+                    <span className="perk-card-emblem" data-emblem={o.id === 'tonic' || o.id === 'recovery' ? 'flask' : o.role}><AbilityIcon icon={o.icon} /></span>
+                    <span className="perk-card-desc">{o.desc}</span>
                   </button>
                 ); })}
               </div>
-            </>)}
-            {(ov.k === 'junction' || ov.k === 'perk' || ov.k === 'rest') && <button className="btn-sec mt-2 w-full" onClick={() => onExit(p)}>На базу · сохранить забег</button>}
+              <div className="perk-footer">
+                <button className="btn-sec" onClick={() => onExit(p)}>На базу</button>
+                <button className="btn-sec" aria-expanded={showLearned} aria-controls="learned-perks" onClick={() => setShowLearned((v) => !v)}><BookOpen size={15} aria-hidden="true" />Усиления ({taken.current.size})</button>
+              </div>
+              {showLearned && <ul id="learned-perks" className="learned-perks">{taken.current.size
+                ? PERKS.filter((perk) => taken.current.has(perk.id)).map((perk) => <li key={perk.id}><b>{perk.name}</b> · {perk.desc}</li>)
+                : <li>В этом походе пока нет усилений.</li>}</ul>}
+              {primaryNotice && <p role="status" className="mt-2 text-center text-xs text-[#f2ce93]">✦ {primaryNotice.title}</p>}
+            </section>}
+            {(ov.k === 'junction' || ov.k === 'rest') && <button className="btn-sec mt-2 w-full" onClick={() => onExit(p)}>На базу · сохранить забег</button>}
             {ov.k === 'end' && (<>
               <h2 className="font-display text-2xl" style={{ color: ov.win ? '#f2b544' : '#d9543f' }}>
                 {training ? (ov.win ? `${BIOMES[biome].boss} повержен(а)` : 'Тренировка окончена') : ov.win ? 'Победа!' : 'Поражение'}

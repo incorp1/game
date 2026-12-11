@@ -34,6 +34,19 @@ test('Старый поход сохраняется без стойки, её �
 const { HeroAbility, HERO_IDS, STARTER, heroOpen, heroBuild, heroProgress, heroFocus, equipHero, specializeHero, setHeroFocus, unlockHero, rankUpHero } = roster;
 const restore = (p) => importProfile(JSON.stringify(p));
 
+test('Мастерство ограничено порогом текущего ранга и снова растёт после повышения', () => {
+  const p = restore(newProfile());
+  const record = { ...roster.heroProgress(p, 'marksman'), xp: 11, shards: 40 };
+  p.heroArchive.entries.marksman = record;
+  assert.equal(roster.awardHeroMastery(p, 'marksman', 'boss', 10), 1);
+  assert.equal(roster.awardHeroMastery(p, 'marksman', 'boss', 10), 0);
+  assert.equal(roster.rankUpHero(p, 'marksman'), null);
+  assert.equal(roster.awardHeroMastery(p, 'marksman', 'boss', 10), 6);
+  assert.equal(roster.heroProgress(p, 'marksman').xp, 18);
+  p.heroArchive.entries.marksman = { ...record, rank: 6, xp: 245 };
+  assert.equal(roster.awardHeroMastery(p, 'marksman', 'boss', 10), 0);
+});
+
 test('На 10-м этаже поздние ранги, закалка и заточка закрыты без списания', () => {
   const p = newProfile();
   Object.assign(p, { maxHorizon: 10, coins: 5000, pages: 200, ore: 100, scrolls: 20, dust: 50 });

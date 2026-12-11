@@ -7,6 +7,9 @@ import { nextWaypoint, type Point } from './navigation';
 
 const SPR: Record<string, HTMLImageElement> = {};
 export function loadSprites() {
+  if (!SPR.arena) {
+    const arena = new Image(); arena.src = './assets/spr/salt-arena.webp'; SPR.arena = arena;
+  }
   const add = (k: string, src: string) => { if (SPR[k]) return; const i = new Image(); i.src = src; SPR[k] = i; };
   for (const n of ['salt', 'moth', 'watcher', 'root', 'binder', 'bull', 'mother', 'copper', 'bell']) add(n, `./assets/spr/${n}.png`);
   for (const id of HERO_IDS) add(id, `./assets/spr/${id}-battle.webp`);
@@ -217,7 +220,7 @@ export class Engine {
 
   constructor(private canvas: HTMLCanvasElement, private stats: HeroStats, private cb: EngineCb, public shake = true, build: HeroBuild = STARTER) {
     this.ability = new HeroAbility(build);
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     canvas.width = W * dpr; canvas.height = H * dpr;
     this.ctx = canvas.getContext('2d')!; this.ctx.scale(dpr, dpr);
     this.hatch = this.mkHatch('rgba(217,84,63,0.55)'); this.hatchV = this.mkHatch('rgba(178,122,217,0.6)');
@@ -1002,15 +1005,21 @@ export class Engine {
     const g = this.ctx, C = CELL;
     g.save(); g.imageSmoothingEnabled = false;
     if (this.shakeT > 0) g.translate((Math.random() - 0.5) * 4, (Math.random() - 0.5) * 4);
-    g.fillStyle = '#1a1619'; g.fillRect(-4, -4, W + 8, H + 8);
-    for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
-      const tiles = { salt: ['#1f1a1e', '#211c20'], archive: ['#161d18', '#19211b'], bronze: ['#1f1a14', '#231d16'] }[this.biome];
-      g.fillStyle = tiles[(x + y) % 2]; g.fillRect(x * C, y * C, C, C);
+    g.fillStyle = '#211b2a'; g.fillRect(-4, -4, W + 8, H + 8);
+    const stone = SPR.arena;
+    if (ok(stone)) {
+      g.drawImage(stone, 0, 0, W, H);
+      if (this.biome !== 'salt') {
+        g.fillStyle = this.biome === 'archive' ? '#12291c55' : '#39251155';
+        g.fillRect(0, 0, W, H);
+      }
+    } else {
+      const tiles = ['#2c2736', '#272331'];
+      for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
+        g.fillStyle = tiles[(x + y) % 2]; g.fillRect(x * C, y * C, C - 1, C - 1);
+      }
     }
-    g.strokeStyle = '#3a3440'; g.lineWidth = 2; g.strokeRect(1, 1, W - 2, H - 2);
-    // соляные кристаллы на полу
-    g.fillStyle = 'rgba(217,226,230,0.05)';
-    for (let i = 0; i < 18; i++) g.fillRect(((i * 97) % 12) * C + 8, ((i * 53) % 16) * C + 10, 4, 4);
+    g.strokeStyle = '#0c0912'; g.lineWidth = 5; g.strokeRect(1, 1, W - 2, H - 2);
     for (const p of this.pillars) {
       const arch = this.biome === 'archive', brz = this.biome === 'bronze';
       g.fillStyle = p.leaf ? '#d8cfa8' : arch ? '#3b2f24' : brz ? '#5a4326' : '#4a3f38'; g.fillRect(p.x * C, p.y * C, p.w * C, p.h * C);

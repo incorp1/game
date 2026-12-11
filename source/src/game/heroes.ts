@@ -134,9 +134,10 @@ export function specializeHero(p: Profile, id: HeroId, spec: HeroSpec) {
 export type EncounterKind = 'fight' | 'elite' | 'boss';
 export function awardHeroMastery(p: Profile, id: HeroId, kind: EncounterKind, depth: number) {
   const record = heroProgress(p, id);
-  if (!record.open) return 0;
+  const cap = rankGoal(record.rank);
+  if (!record.open || record.rank >= MAX_HERO_RANK || record.xp >= cap) return 0;
   const gain = depth >= 7 ? { fight: 1, elite: 3, boss: 6 }[kind] : { fight: 1, elite: 2, boss: 4 }[kind];
-  const xp = Math.min(MAX_HERO_XP, record.xp + gain);
+  const xp = Math.min(cap, record.xp + gain);
   archive(p).entries[id] = { ...record, xp };
   return xp - record.xp;
 }
