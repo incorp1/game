@@ -1,6 +1,6 @@
 import { HeroAbility, HEROES, HERO_IDS, STARTER, type HeroBuild } from './heroes';
 // Боевой движок: один 2D-холст, мир 12×16 клеток, фиксированный шаг 1/30 с.
-import { dmgMulH, hpMul, biomeOf, lawsOf, Q_COLORS, type HeroStats, type DropVis, type Biome, type Law, type Route } from './model';
+import { dmgMulH, hpMul, BIOMES, biomeOf, lawsOf, Q_COLORS, type HeroStats, type DropVis, type Biome, type Law, type Route } from './model';
 import { sfx } from './sfx';
 
 import { nextWaypoint, type Point } from './navigation';
@@ -47,13 +47,13 @@ export function drawArrow(g: CanvasRenderingContext2D, x: number, y: number, ang
 }
 export type EType = 'salt' | 'moth' | 'watcher' | 'root' | 'binder' | 'bull' | 'mother' | 'copper' | 'bell';
 export const ENAMES: Record<EType, string> = {
-  salt: 'Солевик', moth: 'Мольписец', watcher: 'Щитоносец', root: 'Корневик', binder: 'Переплётчик', bull: 'Шахтный Бык', mother: 'Мать Страниц', copper: 'Медник', bell: 'Звонарь',
+  salt: 'Солевик', moth: 'Мольписец', watcher: 'Щитоносец', root: 'Корневик', binder: 'Переплётчик', bull: BIOMES.salt.boss, mother: BIOMES.archive.boss, copper: 'Медник', bell: BIOMES.bronze.boss,
 };
 export const ATTACK_NAMES: Record<string, string> = {
   bellHammer: 'Удар молота Звонаря', junctionPulse: 'Обвал на развилке',
   contact: 'Касание врага', bossContact: 'Касание босса',
   salt: 'Кирка Солевика', moth: 'Чернильная капля', watcher: 'Рывок Щитоносца', root: 'Корень из-под пола',
-  motherFan: 'Веер капель Матери', motherRoot: 'Корни Матери Страниц', bullCharge: 'Рывок Быка', bullStomp: 'Топот Быка', bullBack: 'Обратный рывок Быка', echo: 'Эхо элиты', copper: 'Рикошет Медника', bellToll: 'Звон Звонаря',
+  motherFan: 'Пепельный веер Морвейны', motherRoot: 'Корни Морвейны', bullCharge: 'Рывок Варкана', bullStomp: 'Топот Варкана', bullBack: 'Обратный рывок Варкана', echo: 'Эхо элиты', copper: 'Рикошет Медника', bellToll: 'Звон Бронтара',
 };
 export const LESSONS: Record<string, string> = {
   junctionPulse: 'Выйди из заштрихованного круга, затем остановись для выстрела.',
@@ -64,19 +64,20 @@ export const LESSONS: Record<string, string> = {
   watcher: 'Щитоносец фиксирует полосу за 0,85 с. Шагни вбок или укройся за опорой — от столкновения он уязвим 1,5 с.',
   root: 'Корневик бьёт туда, где ты стоял. Короткий шаг в сторону, не беги через весь зал.',
   binder: 'Переплётчик тянет нить к раненому союзнику 2 с. Прямое попадание в него прерывает лечение.',
-  motherFan: 'Мать Страниц раскрывает листы-укрытия, затем пускает веер из пяти капель. Встань за лист.',
-  motherRoot: 'Корни бьют по двум твоим последним позициям с шагом 0,7 с. Уводи их к краю и стреляй из центра.',
-  bullCharge: 'Бык фиксирует линию за 1 с. Встань за опору — он застрянет на 1,8 с.',
+  motherFan: 'Морвейна раскрывает листы-укрытия. Ниже 40% здоровья выпускает второй веер с новым прицелом: останься за листом или смени сторону.',
+  motherRoot: 'Корни метят две позиции, в ярости — три. Двигайся до последней отметки, затем используй паузу для выстрелов.',
+  bullCharge: 'Варкан фиксирует линию за 1 с. Встань за опору — он застрянет на 1,8 с.',
   bullStomp: 'В кольце топота есть разрыв шириной 2 клетки — он отмечен лучом заранее.',
-  bullBack: 'Ниже 50% Бык делает обратный рывок с фиолетовым сигналом. Не стой у него за спиной.',
+  bullBack: 'Ниже 50% Варкан делает обратный рывок с фиолетовым сигналом. Не стой у него за спиной.',
   echo: 'Эхо повторяет атаку элиты через 1,3 с по штрихованному следу. Не возвращайся в него.',
   copper: 'Медник рисует путь с одним отражением от стены. Смотри на вторую, яркую линию, а не на самого Медника.',
-  bellToll: 'Спокойная полоса отмечена зелёным. После серии Звонарь снова идёт за тобой и отмечает удар молотом — не стой на месте.',
-  bellHammer: 'Звонарь фиксирует круг удара заранее. Выйди из отметки и используй передышку, чтобы выстрелить.',
+  bellToll: 'Спокойная полоса отмечена зелёным. После серии Бронтар снова идёт за тобой и отмечает удар молотом — не стой на месте.',
+  bellHammer: 'Бронтар фиксирует круг удара заранее. Выйди из отметки и используй передышку, чтобы выстрелить.',
 };
 
 export interface Rect { x: number; y: number; w: number; h: number; hp?: number; leaf?: boolean }
 export interface RoomSpec {
+  reinforcement?: boolean;
   challenge?: true;
   challengeVersion?: 2;
   kind: 'fight' | 'elite' | 'boss'; node: number; horizon: number;
@@ -215,7 +216,7 @@ export class Engine {
   }
   private spec!: RoomSpec; private pillars: Rect[] = [];
   private nova: { x: number; y: number; t: number; c: string }[] = []; private enemies: Enemy[] = []; private arrows: Arrow[] = []; private shots: Shot[] = []; private hazards: Hazard[] = []; private fx: Fx[] = [];
-  private junctionClock = 0; private pulseClock = 0;
+  private roomClock = 0; private junctionClock = 0; private pulseClock = 0;
   private waveIdx = 0; private kills = 0; private nextId = 1; private cleared = false; private clearT = 0;
   hero = { regenCd: 0, stopCd: 0, watchCd: 0, echoCd: 0, reloadCd: 0, shotN: 0, frag: false, x: 6, y: 13, vx: 0, vy: 0, hp: 120, max: 120, inv: 0, still: 0, cd: 0, shield: 0, shieldT: 0, run: 0, soleCd: 0, pierceCd: 0, flaskCd: 0, aim: -Math.PI / 2, target: -1, dead: false };
   flask = 1; perks = new Set<string>(); dmgBy: Record<string, number> = {};
@@ -279,7 +280,7 @@ export class Engine {
     this.spec = spec; this.contactCd = 0; this.roomRandom = rng(spec.seed ?? 1); this.aimEnemy = null; this.aimReady = false; this.shakeT = 0; this.releaseT = 0; this.pillars = spec.pillars.map((p) => ({ ...p }));
     this.nova = []; this.enemies = []; this.arrows = []; this.shots = []; this.hazards = []; this.fx = [];
     this.tempoReady = false; this.tempoCd = 0;
-    this.junctionClock = 0; this.pulseClock = 4;
+    this.roomClock = 0; this.junctionClock = 0; this.pulseClock = 4;
     this.waveIdx = 0; this.kills = 0; this.cleared = false; this.clearT = 0;
     this.biome = biomeOf(spec.horizon); this.drops = []; this.delayed = []; this.laws = lawsOf(spec.horizon); this.zaps = []; this.parts = []; this.safe = null; this.stopBuff = false;
     Object.assign(this.hero, { x: 6, y: ROWS - 1.8, vx: 0, vy: 0, inv: 0, still: 0, cd: 0, shield: 0, run: 0, target: -1 });
@@ -497,8 +498,10 @@ export class Engine {
     this.updateDrops(dt);
 
     if (!this.cleared) {
+      this.roomClock += dt;
       if (h.dead) return;
       if (this.spec.challengeVersion === 2) this.updateJunction(dt);
+      else if (this.spec.reinforcement && this.waveIdx === 1) this.updateReinforcement();
       else if (this.enemies.length <= (this.spec.challenge ? 0 : 1) && this.waveIdx < this.spec.waves.length && this.enemies.every((e) => e.st !== 'spawn')) this.spawnWave();
       if (!this.enemies.length && this.waveIdx >= this.spec.waves.length) {
         this.cleared = true; this.shots = []; this.hazards = []; this.clearT = 0.85;
@@ -506,6 +509,13 @@ export class Engine {
     } else if (this.clearT > 0) {
       this.clearT -= dt; if (this.clearT <= 0 || (this.drops.length === 0 && !this.fx.some((f) => f.reward && f.t > 0.2) && this.clearT < 0.42)) { this.clearT = 0; this.emitHud(); this.cb.onClear(this.kills); }
     }
+  }
+
+  private updateReinforcement() {
+    if (this.enemies.some((e) => e.st === 'spawn')) return;
+    if (this.enemies.length > 1 && (this.roomClock < 6 || this.enemies.length > 2)) return;
+    this.spawnWave();
+    this.addFx(this.hero.x, this.hero.y - 1.3, 'Подкрепление с фланга', '#ffd2a0');
   }
 
   private updateJunction(dt: number) {
@@ -681,7 +691,7 @@ export class Engine {
     };
     for (let i = 0; i < Math.min(d.ore, 6); i++) burst('ore');
     if (d.item !== undefined) burst('item', d.item);
-    if (d.extra) burst(d.extra === 'mat' ? ({ salt: 'horn', archive: 'livepage', bronze: 'tongue' } as const)[this.biome] : d.extra);
+    if (d.extra) burst(d.extra === 'mat' ? 'dust' : d.extra);
     if (d.coins) this.addFx(e.x, e.y - 0.1, `+${d.coins}`, '#f2ce93', 'coin');
     if (d.xp) this.addFx(e.x, e.y + 0.38, `+${d.xp}exp`, '#a5c9bb', 'xp');
     if (d.item !== undefined) this.addFx(e.x, e.y - 1.2, Q_LABEL[d.item], Q_COLORS[d.item]);
@@ -845,17 +855,28 @@ export class Engine {
         }
         break;
       }
-      case 'mother':
-        if (!sight || d > 7.3) chase(0.9);
-        else drift(Math.sin(performance.now() / 1400 + e.id), 0, 0.8);
+      case 'mother': {
+        const fierce = e.hp < e.max * 0.4;
+        if (!sight || d > 7.3) chase(fierce ? 1.25 : 0.9);
+        else if (d < 3.3) drift(-nx, -ny, 1);
+        else drift(Math.sin(this.roomClock * (fierce ? 1.5 : 0.8) + e.id), 0, fierce ? 1.15 : 0.8);
         if (e.cd > 0) break;
-        if (e.charges % 2 === 0) { this.placeLeaves(e.hp < e.max * 0.4); e.fx = nx; e.fy = ny; e.dash = -1; sig(0.9); }
-        else {
-          e.charges++; e.cd = 2.4; e.attacks++;
-          const mk = () => this.hazards.push({ kind: 'circle', x: this.hero.x, y: this.hero.y, r: 0.8, dir: 0, half: 0, t: 1, dmg: 20, src: 'motherRoot' });
-          mk(); this.delayed.push({ t: 0.7, fn: mk });
+        if (e.charges % 2 === 0) {
+          this.placeLeaves(fierce); e.fx = nx; e.fy = ny; e.dash = fierce ? -2 : -1;
+          sig(0.95);
+          this.addFx(e.x, e.y - 1.1, fierce ? 'ДВОЙНОЙ ВЕЕР' : 'ПЕПЕЛЬНЫЙ ВЕЕР', '#ffd2a0');
+        } else {
+          const interval = fierce ? 0.58 : 0.7;
+          const warn = fierce ? 0.9 : 1;
+          const mark = () => this.hazards.push({ kind: 'circle', x: this.hero.x, y: this.hero.y, r: fierce ? 1 : 0.8, dir: 0, half: 0, t: warn, dmg: 20, src: 'motherRoot' });
+          mark(); this.delayed.push({ t: interval, fn: mark });
+          if (fierce) this.delayed.push({ t: interval * 2, fn: mark });
+          e.charges++; e.attacks++; e.st = 'rec';
+          e.t = warn + interval * (fierce ? 2 : 1) + 1.25; e.cd = e.t;
+          this.addFx(e.x, e.y - 1.1, fierce ? 'ТРИ МЕТКИ' : 'ДВЕ МЕТКИ', '#ffd2a0');
         }
         break;
+      }
       case 'bull':
         if (d > 2.5 || !sight) chase(1.2);
         if (e.cd <= 0) {
@@ -893,7 +914,16 @@ export class Engine {
       case 'mother': {
         const base = Math.atan2(e.fy, e.fx);
         for (const o of [-0.5, -0.25, 0, 0.25, 0.5]) this.shots.push({ x: e.x, y: e.y, vx: Math.cos(base + o) * 4, vy: Math.sin(base + o) * 4, dmg: 16 * em, src: 'motherFan' });
-        e.charges++; e.st = 'rec'; e.t = e.hp < e.max * 0.4 ? 2 : 0.8; e.cd = 1.2; this.afterAttack(e, null); break;
+        if (e.dash === -2) {
+          e.dash = -1;
+          const aim = Math.atan2(this.hero.y - e.y, this.hero.x - e.x);
+          e.fx = Math.cos(aim); e.fy = Math.sin(aim); e.st = 'sig'; e.t = 0.65;
+          this.addFx(e.x, e.y - 1.1, 'ВТОРОЙ ВЕЕР', '#ffd2a0');
+        } else {
+          e.charges++; e.st = 'rec'; e.t = 1.35; e.cd = e.t;
+          this.afterAttack(e, null);
+        }
+        break;
       }
       case 'salt': {
         e.st = 'rec'; e.t = 0.9; e.cd = 1.4;
@@ -1310,7 +1340,7 @@ const POOLS: Record<Biome, EType[][]> = {
   bronze: [['copper', 'salt'], ['copper', 'moth', 'watcher'], [], ['copper', 'root', 'watcher'], ['copper', 'binder', 'moth'], [], ['watcher', 'copper', 'root', 'binder'], ['copper', 'moth', 'salt', 'root']],
 };
 
-export function makeRoom(node: number, horizon: number, route: Route = 'standard', runSeed = 0, legacyJunction = false, previousChallenge = false): RoomSpec {
+export function makeRoom(node: number, horizon: number, route: Route = 'standard', runSeed = 0, legacyJunction = false, previousChallenge = false, legacyCombat = false): RoomSpec {
   const kind = NODE_KINDS[node - 1]; const biome = biomeOf(horizon);
   const seed = (runSeed + horizon * 997 + node * 131) >>> 0;
   const random = rng(seed);
@@ -1339,6 +1369,20 @@ export function makeRoom(node: number, horizon: number, route: Route = 'standard
     return { ...meta, kind, waves: [[{ type: pair[0], mod: mods[0] }], [{ type: pair[1], mod: mods[1] }]], pillars: arrange(TEMPLATES[1]) };
   }
   const narrow: Rect[] = [{ x: 0.8, y: 7, w: 3.4, h: 1.1 }, { x: 7.8, y: 9.5, w: 3.4, h: 1.1 }];
+  if (!legacyCombat && horizon > 1) {
+    const crossfire = route === 'ricochet' || biome === 'bronze';
+    const support: EType = route === 'siege' || biome === 'archive' ? 'binder' : crossfire ? 'copper' : 'moth';
+    const flank: EType = biome === 'salt' ? 'salt' : biome === 'archive' ? 'moth' : 'copper';
+    const lead: EType = node % 2 ? 'watcher' : 'root';
+    const reinforcement = [2, 5, 7].includes(node);
+    const crowded = horizon >= 5 && [4, 7, 8].includes(node);
+    const w = (type: EType, x: number, y: number) => ({ type, x: flip ? COLS - x : x, y });
+    const opening = [w(lead, 3, 5.3), w(support, 8.9, 3.4), w(flank, 9.7, 5.8)];
+    if (crowded) opening.push(w('salt', 6, 2.4));
+    return { ...meta, kind: 'fight', reinforcement, name: support === 'binder' ? 'Осада переплётчика' : crossfire ? 'Перекрёстный огонь' : 'Засада у опор',
+      waves: [opening, [w(lead === 'watcher' ? 'root' : 'watcher', 2.3, 8.9), w(node % 2 ? flank : 'moth', 9.4, 8.1), w('salt', 5.8, 4.4)]],
+      pillars: arrange(narrow) };
+  }
   if ([2, 5, 7].includes(node) && (route !== 'standard' || (node === 5 && horizon > 1))) {
     const siege = route === 'siege' || (route === 'standard' && biome === 'archive');
     const waves: EType[][] = siege ? [['watcher', 'binder', 'moth'], ['root', 'salt']]

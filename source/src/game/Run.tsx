@@ -5,7 +5,7 @@ import { HEROES, heroBuild, heroEffect, readHeroBuild } from './heroes';
 import { useEffect, useRef, useState } from 'react';
 import { Engine, H, W, ROWS, setRows, PERKS, PERK_RARITY, ATTACK_NAMES, LESSONS, makeRoom, NODE_KINDS, perkOptions, type Hud, type RoomSpec } from './engine';
 import { sfx, unlockAudio } from './sfx';
-import { rollRoom, commitRoom, biomeOf, BIOMES, MAX_OPEN_HORIZON, lawsOf, LAWS, contractEvent, schoolPower, SCHOOLS, type Roll, heroStats, mergeReward, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward, type RunSave, isAtlas, ROUTES, JUNCTION_REWARD, MAT_NAME, type Biome } from './model';
+import { rollRoom, commitRoom, biomeOf, BIOMES, MAX_OPEN_HORIZON, lawsOf, LAWS, contractEvent, schoolPower, SCHOOLS, type Roll, heroStats, mergeReward, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward, type RunSave, isAtlas, ROUTES, JUNCTION_REWARD, type Biome } from './model';
 import { skinOf, ENGRAVINGS } from './model';
 import { milestones, collectNotices } from './notices';
 
@@ -45,7 +45,8 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   const [route] = useState(() => !training && isAtlas(horizon) ? resume ? resume.route ?? 'standard' : p.route : 'standard');
   const [seed] = useState(() => resume?.seed ?? (Math.random() * 2 ** 32) >>> 0);
   const biome = biomeOf(horizon); const B = BIOMES[biome]; const laws = lawsOf(horizon);
-  const room = (n: number) => makeRoom(n, horizon, route, seed);
+  const legacyCombat = !training && !!resume && resume.combatVersion !== 2;
+  const room = (n: number) => makeRoom(n, horizon, route, seed, false, false, legacyCombat);
   // Поле занимает всю высоту под HUD: ширина 12 клеток, высота 16–22 клетки по пропорциям экрана.
   const [rows] = useState(() => {
     const w = Math.min(window.innerWidth, 430), h = window.innerHeight - 80;
@@ -55,13 +56,13 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   /** Снимок на границе комнаты: приёмы, здоровье и предопределённый дроп. */
   const snap = (n: number, cleared: boolean, t: Reward = totalRef.current) => {
     if (training) return; const e = eng.current!;
-    p.run = { schoolBuild, hero: build, h: horizon, route, seed, junction: junction.current, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, flask: e.flask, roll: cleared ? null : roll.current, total: t };
+    p.run = { combatVersion: legacyCombat ? undefined : 2, schoolBuild, hero: build, h: horizon, route, seed, junction: junction.current, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, flask: e.flask, roll: cleared ? null : roll.current, total: t };
     saveProfile(p);
   };
   const startRoom = (spec: RoomSpec, saved?: Roll | null) => {
     setRoomName(spec.name ?? '');
     const kills = spec.waves.reduce((n, w) => n + w.length, 0);
-    roll.current = training ? null : saved ?? rollRoom(p, spec.kind, kills, spec.node, biome, spec.challenge, horizon);
+    roll.current = training ? null : saved ?? rollRoom(p, spec.kind, kills, spec.node, biome, spec.challenge, horizon, route);
     snap(spec.node, false);
     eng.current!.setDrops(roll.current?.vis ?? []);
     eng.current!.startRoom(spec);
@@ -104,13 +105,6 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
         const r = commitRoom(p, encounter, build.id, horizon);
         const cn = contractEvent(p, { wallKills: e.wallKills }); if (cn) r.notes.push(cn);
         if (kind === 'boss') {
-          if (route === 'ricochet' || route === 'siege') {
-            const bonus = route === 'ricochet' ? 1 : 2;
-            p[B.mat] += bonus; r[B.mat] += bonus;
-            if (route === 'ricochet' && !p.blueprints.includes(biome)) {
-              p.blueprints.push(biome); r.notes.push(`Чертёж: ${B.legend}. Ищи рецепт в целях похода.`);
-            }
-          }
           p.stats.wins++; if (p.sound) sfx('win');
           const seenBefore = !!p.flags[B.seen]; p.flags[B.seen] = true;
           const cb = contractEvent(p, { boss: biome, seenBefore, flaskUsed: e.flaskUsed }); if (cb) r.notes.push(cb);
@@ -142,7 +136,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
       e.heal(0);
       if (resume.cleared) { nextOverlay(resume.node); }
       else if (resume.node === 6 && junction.current !== 'elite') setOv({ k: junction.current === 'rest' ? 'rest' : 'junction' });
-      else startRoom(makeRoom(resume.node, horizon, route, seed, !!resume.roll && !resume.roll.challenge, !!resume.roll?.challenge && !resume.roll.challengeVersion), resume.roll);
+      else startRoom(makeRoom(resume.node, horizon, route, seed, !!resume.roll && !resume.roll.challenge, !!resume.roll?.challenge && !resume.roll.challengeVersion, legacyCombat), resume.roll);
     } else {
       if (!training) p.stats.runs++;
       startRoom(room(training ? 9 : 1));
@@ -338,7 +332,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
 function BattleLoot({ r }: { r: Reward }) {
   const loot: [string, number][] = [
     ['Монеты', r.coins], ['Руда', r.ore], ['Свитки', r.scrolls], ['Страницы', r.pages],
-    [MAT_NAME.horns, r.horns], [MAT_NAME.leaves, r.leaves], [MAT_NAME.tongues, r.tongues],
+    ['Пыль', r.dust],
     ['Опыт', r.xp], ['Вещи', r.items.length],
   ];
   const earned = loot.filter(([, value]) => value > 0);

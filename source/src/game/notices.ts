@@ -18,7 +18,6 @@ export function milestones(p: Profile): Notice[] {
   for (const school of SCHOOL_IDS) if (p.books[school].rank > 0) add(`book:${school}`, `Изучен навык «${SCHOOLS[school].name}»`, 'Выбери или улучши его на вкладке «Навыки».', 'school');
   for (const [biome, info] of Object.entries(BIOMES)) {
     if (p.flags[info.seen]) add(`training:${biome}`, `Тренировка: ${info.boss}`, 'Бой без потери ресурсов доступен в «Монстрах».', 'bestiary');
-    if (p.blueprints.some((b) => b === biome)) add(`blueprint:${biome}`, `Чертёж: ${info.legend}`, 'Рецепт и материалы — в «Монстрах».', 'bestiary');
   }
   for (const id of HERO_IDS) {
     const r = heroProgress(p, id);

@@ -229,7 +229,7 @@ test('На 10-м этаже поздние ранги, закалка и зат�
   assert.match(game.bookUpgrade(p, 'mark'), /13/);
   assert.match(game.temper(p, it.id), /12/);
   assert.match(game.sharpen(p, it.id, false).err, /12/);
-  assert.match(game.craftSeal(p), /22/);
+  assert.match(game.buySeal(p), /22/);
   assert.equal(JSON.stringify(p), before);
   p.books.mark.rank = 5; p.books.mark.notches = 2; it.sharp = 9; it.temper = 5;
   const q = restore(p);
@@ -513,17 +513,17 @@ test('Выстрел запоминает тот же угол, что скор�
 });
 
 
-test('Монеты мобов выпадают примерно в 80% случаев, значения на поле совпадают с наградой', () => {
+test('Монеты мобов выпадают примерно в 80% случаев при базовой плотности, значения на поле совпадают с наградой', () => {
   for (const kind of ['fight', 'elite']) {
     const p = newProfile(); p.rng = 42; game.bindRng(p);
     let hits = 0;
     for (let i = 0; i < 400; i++) {
-      const roll = rollRoom(p, kind, 7, 3, 'salt');
+      const roll = rollRoom(p, kind, 5, 3, 'salt');
       assert.equal(roll.vis.reduce((a, d) => a + d.coins, 0), roll.r.coins);
       assert.equal(roll.vis.reduce((a, d) => a + d.xp, 0), roll.r.xp);
       hits += roll.vis.filter((d) => d.coins > 0).length;
     }
-    assert.ok(hits / 2800 > 0.77 && hits / 2800 < 0.83);
+    assert.ok(hits / 2000 > 0.77 && hits / 2000 < 0.83);
   }
   const p = newProfile(); assert.equal(rollRoom(p, 'boss', 1, 9, 'salt').r.coins, 70);
 });
@@ -586,7 +586,7 @@ test('Моб и крупный босс обходят широкую опору
   }
 });
 
-test('Звонарь движется, заставляет покинуть прежнюю полосу и фиксирует цель молота', () => {
+test('Бронтар движется, заставляет покинуть прежнюю полосу и фиксирует цель молота', () => {
   const e = { ...enemy('bell', 2, 3), hp: 1000, max: 1000, r: 0.85 };
   const { eng, hits } = arena(e, 2, 12);
   Object.assign(eng, { hazards: [], roomRandom: () => 0.3, sound: false });
@@ -629,4 +629,123 @@ test('Руда за поход: 10% с обычных врагов, 1 с эли�
   assert.ok(ore >= 190 && ore <= 310, `Руда: ${ore}`);
   assert.equal(rollRoom(p, 'elite', 2, 3, 'salt').r.ore, 2);
   assert.equal(rollRoom(p, 'boss', 1, 9, 'salt').r.ore, 4);
+});
+
+
+test('Миграция один раз компенсирует материалы и сохраняет страницы, вещи и ожидающую награду', () => {
+  const p = newProfile(); p.pages = 8;
+  p.items[0].epic = 'guard'; p.items[0].cond = true;
+  const item = { ...p.items[0] };
+  const pending = rollRoom(p, 'boss', 1, 9, 'salt');
+  pending.r = { ...emptyReward(), ore: 4, pages: 1, horns: 1 };
+  pending.vis = [{ coins: 0, ore: 4, xp: 75, extra: 'mat' }];
+  Object.assign(p, { ore: 2, dust: 1, horns: 1, leaves: 2, tongues: 3, blueprints: ['salt'], notices: [{ key: 'blueprint:salt' }],
+    run: { route: 'ricochet', roll: pending, total: { ...emptyReward(), horns: 2 } } });
+  const q = restore(p);
+  assert.deepEqual([q.ore, q.dust, q.pages], [26, 13, 8]);
+  assert.deepEqual(q.items[0], item);
+  assert.deepEqual(q.notices, []);
+  assert.ok(!('horns' in q) && !('blueprints' in q));
+  assert.deepEqual([q.run.roll.r.ore, q.run.roll.r.dust, q.run.roll.r.pages], [12, 4, 1]);
+  assert.equal(q.run.roll.vis[0].extra, 'dust');
+  assert.deepEqual([q.run.total.ore, q.run.total.dust], [8, 4]);
+  assert.deepEqual(restore(q), q);
+  commitRoom(q, q.run.roll, q.activeHero);
+  commitRoom(q, q.run.roll, q.activeHero);
+  assert.deepEqual([q.ore, q.dust, q.pages], [38, 17, 9]);
+});
+
+test('Маршруты дают заявленные шансы, а гарантия трофея считается по боссу', () => {
+  for (const [route, chance] of Object.entries(game.TROPHY_DROP)) {
+    const p = newProfile(); p.rng = 6651; game.bindRng(p);
+    let hits = 0;
+    for (let i = 0; i < 5000; i++) {
+      const r = rollRoom(p, 'boss', 1, 9, 'archive', false, 16, route);
+      assert.equal(r.r.ore, 4 + game.ROUTE_BOSS_BONUS[route].ore);
+      assert.equal(r.r.dust, 2 + game.ROUTE_BOSS_BONUS[route].dust);
+      hits += Number(r.eff.pity === 'hit');
+    }
+    assert.ok(Math.abs(hits / 5000 - chance) < 0.01);
+    p.pityArchive = 23; p.pity = 9;
+    const r = rollRoom(p, 'boss', 1, 9, 'archive', false, 16, route);
+    assert.ok(r.r.items.some((i) => i.named === game.BIOMES.archive.named));
+    commitRoom(p, r, p.activeHero, 16);
+    assert.deepEqual([p.pityArchive, p.pity], [0, 9]);
+  }
+});
+
+test('Комплекты дают пороговые бонусы и не смешиваются при объединении', () => {
+  const p = newProfile(); game.bindRng(p);
+  for (const [i, slot] of ['ring', 'amulet', 'armor'].entries()) {
+    const item = { ...p.items[0], id: `set-${i}`, base: game.BASES.find((base) => base.slot === slot).id, props: [] };
+    p.items.push(item); p.equip[slot] = item.id;
+  }
+  const pieces = p.items.slice(-3);
+  const st = game.heroStats(p);
+  pieces[0].set = pieces[1].set = 'guardian';
+  assert.equal(game.heroStats(p).maxHp, st.maxHp + 8);
+  pieces[2].set = 'guardian';
+  assert.equal(game.heroStats(p).armor, st.armor + 2);
+  pieces.forEach((i) => { i.set = 'hunter'; });
+  assert.ok(Math.abs(game.heroStats(p).dmg / st.dmg - 1.04) < 1e-9);
+  assert.equal(game.heroStats(p).range, st.range * 1.06);
+  pieces.forEach((i) => { i.set = 'wanderer'; });
+  assert.equal(game.heroStats(p).period, st.period / 1.04);
+  assert.ok(game.heroStats(p).moveMul > st.moveMul);
+  const copy = { ...pieces[0], id: 'a', q: 2, cond: false, epic: undefined };
+  p.items.push(copy, { ...copy, id: 'b' }, { ...copy, id: 'c', set: 'hunter' });
+  assert.deepEqual(game.fusionCopies(p, copy).map((i) => i.id), ['b']);
+  for (const [biome, data] of Object.entries(game.BIOMES)) {
+    const items = Array.from({ length: 500 }, () => game.genItem(p, 'boss', 3, biome));
+    assert.ok(items.filter((i) => i.set === data.set).length > 300);
+    for (const i of items) assert.equal(i.epic, { guardian: 'regen', hunter: 'toll', wanderer: 'pierce' }[i.set]);
+  }
+});
+
+test('Закалка и магазин тратят только заявленные ресурсы', () => {
+  const p = newProfile(); const item = p.items[0]; p.flags.forge = true;
+  Object.assign(p, { coins: 2000, ore: 100, dust: 35, scrolls: 0, maxHorizon: 21 });
+  item.temper = 2;
+  assert.ok(game.buySeal(p));
+  assert.equal(game.buyScroll(p), null); p.maxHorizon = 22;
+  assert.equal(game.buySeal(p), null);
+  assert.equal(game.temper(p, item.id), null);
+  assert.deepEqual([p.coins, p.ore, p.dust, p.scrolls, p.seals, item.temper], [990, 50, 9, 1, 1, 3]);
+});
+
+test('Фланговая волна ограничена пятью активными врагами, старые комнаты воспроизводятся', () => {
+  assert.deepEqual(makeRoom(1, 1), makeRoom(1, 1, 'standard', 0, false, false, true));
+  const spec = makeRoom(7, 5, 'standard', 42);
+  assert.deepEqual(spec.waves.map((w) => w.length), [4, 3]);
+  assert.ok(spec.waves[0].some((e) => e.type === 'binder'));
+  assert.deepEqual(makeRoom(7, 5, 'standard', 42, false, false, true).waves.map((w) => w.length), [3, 2]);
+  const { eng } = arena(enemy(), 6, 12, spec.pillars);
+  Object.assign(eng, { spec, waveIdx: 1, roomClock: 5.9 });
+  eng.enemies.push(enemy('salt', 4, 4));
+  eng.spawnWave = () => { eng.waveIdx++; eng.enemies.push(...spec.waves[1]); };
+  eng.updateReinforcement(); assert.equal(eng.waveIdx, 1);
+  eng.roomClock = 6; eng.updateReinforcement();
+  assert.equal(eng.waveIdx, 2);
+  assert.equal(eng.enemies.length, 5);
+});
+
+test('Морвейна предупреждает о втором веере и трёх метках, затем восстанавливается', () => {
+  for (const hp of [90, 39]) {
+    const e = { ...enemy('mother', 6, 4), hp, max: 100, id: 1, charges: 0 };
+    const { eng } = arena(e, 6, 10);
+    Object.assign(eng, { roomClock: 0, hazards: [], delayed: [], shots: [] });
+    eng.position(e, 0, 1, 6, 1 / 60);
+    assert.equal(e.st, 'sig'); assert.ok(e.t >= 0.9); assert.equal(eng.shots.length, 0);
+    eng.release(e, 1); assert.equal(eng.shots.length, 5);
+    if (hp < 40) {
+      assert.equal(e.st, 'sig'); assert.ok(e.t >= 0.6);
+      eng.release(e, 1); assert.equal(eng.shots.length, 10);
+    }
+    assert.equal(e.st, 'rec'); assert.ok(e.t >= 1);
+    e.cd = 0; e.st = 'pos'; eng.position(e, 0, 1, 6, 1 / 60);
+    assert.equal(eng.delayed.length, hp < 40 ? 2 : 1);
+    eng.delayed.forEach(({ fn }, i) => { eng.hero.x += 1.7; fn(); assert.equal(eng.hazards[i + 1].x, eng.hero.x); });
+    assert.ok(eng.hazards.every((h) => h.t >= 0.9));
+    assert.ok(e.t - eng.delayed.at(-1).t - eng.hazards[0].t >= 1.2);
+  }
 });
