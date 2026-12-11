@@ -55,6 +55,39 @@ test('Три редких сапога превращаются в одни эп
   assert.match(game.fuseItem(p, boots.id, [copy.id, other.id]).error, /максимальная/);
 });
 
+test('Сумка группирует одинаковый тип внутри редкости до сортировки по заточке', () => {
+  const items = [
+    { base: 'boots', q: 2, sharp: 0 }, { base: 'ring', q: 2, sharp: 2 },
+    { base: 'boots', q: 2, sharp: 4 }, { base: 'ring', q: 3, sharp: 0 },
+  ];
+  assert.deepEqual(items.sort(game.compareGearByRarity).map(({ base, q, sharp }) => [base, q, sharp]), [
+    ['ring', 3, 0], ['boots', 2, 4], ['boots', 2, 0], ['ring', 2, 2],
+  ]);
+});
+
+test('Счётчик учитывает непересекающиеся тройки и пересчитывается после объединения', () => {
+  const p = newProfile();
+  const add = (base, q, sharp = 0, crafted = false) => {
+    const item = { id: `i${p.nextId++}`, base, q, sharp, crafted, temper: 0, props: [], dust: 0 };
+    p.items.push(item);
+    return item;
+  };
+  const equipped = add('boots', 2);
+  p.equip.boots = equipped.id;
+  for (let i = 0; i < 4; i++) add('boots', 2);
+  add('boots', 2, 2);
+  const main = add('boots', 2, 3);
+  add('boots', 2, 0, true);
+  for (let i = 0; i < 3; i++) add('ring', 5);
+  for (let i = 0; i < 3; i++) add('ring', 2);
+  const recipes = () => game.fusionRecipes(p.items.filter((item) => !game.isEquipped(p, item.id)));
+  assert.deepEqual(recipes().map(({ item, count }) => [item.base, count]), [['boots', 2], ['ring', 1]]);
+  assert.equal(recipes()[0].item.id, main.id);
+  const result = game.fuseItem(p, main.id, game.fusionCopies(p, main).slice(0, 2).map(({ id }) => id));
+  assert.equal(result.item.q, 3);
+  assert.deepEqual(recipes().map(({ item, count }) => [item.base, count]), [['boots', 1], ['ring', 1]]);
+});
+
 test('Розыгрыш талантов учитывает редкость, пороги и старые уровни', () => {
   const p = importProfile(JSON.stringify({ ...newProfile(), coins: 1000, attr: { str: 2, vit: 4, dex: 1 } }));
   assert.deepEqual(p.attr, { str: 2, vit: 4, dex: 1, guard: 0, aim: 0, reach: 0 });

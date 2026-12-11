@@ -13,7 +13,7 @@ import { ArrowDownWideNarrow, ChevronLeft, ChevronRight, Clock3, Crosshair, Gift
 import { useState } from 'react';
 import {
   ROUTES, TROPHY_COST, craftTrophy, trophyProgress, type Biome, type Route,  BASES, SLOTS, SLOT_NAMES, SLOT_PROPS, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
-  reforgeItem, REFORGE_COST, MAT_EPIC, craftEpic, craftRelic, EPIC_RECIPE, RELIC_RECIPE, setInscription, NAMED_FX, MAT_ICON, MAT_NAME, SCHOOLS, SCHOOL_IDS, schoolPower, BOOK_STUDY, SUPPLY_COST, SEAL_FLOOR, temperMaterials, CONTRACTS, lawsOf, LAWS, isAtlas, JUNCTION_REWARD, ORE_DROP, ELITE_SCROLL_CHANCE, bossScrollChance, type Mat, type School, craftScroll, craftSeal, temper, temperCost, fuseItem, fusionCopies, disassemble, dustValue, DUST_CHANCE,
+  reforgeItem, REFORGE_COST, MAT_EPIC, craftEpic, craftRelic, EPIC_RECIPE, RELIC_RECIPE, setInscription, NAMED_FX, MAT_ICON, MAT_NAME, SCHOOLS, SCHOOL_IDS, schoolPower, BOOK_STUDY, SUPPLY_COST, SEAL_FLOOR, temperMaterials, CONTRACTS, lawsOf, LAWS, isAtlas, JUNCTION_REWARD, ORE_DROP, ELITE_SCROLL_CHANCE, bossScrollChance, type Mat, type School, craftScroll, craftSeal, temper, temperCost, fuseItem, fusionCopies, fusionRecipes, compareGearByRarity, disassemble, dustValue, DUST_CHANCE,
   sharpInfo, sharpen, bookUpgrade, bookUpgradeCost, bookBind, setBranch, notch, NOTCH, TALENTS, TALENT_IDS, TALENT_RARITIES, talentPrice, talentBonus, talentFloor, talentPool, trainTalent, type Talent,
   saveProfile, importProfile, newProfile, replaceProfile, biomeOf, BIOMES, MAX_OPEN_HORIZON, type Profile, type Item, type PropKey, type Err, type Slot,
 } from './model';
@@ -380,7 +380,7 @@ function GearTab({ p, act }: { p: Profile; act: Act }) {
   const st = heroStats(p);
   const unequipped = p.items.filter((i) => !isEquipped(p, i.id));
   const bag = unequipped.filter((i) => filter === 'all' || baseOf(i.base).slot === filter).reverse();
-  if (sort === 'rarity') bag.sort((a, b) => b.q - a.q || b.sharp - a.sharp || b.temper - a.temper);
+  if (sort === 'rarity') bag.sort(compareGearByRarity);
   const it = findItem(p, sel);
   const equipped = !!it && isEquipped(p, it.id);
   const replacement = !!it && !!p.equip[baseOf(it.base).slot];
@@ -410,7 +410,10 @@ function GearTab({ p, act }: { p: Profile; act: Act }) {
     </div>
     <div className="inv-bag">
       <header><h2 className="font-display">Сумка <span>{unequipped.length}</span></h2>
-        {!batch && p.flags.forge && unequipped.length > 0 && <button className="inv-break-toggle" onClick={() => { setOutcome(''); setBatch(true); }}>Разбор</button>}
+        {!batch && <div className="inv-bag-tools">
+          <FusionDialog p={p} bag={unequipped} act={act} />
+          {p.flags.forge && unequipped.length > 0 && <button className="inv-break-toggle" onClick={() => { setOutcome(''); setBatch(true); }}>Разбор</button>}
+        </div>}
       </header>
       <div className="inv-category-strip" role="group" aria-label="Категория предметов">
         {(['all', ...SLOTS] as const).map((slot) => {
@@ -488,6 +491,47 @@ function GearTab({ p, act }: { p: Profile; act: Act }) {
       </Dialog.Portal>}
     </Dialog.Root>
   </section>;
+}
+
+function FusionDialog({ p, bag, act }: { p: Profile; bag: Item[]; act: Act }) {
+  const [selected, setSelected] = useState<string | null>(null);
+  const [result, setResult] = useState('');
+  const recipes = fusionRecipes(bag);
+  const count = recipes.reduce((sum, recipe) => sum + recipe.count, 0);
+  const recipe = recipes.find(({ key }) => key === selected);
+
+  return <Dialog.Root onOpenChange={() => { setSelected(null); setResult(''); }}>
+    <Dialog.Trigger className="inv-break-toggle inv-fusion-trigger" data-ready={count > 0} aria-label={`Объединить: доступно ${count}`}>
+      Объединить <span>{count}</span>
+    </Dialog.Trigger>
+    <Dialog.Portal>
+      <Dialog.Overlay className="inv-overlay" />
+      <Dialog.Content className="inv-sheet">
+        <div className="inv-sheet-head"><Dialog.Title>Объединение</Dialog.Title><Dialog.Close className="btn-sec" aria-label="Закрыть объединение">×</Dialog.Close></div>
+        <Dialog.Description className="inv-fusion-desc">Три одинаковых предмета одной редкости дают один предмет следующей редкости.</Dialog.Description>
+        <div className="inv-sheet-scroll">
+          {result && <p className="inv-fusion-status" role="status">{result}</p>}
+          {recipe ? <>
+            <ItemDetails it={recipe.item} p={p} />
+            <FusionPanel p={p} item={recipe.item} onCancel={() => setSelected(null)} onConfirm={(ids) => act(() => {
+              const fused = fuseItem(p, recipe.item.id, ids);
+              if ('error' in fused) return fused.error;
+              setResult(`Получено: ${itemName(fused.item)} · ${Q_NAMES[fused.item.q]}`);
+              setSelected(null);
+              return null;
+            }, '')} />
+          </> : recipes.length ? <ul className="inv-fusion-list" aria-label="Доступные рецепты">{recipes.map(({ key, item, count: uses }) => (
+            <li key={key}><button type="button" className="inv-fusion-row" onClick={() => { setResult(''); setSelected(key); }}>
+              <ItemImg base={item.base} s={32} />
+              <span><strong>{itemName(item)}</strong><small><span style={{ color: Q_COLORS[item.q] }}>{Q_NAMES[item.q]}</span> → <span style={{ color: Q_COLORS[item.q + 1] }}>{Q_NAMES[item.q + 1]}</span></small></span>
+              <span className="inv-fusion-uses" aria-label={`Доступно: ${uses}`}>×{uses}</span>
+              <ChevronRight size={16} aria-hidden="true" />
+            </button></li>
+          ))}</ul> : <p className="inv-empty">Пока нет подходящих троек. Оставь в сумке основной предмет и две ненадетые копии без улучшений.</p>}
+        </div>
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>;
 }
 
 function FusionPanel({ p, item, onCancel, onConfirm }: { p: Profile; item: Item; onCancel: () => void; onConfirm: (ids: string[]) => void }) {

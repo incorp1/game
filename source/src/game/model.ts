@@ -622,9 +622,39 @@ export function temper(p: Profile, id: string): Err {
   it.temper++; return null;
 }
 
+const baseOrder = new Map(BASES.map(({ id }, index) => [id, index]));
+export function compareGearByRarity(a: Item, b: Item): number {
+  return b.q - a.q || baseOrder.get(a.base)! - baseOrder.get(b.base)!
+    || b.sharp - a.sharp || b.temper - a.temper;
+}
+
+const canSpendFusionCopy = (item: Item) => !item.sharp && !item.temper && !item.crafted;
+const fusionKey = (item: Item) => JSON.stringify([item.base, item.q, item.named]);
+
 export function fusionCopies(p: Profile, item: Item): Item[] {
-  return p.items.filter((copy) => copy.id !== item.id && copy.base === item.base && copy.q === item.q
-    && copy.named === item.named && !copy.sharp && !copy.temper && !copy.crafted && !isEquipped(p, copy.id));
+  const key = fusionKey(item);
+  return p.items.filter((copy) => copy.id !== item.id && fusionKey(copy) === key
+    && canSpendFusionCopy(copy) && !isEquipped(p, copy.id));
+}
+
+export function fusionRecipes(bag: readonly Item[]) {
+  const groups = new Map<string, { items: Item[]; copies: number }>();
+  for (const item of bag) {
+    if (!Q_NAMES[item.q + 1]) continue;
+    const key = fusionKey(item);
+    const group = groups.get(key) ?? { items: [], copies: 0 };
+    group.items.push(item);
+    if (canSpendFusionCopy(item)) group.copies++;
+    groups.set(key, group);
+  }
+  return [...groups.values()].flatMap(({ items, copies }) => {
+    const count = Math.min(Math.floor(items.length / 3), Math.floor(copies / 2));
+    if (!count) return [];
+    // Улучшенная основа сохраняет вложения и не расходует третью чистую копию.
+    const sorted = items.sort(compareGearByRarity);
+    const item = sorted.find((candidate) => !canSpendFusionCopy(candidate)) ?? sorted[0];
+    return [{ key: fusionKey(item), item, count }];
+  }).sort((a, b) => compareGearByRarity(a.item, b.item));
 }
 
 export function fuseItem(p: Profile, id: string, copyIds: readonly string[]): { error: string } | { item: Item } {
