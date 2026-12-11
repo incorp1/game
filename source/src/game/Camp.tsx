@@ -13,7 +13,7 @@ import { ArrowDownWideNarrow, ChevronLeft, ChevronRight, Clock3, Crosshair, Gift
 import { useState } from 'react';
 import {
   ROUTES, TROPHY_COST, craftTrophy, trophyProgress, type Biome, type Route,  BASES, SLOTS, SLOT_NAMES, SLOT_PROPS, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
-  reforgeItem, REFORGE_COST, MAT_EPIC, craftEpic, craftRelic, EPIC_RECIPE, RELIC_RECIPE, setInscription, NAMED_FX, MAT_ICON, MAT_NAME, SCHOOLS, SCHOOL_IDS, schoolPower, BOOK_STUDY, SUPPLY_COST, SEAL_FLOOR, temperMaterials, CONTRACTS, lawsOf, LAWS, isAtlas, JUNCTION_REWARD, ORE_DROP, ELITE_SCROLL_CHANCE, bossScrollChance, type Mat, type School, craftScroll, craftSeal, temper, temperCost, fuseItem, fusionCopies, fusionRecipes, compareGearByRarity, disassemble, dustValue, DUST_CHANCE,
+  reforgeItem, REFORGE_COST, MAT_EPIC, craftEpic, craftRelic, EPIC_RECIPE, RELIC_RECIPE, setInscription, NAMED_FX, MAT_ICON, MAT_NAME, SCHOOLS, SCHOOL_IDS, schoolPower, BOOK_STUDY, SUPPLY_COST, SEAL_FLOOR, temperMaterials, CONTRACTS, lawsOf, LAWS, isAtlas, JUNCTION_REWARD, ORE_DROP, ELITE_SCROLL_CHANCE, bossScrollChance, type Mat, type School, craftScroll, craftSeal, temper, temperCost, fuseItem, fuseAllItems, fusionCopies, fusionRecipes, compareGearByRarity, disassemble, dustValue, DUST_CHANCE,
   sharpInfo, sharpen, bookUpgrade, bookUpgradeCost, bookBind, setBranch, notch, NOTCH, TALENTS, TALENT_IDS, TALENT_RARITIES, talentPrice, talentBonus, talentFloor, talentPool, trainTalent, type Talent,
   saveProfile, importProfile, newProfile, replaceProfile, biomeOf, BIOMES, MAX_OPEN_HORIZON, type Profile, type Item, type PropKey, type Err, type Slot,
 } from './model';
@@ -496,11 +496,12 @@ function GearTab({ p, act }: { p: Profile; act: Act }) {
 function FusionDialog({ p, bag, act }: { p: Profile; bag: Item[]; act: Act }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [result, setResult] = useState('');
+  const [confirmAll, setConfirmAll] = useState(false);
   const recipes = fusionRecipes(bag);
   const count = recipes.reduce((sum, recipe) => sum + recipe.count, 0);
   const recipe = recipes.find(({ key }) => key === selected);
 
-  return <Dialog.Root onOpenChange={() => { setSelected(null); setResult(''); }}>
+  return <Dialog.Root onOpenChange={() => { setSelected(null); setResult(''); setConfirmAll(false); }}>
     <Dialog.Trigger className="inv-break-toggle inv-fusion-trigger" data-ready={count > 0} aria-label={`Объединить: доступно ${count}`}>
       Объединить <span>{count}</span>
     </Dialog.Trigger>
@@ -511,7 +512,7 @@ function FusionDialog({ p, bag, act }: { p: Profile; bag: Item[]; act: Act }) {
         <Dialog.Description className="inv-fusion-desc">Три одинаковых предмета одной редкости дают один предмет следующей редкости.</Dialog.Description>
         <div className="inv-sheet-scroll">
           {result && <p className="inv-fusion-status" role="status">{result}</p>}
-          {recipe ? <>
+          {confirmAll && count > 0 ? <p className="inv-fusion-desc">Будет потрачено копий: <b>{count * 2}</b>. Основные предметы сохранят улучшения и получат следующую редкость.</p> : recipe ? <>
             <ItemDetails it={recipe.item} p={p} />
             <FusionPanel p={p} item={recipe.item} onCancel={() => setSelected(null)} onConfirm={(ids) => act(() => {
               const fused = fuseItem(p, recipe.item.id, ids);
@@ -529,6 +530,18 @@ function FusionDialog({ p, bag, act }: { p: Profile; bag: Item[]; act: Act }) {
             </button></li>
           ))}</ul> : <p className="inv-empty">Пока нет подходящих троек. Оставь в сумке основной предмет и две ненадетые копии без улучшений.</p>}
         </div>
+        {!recipe && count > 0 && <div className="inv-actions">
+          {confirmAll && <button type="button" className="btn-sec" onClick={() => setConfirmAll(false)}>Отмена</button>}
+          <button type="button" className="btn-primary" onClick={() => {
+            if (!confirmAll) { setResult(''); setConfirmAll(true); return; }
+            act(() => {
+              const total = fuseAllItems(p);
+              setResult(total ? `Объединено: ${total}` : 'Нет готовых объединений');
+              setConfirmAll(false);
+              return null;
+            }, '');
+          }}>{confirmAll ? `Подтвердить (${count})` : `Объединить всё (${count})`}</button>
+        </div>}
       </Dialog.Content>
     </Dialog.Portal>
   </Dialog.Root>;

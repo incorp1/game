@@ -88,6 +88,35 @@ test('Счётчик учитывает непересекающиеся тро�
   assert.deepEqual(recipes().map(({ item, count }) => [item.base, count]), [['boots', 1], ['ring', 1]]);
 });
 
+test('Массовое объединение тратит только готовые тройки, сохраняет улучшения и не запускает цепочку', () => {
+  const p = newProfile();
+  const add = (base, q, sharp = 0) => {
+    const item = { id: `i${p.nextId++}`, base, q, sharp, temper: 0, props: [], dust: 0 };
+    p.items.push(item);
+    return item;
+  };
+  const equipped = add('boots', 2);
+  p.equip.boots = equipped.id;
+  const upgraded = add('boots', 2, 3);
+  for (let i = 0; i < 5; i++) add('boots', 2);
+  const next = add('boots', 3);
+  for (let i = 0; i < 3; i++) add('ring', 1);
+  for (let i = 0; i < 3; i++) add('amulet', 5);
+  const count = game.fusionRecipes(p.items.filter((item) => !game.isEquipped(p, item.id))).reduce((sum, recipe) => sum + recipe.count, 0);
+  assert.equal(count, 3);
+  assert.equal(game.fuseAllItems(p), count);
+  assert.equal(equipped.q, 2);
+  assert.equal(p.equip.boots, equipped.id);
+  assert.equal(upgraded.q, 3);
+  assert.equal(upgraded.sharp, 3);
+  assert.equal(next.q, 3);
+  assert.equal(p.items.filter(({ base, q }) => base === 'boots' && q === 3).length, 3);
+  assert.equal(p.items.filter(({ base, q }) => base === 'ring' && q === 2).length, 1);
+  assert.equal(p.items.filter(({ base, q }) => base === 'amulet' && q === 5).length, 3);
+  assert.equal(game.fuseAllItems(p), 1);
+  assert.equal(game.fuseAllItems(p), 0);
+});
+
 test('Розыгрыш талантов учитывает редкость, пороги и старые уровни', () => {
   const p = importProfile(JSON.stringify({ ...newProfile(), coins: 1000, attr: { str: 2, vit: 4, dex: 1 } }));
   assert.deepEqual(p.attr, { str: 2, vit: 4, dex: 1, guard: 0, aim: 0, reach: 0 });

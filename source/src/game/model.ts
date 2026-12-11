@@ -666,6 +666,12 @@ export function fuseItem(p: Profile, id: string, copyIds: readonly string[]): { 
   if (copyIds.length !== 2 || copies.size !== 2 || copyIds.some((copyId) => !eligible.has(copyId))) {
     return { error: 'Нужны две подходящие копии без улучшений' };
   }
+  upgradeFusionItem(p, item);
+  p.items = [...p.items.filter((copy) => copy.id !== id && !copies.has(copy.id)), item];
+  return { item };
+}
+
+function upgradeFusionItem(p: Profile, item: Item) {
   bindRng(p);
   item.q++;
   item.props = rollProps(baseOf(item.base).slot, item.q === 1 ? 1 : 2, item.props);
@@ -674,8 +680,31 @@ export function fuseItem(p: Profile, id: string, copyIds: readonly string[]): { 
     if (!item.epic) item.epic = pick(Object.keys(EPICS));
   }
   if (item.q === 5 && item.named) { item.alt = true; item.ins = 0; }
-  p.items = [...p.items.filter((copy) => copy.id !== id && !copies.has(copy.id)), item];
-  return { item };
+}
+
+export function fuseAllItems(p: Profile): number {
+  const groups = new Map<string, { bases: Item[]; copies: Item[] }>();
+  for (const item of p.items) {
+    if (isEquipped(p, item.id) || !Q_NAMES[item.q + 1]) continue;
+    const key = fusionKey(item);
+    const group = groups.get(key) ?? { bases: [], copies: [] };
+    (canSpendFusionCopy(item) ? group.copies : group.bases).push(item);
+    groups.set(key, group);
+  }
+  const moved = new Set<string>();
+  const upgraded: Item[] = [];
+  for (const { bases, copies } of groups.values()) {
+    while (copies.length >= 2 && bases.length + copies.length >= 3) {
+      const item = (bases.pop() ?? copies.pop())!;
+      moved.add(item.id);
+      moved.add(copies.pop()!.id);
+      moved.add(copies.pop()!.id);
+      upgradeFusionItem(p, item);
+      upgraded.push(item);
+    }
+  }
+  if (upgraded.length) p.items = [...p.items.filter((item) => !moved.has(item.id)), ...upgraded];
+  return upgraded.length;
 }
 
 export const DUST = [1, 2, 5, 12, 24, 24];
