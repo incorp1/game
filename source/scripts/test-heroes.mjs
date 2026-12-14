@@ -8,16 +8,65 @@ import { fileURLToPath } from 'node:url';
 
 const out = mkdtempSync(join(tmpdir(), 'kpm-heroes-'));
 const root = fileURLToPath(new URL('..', import.meta.url));
-let game, roster, Engine, makeRoom, milestones, collectNotices, perkOptions, missRate, evadeRate, PERKS;
+let game, roster, relicModule, Engine, makeRoom, milestones, collectNotices, perkOptions, missRate, evadeRate, PERKS;
 try {
   const result = spawnSync(process.execPath, ['node_modules/typescript/bin/tsc', 'src/game/model.ts', 'src/game/engine.ts', 'src/game/notices.ts', '--target', 'ES2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out], { cwd: root, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   game = (await import(join(out, 'model.js'))).default;
   roster = (await import(join(out, 'heroes.js'))).default;
+  relicModule = (await import(join(out, 'relics.js'))).default;
   ({ Engine, makeRoom, perkOptions, missRate, evadeRate, PERKS } = (await import(join(out, 'engine.js'))).default);
   ({ milestones, collectNotices } = (await import(join(out, 'notices.js'))).default);
 } finally { rmSync(out, { recursive: true, force: true }); }
 const { newProfile, importProfile, rollRoom, commitRoom, emptyReward, mergeReward } = game;
+
+test('Реликвии: каталог, отсечки этажей и вес целевого поиска', async () => {
+  const { RELICS, rollRelicDrop } = await relicModule;
+  assert.equal(RELICS.length, 110);
+  assert.deepEqual([0, 1, 2, 3].map((tier) => RELICS.filter((r) => r.tier === tier).length), [23, 45, 37, 5]);
+  const p = { maxHorizon: 12, dust: 0 };
+  assert.equal(rollRelicDrop(p, 5, 'boss', 1, 0, () => 0), undefined);
+  assert.deepEqual(rollRelicDrop(p, 6, 'boss', 1, 0, () => 0), { id: 'precision-slingshot', amount: 3 });
+  assert.equal(rollRelicDrop(p, 12, 'fight', 10, 0, () => .02), undefined);
+  assert.equal(rollRelicDrop(p, 12, 'elite', 10, 0, () => .04, false), undefined);
+  assert.equal(rollRelicDrop(p, 13, 'boss', 1, 0, () => 0).amount, 5);
+  assert.equal(rollRelicDrop(p, 25, 'boss', 1, 2, () => 0).amount, 6);
+});
+
+test('Реликвии: сборка, звёзды, лимит слотов и сохранение', async () => {
+  const { RELICS, relicCost, relicProgress, upgradeRelic, toggleRelic, grantRelicDrop, relicBonuses } = await relicModule;
+  const p = newProfile(); p.dust = 500;
+  const r = RELICS[0];
+  assert.ok(upgradeRelic(p, r.id));
+  for (const item of RELICS.slice(0, 4)) {
+    grantRelicDrop(p, { id: item.id, amount: 12 });
+    assert.equal(upgradeRelic(p, item.id), null);
+  }
+  const cap = relicCost(r, { shards: 8, level: 4, stars: 0 });
+  assert.equal(cap.kind, 'star');
+  for (let i = 0; i < 5; i++) assert.equal(upgradeRelic(p, r.id), null);
+  assert.deepEqual(relicProgress(p, r.id), { shards: 2, level: 4, stars: 1 });
+  for (const item of RELICS.slice(0, 3)) assert.equal(toggleRelic(p, item.id), null);
+  assert.ok(toggleRelic(p, RELICS[3].id));
+  assert.ok(relicBonuses(p).air > 0);
+  assert.deepEqual(importProfile(JSON.stringify(p)).relics, p.relics);
+  assert.deepEqual(importProfile(JSON.stringify(p)).relicSlots, p.relicSlots);
+});
+
+test('Реликвии: добыча сохраняется только при закрытии этажа и не дублируется', async () => {
+  const { relicProgress } = await relicModule;
+  const p = newProfile(); p.maxHorizon = 3; p.horizon = 3; game.bindRng(p);
+  const boss = rollRoom(p, 'boss', 1, 9, 'salt');
+  const { id, amount } = boss.r.relicDrops[0];
+  assert.equal(relicProgress(p, id).shards, 0);
+  assert.equal(game.finishFloor(p, boss, 1, 'marksman', 3), null);
+  p.run = { node: 9, h: 3, roll: boss, total: emptyReward() };
+  const total = game.finishFloor(p, boss, 1, 'marksman', 3);
+  assert.equal(total.relicDrops[0].amount, amount);
+  assert.equal(relicProgress(p, id).shards, amount);
+  assert.equal(game.finishFloor(p, boss, 1, 'marksman', 3), null);
+  assert.equal(relicProgress(p, id).shards, amount);
+});
 
 test('Подсказки показывают суммарный бонус с учётом знака и дробной части', () => {
   assert.equal(game.talentBonus('str', 3), '+6% базового урона');

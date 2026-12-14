@@ -122,7 +122,9 @@ export const CONTRACTS = [
 ];
 const PATTERNS = ['Соляная насечка', 'Корневой узор', 'Бронзовая гравировка', 'Знак мастера', 'Звёздная резьба', 'Печать маяка'];
 
-export interface Profile {
+import { grantRelicDrop, normalizeRelics, relicBonuses, relicFraction, rollRelicDrop, type RelicBonuses, type RelicDrop, type RelicState } from './relics';
+
+export interface Profile extends RelicState {
   v: 1;
   activeHero: HeroId; heroArchive?: HeroArchive; heroMastery?: Partial<Record<HeroId, HeroProgress>>;
   level: number; xp: number; mastery: number; rng?: number; engraving?: string | null;
@@ -215,6 +217,7 @@ export function loadProfile(): Profile {
   const n = newProfile(); bindRng(n); return n;
 }
 function migrate(p: Profile): Profile {
+  normalizeRelics(p);
   const obsolete = p as Profile & LegacyMaterials & { blueprints?: unknown; legendTarget?: unknown };
   const compensation = legacyMaterialCount(obsolete);
   if (compensation) { p.ore += compensation * 4; p.dust += compensation * 2; }
@@ -321,6 +324,7 @@ export function isEquipped(p: Profile, id: string) { return Object.values(p.equi
 export function findItem(p: Profile, id: string | null) { return id ? p.items.find((i) => i.id === id) : undefined; }
 
 export interface HeroStats {
+  relic?: RelicBonuses;
   maxHp: number; armor: number; dmg: number; period: number; arrowSpeed: number; range: number;
   accuracy: number; dodge: number; critPower: number; crit: number; moveMul: number; pierceMove: boolean; named: string[]; epics: string[]; weapon: string;
 }
@@ -360,12 +364,14 @@ export function heroStats(p: Profile, build = heroBuild(p, p.activeHero)): HeroS
   if ((sets.guardian ?? 0) >= 3) armor += 2;
   if ((sets.wanderer ?? 0) >= 2) ms += 2.5;
   const setRate = (sets.wanderer ?? 0) >= 3 ? 1.04 : 1;
+  const relic = relicBonuses(p);
+  const bonus = (key: keyof RelicBonuses) => relicFraction(relic, key);
   return {
     accuracy: .96 + p.attr.accuracy * .01 + ((sets.mirage ?? 0) >= 2 ? .03 : 0),
-    dodge: .04 + p.attr.dodge * .008 + ((sets.shade ?? 0) >= 2 ? .04 : 0) + ((sets.mirage ?? 0) >= 3 ? .07 : 0),
-    critPower: 1.5 + p.attr.impact * .04 + ((sets.shade ?? 0) >= 3 ? .15 : 0),
-    maxHp: hp + collectionHp(p) + hero.hp, armor: armor + hero.armor, dmg: w.dmg! * (1 + dmgBonus) * hero.damage, period: w.period! * (1 - p.attr.dex * 0.01) / (hero.rate * setRate),
-    arrowSpeed: w.speed! * (1 + as * 0.02), range, crit: Math.min(0.3, crit), moveMul: Math.min(1.15, 1 + ms * 0.02) * hero.move,
+    relic, dodge: .04 + bonus('dodge') + p.attr.dodge * .008 + ((sets.shade ?? 0) >= 2 ? .04 : 0) + ((sets.mirage ?? 0) >= 3 ? .07 : 0),
+    critPower: 1.5 + bonus('critPower') + p.attr.impact * .04 + ((sets.shade ?? 0) >= 3 ? .15 : 0),
+    maxHp: Math.round((hp + collectionHp(p) + hero.hp) * (1 + bonus('hp'))), armor: armor + hero.armor + (relic.armor ?? 0), dmg: w.dmg! * (1 + dmgBonus) * hero.damage * (1 + bonus('attack')), period: w.period! * (1 - p.attr.dex * 0.01) / (hero.rate * setRate * (1 + bonus('rate'))),
+    arrowSpeed: w.speed! * (1 + as * 0.02 + bonus('arrow')), range, crit: Math.min(0.3, crit + bonus('crit')), moveMul: Math.min(1.15, 1 + ms * 0.02 + bonus('speed')) * hero.move,
     pierceMove, named, epics, weapon: w.id,
   };
 }
@@ -458,6 +464,7 @@ export const TROPHY_GUARANTEE = 24;
 export const ROUTE_BOSS_BONUS = { standard: { ore: 0, dust: 0 }, ricochet: { ore: 3, dust: 2 }, siege: { ore: 5, dust: 3 } } as const;
 export interface Reward {
   coins: number; ore: number; scrolls: number; pages: number; dust?: number;
+  relicDrops?: RelicDrop[];
   xp: number; items: Item[]; notes: string[]; heroXp?: number; heroShards?: number; shardHero?: HeroId;
 }
 export const emptyReward = (): Reward => ({ coins: 0, ore: 0, scrolls: 0, pages: 0, dust: 0, xp: 0, items: [], notes: [] });
@@ -467,12 +474,13 @@ export function mergeReward(a: Reward, b: Reward): Reward {
     dust: (a.dust ?? 0) + (b.dust ?? 0), xp: a.xp + b.xp,
     heroXp: (a.heroXp ?? 0) + (b.heroXp ?? 0),
     heroShards: (a.heroShards ?? 0) + (b.heroShards ?? 0), shardHero: b.shardHero ?? a.shardHero,
+    ...((a.relicDrops?.length || b.relicDrops?.length) ? { relicDrops: [...(a.relicDrops ?? []), ...(b.relicDrops ?? [])] } : {}),
     items: [...a.items, ...b.items], notes: [...a.notes, ...b.notes],
   };
 }
 
 /** Что видно на полу после смерти конкретного врага. */
-export interface DropVis { coins: number; ore: number; xp: number; item?: number; extra?: 'scroll' | 'page' | 'dust' | 'mat' | 'potion' }
+export interface DropVis { relic?: RelicDrop; coins: number; ore: number; xp: number; item?: number; extra?: 'scroll' | 'page' | 'dust' | 'mat' | 'potion' }
 export interface Roll {
   enc: string; r: Reward; vis: DropVis[]; biome: Biome; kind: 'fight' | 'elite' | 'boss'; shardRoll?: number; challenge?: true; challengeVersion?: 2;
   eff: { gift?: boolean; forge?: boolean; firstBook?: boolean; learn?: School; pity?: 'hit' | 'miss' };
@@ -543,7 +551,13 @@ export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: nu
     }
     vis.push({ coins: 70, ore: r.ore, xp: r.xp, item: top, extra: 'dust' });
   }
-  return { enc: `${Date.now().toString(36)}-${Math.floor(rnd() * 1e9).toString(36)}`, r, vis, biome, kind, eff, challenge: challenge ? true : undefined, challengeVersion: challenge ? 2 : undefined };
+  const enc = `${Date.now().toString(36)}-${Math.floor(rnd() * 1e9).toString(36)}`;
+  const difficulty = route === 'siege' ? 2 : route === 'standard' ? 0 : 1;
+  for (let i = 0; i < vis.length; i++) {
+    const drop = rollRelicDrop(p, depth, kind, kills, difficulty, rnd, !challenge || i === vis.length - 1);
+    if (drop) { vis[i].relic = drop; (r.relicDrops ??= []).push(drop); }
+  }
+  return { enc, r, vis, biome, kind, eff, challenge: challenge ? true : undefined, challengeVersion: challenge ? 2 : undefined };
 }
 
 export interface PendingRoom { roll: Roll; kills: number }
@@ -560,6 +574,11 @@ export function finishFloor(p: Profile, boss: Roll, kills: number, hero: HeroId,
     p.stats.kills = (p.stats.kills ?? 0) + room.kills;
     total = mergeReward(total, commitRoom(p, room.roll, hero, depth));
   }
+  const relic = relicBonuses(p);
+  const coins = Math.floor(total.coins * relicFraction(relic, 'gold'));
+  const xp = Math.floor(total.xp * relicFraction(relic, 'xp'));
+  total.coins += coins; p.coins += coins;
+  total.xp += xp; addXp(p, xp);
   p.run = null;
   return total;
 }
@@ -580,6 +599,7 @@ export function commitRoom(p: Profile, roll: Roll, hero: HeroId, depth = p.horiz
   }
   if (roll.kind === 'boss') p.stats.bossKills++;
   p.coins += r.coins; p.ore += r.ore; p.scrolls += r.scrolls; p.pages += r.pages; p.dust += r.dust ?? 0;
+  if (Array.isArray(r.relicDrops)) for (const drop of r.relicDrops) grantRelicDrop(p, drop);
   p.items.push(...r.items); addXp(p, r.xp);
   return r;
 }

@@ -2,6 +2,7 @@ import { HeroAbility, HEROES, HERO_IDS, STARTER, type HeroBuild } from './heroes
 // Боевой движок: один 2D-холст, мир 12×16 клеток, фиксированный шаг 1/30 с.
 import { dmgMulH, hpMul, BIOMES, biomeOf, lawsOf, Q_COLORS, type HeroStats, type DropVis, type Biome, type Law, type Route } from './model';
 import { sfx } from './sfx';
+import { RELIC_BY_ID, RELIC_RARITIES, relicFraction } from './relics';
 
 import { nearestOpenPoint, nextWaypoint, type Point } from './navigation';
 
@@ -292,7 +293,7 @@ export class Engine {
     if (id === 'vitality') { const gain = Math.max(1, Math.round(this.hero.max * BASIC_PERK_BONUS)); this.hero.max += gain; this.hero.hp += gain; }
     if (id === 'hide') { this.hero.max += 24; this.hero.hp = Math.min(this.hero.max, this.hero.hp + 24); }
   }
-  heal(frac: number) { this.hero.hp = Math.min(this.hero.max, this.hero.hp + Math.round(this.hero.max * frac)); this.emitHud(); }
+  heal(frac: number) { this.hero.hp = Math.min(this.hero.max, this.hero.hp + Math.round(this.hero.max * frac * (1 + relicFraction(this.stats.relic, 'heal')))); this.emitHud(); }
   useFlask(): boolean {
     const h = this.hero; if (this.flask <= 0 || h.hp >= h.max || h.flaskCd > 0 || h.dead) return false;
     this.flask--; this.flaskUsed = true; h.flaskCd = this.perks.has('recovery') ? 3 : 4; const healing = this.perks.has('tonic') ? 0.38 : 0.25;
@@ -727,6 +728,15 @@ export class Engine {
   }
 
   private damageEnemy(e: Enemy, dmg: number, crit = false) {
+    const relic = this.stats.relic;
+    if (relic && dmg > 0) {
+      const air = e.type === 'moth';
+      const ranged = air || e.type === 'copper' || e.type === 'binder' || e.type === 'root' || e.type === 'mother';
+      const boost = relicFraction(relic, isBoss(e.type) ? 'boss' : e.elite ? 'elite' : 'mob') +
+        relicFraction(relic, air ? 'air' : 'ground') + relicFraction(relic, ranged ? 'ranged' : 'melee') +
+        (e.hp === e.max ? relicFraction(relic, 'first') : 0);
+      dmg *= 1 + Math.min(.16, boost);
+    }
     if (e.shield > 0 && dmg > 0) {
       const absorbed = Math.min(e.shield, dmg);
       e.shield -= absorbed; dmg -= absorbed;
@@ -764,6 +774,8 @@ export class Engine {
     if (d.item !== undefined) burst('item', d.item);
     if (d.extra) burst(d.extra === 'mat' ? 'dust' : d.extra);
     if (d.coins) this.addFx(e.x, e.y - 0.1, `+${d.coins}`, '#f2ce93', 'coin');
+    const relic = d.relic && RELIC_BY_ID.get(d.relic.id);
+    if (relic && d.relic) this.addFx(e.x, e.y - 1.85, `◇ Осколки ×${d.relic.amount}`, RELIC_RARITIES[relic.tier].color);
     if (d.xp) this.addFx(e.x, e.y + 0.38, `+${d.xp}exp`, '#a5c9bb', 'xp');
     if (d.item !== undefined) this.addFx(e.x, e.y - 1.2, Q_LABEL[d.item], Q_COLORS[d.item]);
   }
@@ -794,6 +806,10 @@ export class Engine {
       return;
     }
     let d = raw * dmgMulH(this.spec.horizon) * (this.spec.challengeVersion === 2 && src !== 'junctionPulse' ? 1.3 : 1);
+    const relic = this.stats.relic;
+    const projectile = src === 'copper' || src === 'moth' || src === 'motherFan' || src === 'ribbon';
+    const contact = src === 'contact' || src === 'bossContact';
+    d *= 1 - Math.min(.16, relicFraction(relic, 'guard') + (projectile ? relicFraction(relic, 'projectile') : contact ? relicFraction(relic, 'contact') : 0));
     if (this.perks.has('padding')) d *= .97;
     if (h.hp < h.max * .40 && this.perks.has('resolve')) d *= .8;
     const reduction = d > 0 ? this.ability.defend() : 0;

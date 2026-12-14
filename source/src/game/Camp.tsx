@@ -1,3 +1,5 @@
+import RelicVault from './RelicVault';
+import { Gem as RelicGem } from 'lucide-react';
 import * as Popover from '@radix-ui/react-popover';
 import { HeroShop } from './HeroShop';
 import { AbilityIcon } from './AbilityIcon';
@@ -26,10 +28,10 @@ import { drawArrow } from './engine';
 import { useRef } from 'react';
 import { createContext, useContext } from 'react';
 
-type Tab = 'run' | 'gear' | 'forge' | 'school' | 'hero' | 'bestiary' | 'shop';
+type Tab = 'run' | 'gear' | 'forge' | 'school' | 'hero' | 'bestiary' | 'shop' | 'relic';
 const TABS: [Tab, string][] = [['run', 'Бой'], ['gear', 'Инвентарь'], ['school', 'Навыки'], ['bestiary', 'Монстры'], ['shop', 'Магазин']];
-const INVENTORY_TABS = [['gear', 'Снаряжение'], ['forge', 'Кузница'], ['hero', 'Герои']] as const;
-const mainTab = (tab: Tab) => tab === 'forge' || tab === 'hero' ? 'gear' : tab;
+const INVENTORY_TABS = [['gear', 'Снаряжение'], ['forge', 'Кузница'], ['hero', 'Герои'], ['relic', 'Реликвии']] as const;
+const mainTab = (tab: Tab) => tab === 'forge' || tab === 'hero' || tab === 'relic' ? 'gear' : tab;
 const SHARP_FX: Record<Slot, [string, number, string]> = { weapon: ['ATK', 2, '%'], armor: ['DEF', 1, ''], boots: ['DEF', 1, ''], ring: ['HP', 2, ''], amulet: ['HP', 2, ''] };
 const TEMPER_FX: Record<Slot, [string, number, string]> = { weapon: ['ATK', 3, '%'], armor: ['DEF', 2, ''], boots: ['DEF', 2, ''], ring: ['HP', 3, ''], amulet: ['HP', 3, ''] };
 const RES_INFO: Record<string, [string, string, string]> = {
@@ -177,10 +179,11 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
           <header className="inventory-heading"><h1 className="font-display">Инвентарь</h1><span>Личный арсенал</span></header>
           <div className="inventory-tabs" role="group" aria-label="Раздел инвентаря">
             {INVENTORY_TABS.map(([id, label]) => <button key={id} aria-pressed={tab === id} onClick={() => openTab(id)}>
-              <Ico n={`tab-${id}`} s={18} />{label}{queued.some((notice) => notice.tab === id) && <i aria-label="Есть новые события" />}
+              {id === 'relic' ? <RelicGem size={15} className="relic-nav-icon" aria-hidden="true" /> : <Ico n={`tab-${id}`} s={16} />}{label}{queued.some((notice) => notice.tab === id) && <i aria-label="Есть новые события" />}
             </button>)}
           </div>
         </>}
+        {tab === 'relic' && <RelicVault profile={p} act={act} />}
         {tab === 'gear' && <GearTab p={p} act={act} />}
         {tab === 'forge' && <ForgeTab p={p} act={act} />}
         {tab === 'school' && <SchoolTab p={p} act={act} />}

@@ -1,6 +1,7 @@
 import './battle-layout.css';
 import { BookOpen, Pause, Skull, Sparkles, Swords } from 'lucide-react';
 import { AbilityIcon } from './AbilityIcon';
+import { RELIC_BY_ID, RELIC_RARITIES, relicFraction } from './relics';
 import { HEROES, heroBuild, heroEffect, readHeroBuild } from './heroes';
 import { useEffect, useRef, useState } from 'react';
 import { Engine, H, W, ROWS, setRows, PERKS, PERK_RARITY, ATTACK_NAMES, LESSONS, makeRoom, NODE_KINDS, perkOptions, type Hud, type RoomSpec } from './engine';
@@ -20,6 +21,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   const cv = useRef<HTMLCanvasElement>(null);
   const eng = useRef<Engine | null>(null);
   const [node, setNode] = useState(training ? 9 : resume?.node ?? 1);
+  const [battleStats] = useState(() => heroStats(profile, resume && !training ? readHeroBuild(resume.hero) : heroBuild(profile, profile.activeHero)));
   const [hud, setHud] = useState<Hud>({ hp: 1, max: 1, shield: 0, flask: 1, flaskCd: 0, alive: 0 });
   const [ov, setOv] = useState<Overlay>({ k: 'none' });
   const [showLearned, setShowLearned] = useState(false);
@@ -86,7 +88,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   };
 
   useEffect(() => {
-    const st = heroStats(p, build);
+    const st = battleStats;
     const e = new Engine(cv.current!, st, {
       onHud: setHud,
       onClear: (kills) => {
@@ -122,7 +124,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
         setOv({ k: 'end', win: false, src });
       },
     }, p.shake, build);
-    e.school = schoolBuild.id; e.schoolPow = schoolBuild.power; e.branch = schoolBuild.branch; e.sound = p.sound;
+    e.school = schoolBuild.id; e.schoolPow = schoolBuild.power * (1 + relicFraction(st.relic, 'skill')); e.branch = schoolBuild.branch; e.sound = p.sound;
     e.markDmg = schoolBuild.id === 'mark' ? e.schoolPow : 0;
     e.trail = p.trail; e.skin = skinOf(p.trail); { const en = ENGRAVINGS.find((x) => x.id === p.engraving); e.engr = en ? { c: en.c, rune: en.rune } : null; } eng.current = e;
     if (resume && !training) {
@@ -209,7 +211,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   };
   const restHeal = () => { eng.current!.heal(0.3); setOv({ k: 'none' }); advance(6); };
   const restPerk = () => offer(6);
-  const restHealAmount = Math.round(hud.max * 0.30);
+  const restHealAmount = Math.round(hud.max * .30 * (1 + relicFraction(battleStats.relic, 'heal')));
   const openedFloor = p.maxHorizon > startingMaxHorizon;
   const hpPct = (hud.hp / hud.max) * 100;
   const riskText = hpPct <= 50 ? 'Мало здоровья: лучше выбрать привал.' : hud.flask > 0 ? 'Прибереги зелье на вторую волну.' : 'Фляга пуста — береги здоровье.';
@@ -349,14 +351,20 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
 function BattleLoot({ r }: { r: Reward }) {
   const loot: [string, number][] = [
     ['Монеты', r.coins], ['Руда', r.ore], ['Свитки', r.scrolls], ['Страницы', r.pages],
-    ['Пыль', r.dust],
+    ['Пыль', r.dust ?? 0],
     ['Опыт', r.xp], ['Вещи', r.items.length],
   ];
   const earned = loot.filter(([, value]) => value > 0);
+  const relics = new Map<string, number>();
+  for (const { id, amount } of r.relicDrops ?? []) relics.set(id, (relics.get(id) ?? 0) + amount);
   return <section className="mt-3 rounded-md border border-[#3a3440] bg-[#252129] px-3 py-2">
     <h3 className="text-sm font-semibold">Добыча забега</h3>
     {earned.length ? <dl className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">{earned.map(([label, value]) =>
       <div key={label} className="flex justify-between gap-1 text-[#cbbdaf]"><dt>{label}</dt><dd className="font-semibold tabular-nums text-[#f2ce93]">+{value}</dd></div>)}</dl>
-      : <p className="mt-1 text-xs text-[#cbbdaf]">В этом забеге добычи нет.</p>}
+      : <p className="mt-1 text-xs text-[#cbbdaf]">Нет обычной добычи.</p>}
+    {relics.size > 0 && <ul className="mt-2 space-y-1 border-t border-[#3a3440] pt-2 text-xs">{[...relics].map(([id, amount]) => {
+      const relic = RELIC_BY_ID.get(id);
+      return relic && <li key={id} style={{ color: RELIC_RARITIES[relic.tier].color }}>◇ {relic.name} · +{amount} оск.</li>;
+    })}</ul>}
   </section>;
 }
