@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Gem, Search, X } from 'lucide-react';
 import type { Profile } from './model';
-import { BONUS, focusRelic, RELICS, RELIC_BY_ID, RELIC_RARITIES, RELIC_SLOTS, relicCost, relicEffects, relicProgress, toggleRelic, upgradeRelic, type Relic, type Tier } from './relics';
+import { BONUS, focusRelic, RELICS, RELIC_BY_ID, RELIC_RARITIES, relicBonuses, relicCost, relicEffects, relicProgress, upgradeRelic, type Bonus, type Relic, type Tier } from './relics';
 import './relics.css';
 
 const PAGE_SIZE = 15;
@@ -17,7 +17,7 @@ export default function RelicVault({ profile: p, act }: { profile: Profile; act:
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [selected, setSelected] = useState<string | null>(null);
   const owned = RELICS.filter((relic) => relicProgress(p, relic.id).level >= 0).length;
-  const slots = p.relicSlots ?? [];
+  const bonuses = Object.entries(relicBonuses(p)) as [Bonus, number][];
   const cards = RELICS.filter((relic) => (filter === 'all' || (filter === 'owned' ? relicProgress(p, relic.id).level >= 0 : relic.tier === filter)) &&
     `${relic.name} ${relicEffects(relic, 0, 0).map(({ key }) => BONUS[key][0]).join(' ')}`.toLowerCase().includes(search.trim().toLowerCase()));
   const relic = RELIC_BY_ID.get(selected ?? '');
@@ -26,12 +26,13 @@ export default function RelicVault({ profile: p, act }: { profile: Profile; act:
   const cost = relic && progress && relicCost(relic, progress);
   const rarity = relic && RELIC_RARITIES[relic.tier];
   return <section className="relic-vault">
-    <header className="relic-header"><div><Gem size={15} aria-hidden="true" /> <span>КОЛЛЕКЦИЯ МАЯКА</span></div><h2>Реликвии</h2><p>Собирайте осколки в походах и используйте до трёх реликвий за раз.</p></header>
-    <div className="relic-slots" aria-label="Активные реликвии">{Array.from({ length: RELIC_SLOTS }, (_, i) => {
-      const item = RELIC_BY_ID.get(slots[i] ?? '');
-      return item ? <button type="button" key={i} aria-label={item.name} onClick={() => setSelected(item.id)}><RelicIcon relic={item} size={34} /><span>{item.name}</span></button>
-        : <div key={i}><Gem size={20} aria-hidden="true" /><span>Свободный слот</span></div>;
-    })}</div>
+    <header className="relic-header"><div><Gem size={15} aria-hidden="true" /> <span>КОЛЛЕКЦИЯ МАЯКА</span></div><h2>Реликвии</h2><p>Все собранные реликвии дают бонусы автоматически.</p></header>
+    <details className="relic-bonuses">
+      <summary>Бонусы коллекции <span>{owned} / {RELICS.length}</span></summary>
+      <p className="relic-hint">Одинаковые эффекты складываются с убывающей отдачей.</p>
+      {bonuses.length ? <dl>{bonuses.map(([key, value]) => <div key={key}><dt>{BONUS[key][0]}</dt><dd>{amountText(value, key)}</dd></div>)}</dl>
+        : <p className="relic-hint">Соберите первую реликвию, чтобы получить бонус.</p>}
+    </details>
     <p className="relic-hint">Поиск: <b>{planned.name}</b> · добыча сохраняется после победы над боссом. Этажи более чем на 6 ниже открытого не дают осколков.</p>
     <label className="relic-search"><Search size={16} aria-hidden="true" /><input aria-label="Поиск реликвии" placeholder="Название или эффект" value={search} onChange={(e) => { setSearch(e.target.value); setLimit(PAGE_SIZE); }} /></label>
     <div className="relic-toolbar"><label>Коллекция <select aria-label="Фильтр реликвий" value={filter} onChange={(e) => {
@@ -40,7 +41,7 @@ export default function RelicVault({ profile: p, act }: { profile: Profile; act:
     <div className="relic-cards">{cards.slice(0, limit).map((item) => {
       const current = relicProgress(p, item.id), quality = RELIC_RARITIES[item.tier];
       return <button type="button" key={item.id} className="relic-card" style={{ borderTopColor: quality.color }} onClick={() => setSelected(item.id)}>
-        <RelicIcon relic={item} /><b>{item.name}</b><span style={{ color: quality.color }}>{slots.includes(item.id) ? 'Активна' : current.level >= 0 ? `Ур. ${current.level} · ${current.stars}★` : `${current.shards}/${quality.unlock} оск.`}</span>
+        <RelicIcon relic={item} /><b>{item.name}</b><span style={{ color: quality.color }}>{current.level >= 0 ? `Ур. ${current.level} · ${current.stars}★` : `${current.shards}/${quality.unlock} оск.`}</span>
       </button>;
     })}</div>
     {!cards.length && <p className="relic-hint">Подходящих реликвий нет.</p>}
@@ -50,11 +51,11 @@ export default function RelicVault({ profile: p, act }: { profile: Profile; act:
         <button className="relic-close" autoFocus aria-label="Закрыть карточку" onClick={() => setSelected(null)}><X size={19} /></button>
         <header><RelicIcon relic={relic} size={62} /><div><span style={{ color: rarity.color }}>{rarity.name} · с этажа {rarity.floor}</span><h3>{relic.name}</h3><p>{progress.level < 0 ? 'Не собрана' : `Уровень ${progress.level}/30 · ${progress.stars}/8 ★`}</p></div></header>
         <dl>{relicEffects(relic, Math.max(0, progress.level), progress.stars).filter(({ value }) => value > 0).map(({ key, value, label }) => <div key={label}><dt><small>{label}</small>{BONUS[key][0]}</dt><dd>{amountText(value, key)}</dd></div>)}</dl>
+        <p className="relic-hint">Номинальные эффекты. Итог с учётом убывающей отдачи — в бонусах коллекции.</p>
         <p className="relic-hint">Осколки: <b>{progress.shards}</b> · Пыль: <b>{p.dust}</b></p>
         {cost ? <button type="button" className="btn-primary w-full" disabled={progress.shards < cost.shards || p.dust < cost.dust} onClick={() => act(() => upgradeRelic(p, relic.id), 'Реликвия обновлена')}>
           {cost.kind === 'unlock' ? 'Собрать' : cost.kind === 'star' ? 'Добавить звезду' : 'Повысить уровень'} · {[cost.shards ? `${cost.shards} оск.` : '', cost.dust ? `${cost.dust} пыли` : ''].filter(Boolean).join(' + ')}
         </button> : <p className="relic-hint">Максимальный уровень и звёзды.</p>}
-        {progress.level >= 0 && <button type="button" className="btn-sec w-full" onClick={() => act(() => toggleRelic(p, relic.id), 'Активные реликвии обновлены')}>{slots.includes(relic.id) ? 'Снять' : 'В активный слот'}</button>}
         <button type="button" className="btn-sec w-full" disabled={p.maxHorizon < rarity.floor} onClick={() => act(() => focusRelic(p, relic.id), 'Цель поиска обновлена')}>{p.relicFocus === relic.id ? 'Снять цель поиска' : `Искать осколки${p.maxHorizon < rarity.floor ? ` · с этажа ${rarity.floor}` : ''}`}</button>
       </section>
     </div>}

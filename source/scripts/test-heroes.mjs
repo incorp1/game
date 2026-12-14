@@ -33,24 +33,43 @@ test('Реликвии: каталог, отсечки этажей и вес ц
   assert.equal(rollRelicDrop(p, 25, 'boss', 1, 2, () => 0).amount, 6);
 });
 
-test('Реликвии: сборка, звёзды, лимит слотов и сохранение', async () => {
-  const { RELICS, relicCost, relicProgress, upgradeRelic, toggleRelic, grantRelicDrop, relicBonuses } = await relicModule;
+test('Реликвии: сборка, звёзды и пассивные бонусы всех собранных реликвий', async () => {
+  const { RELICS, relicCost, relicProgress, upgradeRelic, grantRelicDrop, relicBonuses } = await relicModule;
   const p = newProfile(); p.dust = 500;
   const r = RELICS[0];
   assert.ok(upgradeRelic(p, r.id));
-  for (const item of RELICS.slice(0, 4)) {
+  for (const [index, item] of RELICS.slice(0, 4).entries()) {
+    const before = relicBonuses(p);
     grantRelicDrop(p, { id: item.id, amount: 12 });
+    assert.deepEqual(relicBonuses(p), before);
     assert.equal(upgradeRelic(p, item.id), null);
+    const key = ['air', 'ground', 'melee', 'hp'][index];
+    assert.ok(relicBonuses(p)[key] > (before[key] ?? 0));
   }
-  const cap = relicCost(r, { shards: 8, level: 4, stars: 0 });
-  assert.equal(cap.kind, 'star');
+  assert.equal(relicCost(r, { shards: 8, level: 4, stars: 0 }).kind, 'star');
+  const beforeUpgrade = relicBonuses(p).air;
   for (let i = 0; i < 5; i++) assert.equal(upgradeRelic(p, r.id), null);
   assert.deepEqual(relicProgress(p, r.id), { shards: 2, level: 4, stars: 1 });
-  for (const item of RELICS.slice(0, 3)) assert.equal(toggleRelic(p, item.id), null);
-  assert.ok(toggleRelic(p, RELICS[3].id));
-  assert.ok(relicBonuses(p).air > 0);
-  assert.deepEqual(importProfile(JSON.stringify(p)).relics, p.relics);
-  assert.deepEqual(importProfile(JSON.stringify(p)).relicSlots, p.relicSlots);
+  assert.ok(relicBonuses(p).air > beforeUpgrade);
+  const restored = importProfile(JSON.stringify({ ...p, relicSlots: [r.id] }));
+  assert.deepEqual(restored.relics, p.relics);
+  assert.equal('relicSlots' in restored, false);
+  assert.deepEqual(relicBonuses(restored), relicBonuses(p));
+  assert.ok(game.heroStats(restored).maxHp > game.heroStats(newProfile()).maxHp);
+});
+
+test('Реликвии: у полной коллекции каждый эффект ниже потолка, но ещё растёт', async () => {
+  const { RELICS, BONUS, relicBonuses } = await relicModule;
+  const p = newProfile();
+  const sword = RELICS.find(({ id }) => id === 'giant-greatsword');
+  const maxed = { shards: 0, level: 30, stars: 8 };
+  p.relics = Object.fromEntries(RELICS.filter(({ id }) => id !== sword.id).map(({ id }) => [id, maxed]));
+  const before = relicBonuses(p);
+  p.relics[sword.id] = maxed;
+  const complete = relicBonuses(p);
+  assert.ok(complete.attack > before.attack);
+  assert.ok(complete.boss > before.boss);
+  for (const [key, value] of Object.entries(complete)) assert.ok(value > 0 && value < BONUS[key][1], key);
 });
 
 test('Реликвии: добыча сохраняется только при закрытии этажа и не дублируется', async () => {

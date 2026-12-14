@@ -1,7 +1,6 @@
 import { RELIC_LEVEL_GROWTH, RELIC_ROWS, RELIC_STAR_MULT } from './relic-catalog';
 
 export const RELIC_FLOOR = 3;
-export const RELIC_SLOTS = 3;
 export const RELIC_RARITIES = [
   { name: 'Добротная', short: 'Добротные', color: '#8bc679', floor: 3, unlock: 4 },
   { name: 'Эпическая', short: 'Эпические', color: '#c09ae4', floor: 7, unlock: 8 },
@@ -19,7 +18,6 @@ export type RelicProgress = { shards: number; level: number; stars: number };
 export type RelicDrop = { id: string; amount: number };
 export type RelicState = {
   relics?: Record<string, RelicProgress>;
-  relicSlots?: string[];
   relicFocus?: string;
   maxHorizon: number;
   dust: number;
@@ -40,7 +38,8 @@ export function normalizeRelics(p: RelicState) {
     if (level >= 0 || shards) clean[relic.id] = { level: Math.min(level, relicLevelCap(stars)), stars, shards };
   }
   p.relics = clean;
-  p.relicSlots = Array.isArray(p.relicSlots) ? [...new Set(p.relicSlots)].filter((id) => RELIC_BY_ID.has(id) && clean[id]?.level >= 0).slice(0, RELIC_SLOTS) : [];
+  // Старый список экипировки больше не влияет на собранные реликвии.
+  delete (p as RelicState & { relicSlots?: unknown }).relicSlots;
   const focus = RELIC_BY_ID.get(p.relicFocus ?? '');
   if (!focus || p.maxHorizon < RELIC_RARITIES[focus.tier].floor) delete p.relicFocus;
 }
@@ -61,14 +60,6 @@ export function upgradeRelic(p: RelicState, id: string): string | null {
   if (old.shards < cost.shards || p.dust < cost.dust) return 'Не хватает осколков или пыли';
   p.dust -= cost.dust;
   (p.relics ??= {})[id] = { shards: old.shards - cost.shards, level: old.level + Number(cost.kind !== 'star'), stars: old.stars + Number(cost.kind === 'star') };
-  return null;
-}
-export function toggleRelic(p: RelicState, id: string): string | null {
-  if (!RELIC_BY_ID.has(id) || relicProgress(p, id).level < 0) return 'Сначала соберите реликвию';
-  const slots = p.relicSlots ?? [];
-  if (slots.includes(id)) p.relicSlots = slots.filter((key) => key !== id);
-  else if (slots.length >= RELIC_SLOTS) return 'Сначала освободите один из трёх слотов';
-  else p.relicSlots = [...slots, id];
   return null;
 }
 export function focusRelic(p: RelicState, id: string): string | null {
@@ -169,12 +160,21 @@ export function relicEffects(relic: Relic, level: number, stars: number) {
   ];
 }
 export function relicBonuses(p: RelicState): RelicBonuses {
-  const sum: RelicBonuses = {};
-  for (const id of (p.relicSlots ?? []).slice(0, RELIC_SLOTS)) {
-    const relic = RELIC_BY_ID.get(id), progress = relicProgress(p, id);
+  const total: RelicBonuses = {};
+  if (!p.relics) return total;
+  for (const [id, progress] of Object.entries(p.relics)) {
+    const relic = RELIC_BY_ID.get(id);
     if (!relic || progress.level < 0) continue;
-    for (const { key, value } of relicEffects(relic, progress.level, progress.stars)) sum[key] = Math.min(BONUS[key][1], (sum[key] ?? 0) + value);
+    for (const { key, value } of relicEffects(relic, progress.level, progress.stars)) {
+      if (value > 0) total[key] = (total[key] ?? 0) + value;
+    }
   }
-  return sum;
+  // При малой коллекции прирост близок к номиналу; жёсткой отсечки нет.
+  for (const key of Object.keys(total) as Bonus[]) {
+    const raw = total[key]!;
+    const cap = BONUS[key][1];
+    total[key] = cap * raw / (cap + raw);
+  }
+  return total;
 }
 export const relicFraction = (stats: RelicBonuses | undefined, key: Bonus) => (stats?.[key] ?? 0) / 100;
