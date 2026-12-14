@@ -1,3 +1,4 @@
+import { routeName } from './difficulty';
 import { GameTip } from './GameTip';
 import './battle-layout.css';
 import { BookOpen, Pause, Skull, Sparkles, Swords } from 'lucide-react';
@@ -7,7 +8,7 @@ import { HEROES, heroBuild, heroEffect, readHeroBuild } from './heroes';
 import { useEffect, useRef, useState } from 'react';
 import { Engine, H, W, ROWS, setRows, PERKS, PERK_RARITY, ATTACK_NAMES, LESSONS, makeRoom, NODE_KINDS, perkOptions, type Hud, type RoomSpec } from './engine';
 import { sfx, unlockAudio } from './sfx';
-import { rollRoom, finishFloor, biomeOf, BIOMES, MAX_OPEN_HORIZON, lawsOf, LAWS, contractEvent, schoolPower, SCHOOLS, type Roll, heroStats, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward, type RunSave, type PendingRoom, isAtlas, ROUTES, JUNCTION_REWARD, type Biome } from './model';
+import { rollRoom, finishFloor, biomeOf, BIOMES, lawsOf, LAWS, contractEvent, schoolPower, SCHOOLS, type Roll, heroStats, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward, type RunSave, type PendingRoom, routeUnlocked, JUNCTION_REWARD, type Biome } from './model';
 import { skinOf, ENGRAVINGS } from './model';
 import { milestones, collectNotices } from './notices';
 
@@ -45,7 +46,10 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   const roll = useRef<Roll | null>(null);
   const [startingMaxHorizon] = useState(p.maxHorizon);
   const [horizon] = useState(training ? trainingHorizon ?? p.horizon : resume?.h ?? p.horizon);
-  const [route] = useState(() => !training && isAtlas(horizon) ? resume ? resume.route ?? 'standard' : p.route : 'standard');
+  const [route] = useState(() => training ? 'standard' : resume ? resume.route ?? 'standard'
+    : routeUnlocked(p, p.route, horizon) ? p.route : 'standard');
+  const nextRoute = route === 'standard' ? 'heroic' : route === 'heroic' ? 'epic' : null;
+  const [nextWasOpen] = useState(() => !!nextRoute && routeUnlocked(p, nextRoute, horizon));
   const [seed] = useState(() => resume?.seed ?? (Math.random() * 2 ** 32) >>> 0);
   const biome = biomeOf(horizon); const B = BIOMES[biome]; const laws = lawsOf(horizon);
   const legacyCombat = !training && !!resume && resume.combatVersion !== 2;
@@ -111,7 +115,6 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
         const seenBefore = !!p.flags[B.seen]; p.flags[B.seen] = true;
         const cn = contractEvent(p, { wallKills: e.wallKills, boss: biome, seenBefore, flaskUsed: e.flaskUsed });
         if (cn) reward.notes.push(cn);
-        if (p.horizon === p.maxHorizon && p.maxHorizon < MAX_OPEN_HORIZON) { p.maxHorizon++; p.horizon = p.maxHorizon; }
         collectNotices(p, previous); saveProfile(p);
         setTotal(reward); setOv({ k: 'end', win: true });
       },
@@ -214,6 +217,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   const restPerk = () => offer(6);
   const restHealAmount = Math.round(hud.max * .30 * (1 + relicFraction(battleStats.relic, 'heal')));
   const openedFloor = p.maxHorizon > startingMaxHorizon;
+  const openedRoute = !nextWasOpen && nextRoute && routeUnlocked(p, nextRoute, horizon) ? nextRoute : null;
   const hpPct = (hud.hp / hud.max) * 100;
   const riskText = hpPct <= 50 ? 'Мало здоровья: лучше выбрать привал.' : hud.flask > 0 ? 'Прибереги зелье на вторую волну.' : 'Фляга пуста — береги здоровье.';
   const kind = node === 6 && junction.current === 'elite' ? 'elite' : NODE_KINDS[node - 1];
@@ -231,7 +235,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
           </div>
           <div className="mt-1 flex justify-between gap-2 text-[11px] text-[#a59d92]">
             <span className="truncate">{training ? 'Тренировка' : `${node}/9 · ${roomName || NODE_LABEL[kind]}`}</span>
-            <span className="truncate text-right">{route === 'standard' ? `Этаж ${horizon}` : ROUTES[route].name}{laws.length ? ` · ${laws.map((l) => LAWS[l].name).join(', ')}` : ''}</span>
+            <span className="truncate text-right">{route === 'standard' ? `Этаж ${horizon}` : `Этаж ${horizon} · ${routeName(route)}`}{laws.length ? ` · ${laws.map((l) => LAWS[l].name).join(', ')}` : ''}</span>
           </div>
         </div>
         <div role="img" aria-label={`${hero.name}, ранг ${build.rank}: ${hero.skill}`} data-active={hud.ability?.active ?? false}
@@ -326,6 +330,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
                 {training ? (ov.win ? `${BIOMES[biome].boss} повержен(а)` : 'Тренировка окончена') : ov.win ? 'Победа!' : 'Поражение'}
               </h2>
               {!training && <p className="mt-1 text-sm text-[#cbbdaf]">{ov.win ? (openedFloor ? `Открыт этаж ${p.maxHorizon}` : `Этаж ${horizon} пройден`) : `${node - 1} из 9 комнат пройдено · добыча не начислена`}</p>}
+              {!training && ov.win && openedRoute && <p className="mt-1 text-xs text-[#f2ce93]">Открыт режим «{routeName(openedRoute)}» · этаж {horizon}</p>}
               {!ov.win && ov.src && LESSONS[ov.src] && <div className="mt-3 rounded-md border border-[#804b41] bg-[#2d2022] px-3 py-2 text-sm">
                 <b className="text-[#ffad98]">{ATTACK_NAMES[ov.src]}</b><p className="mt-1 text-[#e5ccc3]">{LESSONS[ov.src]}</p>
               </div>}

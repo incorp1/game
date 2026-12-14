@@ -1,3 +1,4 @@
+import { routeName } from './difficulty';
 import { GameTip } from './GameTip';
 import RelicVault from './RelicVault';
 import { Gem as RelicGem } from 'lucide-react';
@@ -7,7 +8,7 @@ import { AbilityIcon } from './AbilityIcon';
 import HeroRoster from './HeroRoster';
 import { NoticeContext, NoticeMark } from './NoticeMark';
 import { collectNotices, milestones } from './notices';
-import { HEROES, heroArt, readHeroBuild } from './heroes';
+import { HEROES, heroArt } from './heroes';
 import * as Dialog from '@radix-ui/react-dialog';
 import './inventory.css';
 import './camp-layout.css';
@@ -15,7 +16,7 @@ import './talents.css';
 import { ArrowDownWideNarrow, ChevronLeft, ChevronRight, Clock3, Wind, Zap, Crosshair, Gift, Grid2X2, Heart, Layers, Lock, Shield, Sparkles, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import {
-  ROUTES, TROPHY_DROP, TROPHY_GUARANTEE, trophyOwned, GEAR_SETS, equippedSets, ROUTE_BOSS_BONUS, type Biome, type Route,  BASES, SLOTS, SLOT_NAMES, SLOT_PROPS, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
+  ROUTES, routeUnlocked, TROPHY_DROP, TROPHY_GUARANTEE, trophyOwned, GEAR_SETS, equippedSets, ROUTE_BOSS_BONUS, type Biome, type Route,  BASES, SLOTS, SLOT_NAMES, SLOT_PROPS, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
   reforgeItem, REFORGE_COST, unlockRelic, RELIC_UPGRADE, setInscription, NAMED_FX, SCHOOLS, SCHOOL_IDS, schoolPower, BOOK_STUDY, SUPPLY_COST, SEAL_FLOOR, CONTRACTS, lawsOf, LAWS, isAtlas, JUNCTION_REWARD, ORE_DROP, BOSS_DUST, ELITE_SCROLL_CHANCE, bossScrollChance, type School, buyScroll, buySeal, temper, temperCost, fuseItem, fuseAllItems, fusionCopies, fusionRecipes, compareGearByRarity, disassemble, dustValue, DUST_CHANCE,
   sharpInfo, sharpen, bookUpgrade, bookUpgradeCost, bookBind, setBranch, notch, NOTCH, TALENTS, TALENT_IDS, TALENT_RARITIES, talentPrice, talentBonus, talentFloor, talentPool, trainTalent, type Talent,
   saveProfile, importProfile, newProfile, replaceProfile, biomeOf, BIOMES, MAX_OPEN_HORIZON, type Profile, type Item, type PropKey, type Err, type Slot,
@@ -99,7 +100,6 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
   };
   const openNotice = (notice: (typeof queued)[number]) => {
     if (!notice.tab) return;
-    if (notice.key === 'atlas' && !isAtlas(p.horizon)) { p.horizon = 13; saveProfile(p); }
     if (notice.key.startsWith('skin:')) setShopPage('skins');
     setAvatarPage(null);
     openTab(notice.tab);
@@ -220,23 +220,30 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
 
 function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
   const saved = p.run, area = biomeOf(p.horizon), zone = BIOMES[area];
-  const laws = lawsOf(p.horizon), advanced = isAtlas(p.horizon);
-  const route = advanced ? p.route : 'standard';
+  const laws = lawsOf(p.horizon);
+  const route = routeUnlocked(p, p.route, p.horizon) ? p.route : 'standard';
   const selected = ROUTES[route];
-  const selectFloor = (h: number) => act(() => { p.horizon = h; return null; }, '');
+  const bonus = ROUTE_BOSS_BONUS[route];
+  const requirement = !routeUnlocked(p, 'heroic', p.horizon) ? `Героический: пройди этаж ${p.horizon} на обычном.`
+    : !routeUnlocked(p, 'epic', p.horizon) ? `Эпический: пройди этаж ${p.horizon} на героическом.` : null;
+  const selectFloor = (h: number) => act(() => {
+    p.horizon = h;
+    if (!routeUnlocked(p, p.route, h)) p.route = 'standard';
+    return null;
+  }, '');
   const startNew = () => {
     if (!saved) { onStart(false); return; }
-    if (window.confirm('Начать новый поход? Текущий поход завершится, но добыча останется.')) {
+    if (window.confirm('Начать новый поход? Текущий поход завершится, а добыча этого похода не будет начислена.')) {
       act(() => { p.run = null; onStart(false); return null; });
     }
   };
   return <>
     {saved && <section className="saved-expedition">
-      <div><h2 className="font-display">Поход в процессе</h2><p>Этаж {saved.h} · комната {saved.node}/9 · {HEROES[readHeroBuild(saved.hero).id].short}</p></div>
+      <div><h2 className="font-display">Поход в процессе</h2><p>Этаж {saved.h} · {routeName(saved.route ?? 'standard')} · комната {saved.node}/9</p></div>
       <button className="btn-primary" onClick={() => onStart(false, true)}>Продолжить</button>
     </section>}
     <section className="expedition" aria-label="Новый поход">
-      <LootSheet area={area} depth={p.horizon} />
+      <LootSheet area={area} depth={p.horizon} route={route} />
       <div className="expedition-hero">
         <img src={`./assets/spr/${{ salt: 'bull', archive: 'mother', bronze: 'bell' }[area]}.png`} alt="" />
         <p>{zone.name}</p><h1 className="font-display">Этаж {p.horizon}</h1><small>9 комнат · {zone.boss}</small>
@@ -247,23 +254,23 @@ function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
         <button aria-label="Следующий этаж" disabled={p.horizon >= p.maxHorizon} onClick={() => selectFloor(p.horizon + 1)}><ChevronRight size={20} /></button>
       </div>
       <div className="expedition-route" data-notice-keys="atlas">
-        <div className="expedition-caption"><h2>Сложность</h2>{!advanced && <small>Другие маршруты с этажа 13</small>}</div>
+        <div className="expedition-caption"><h2>Сложность</h2></div>
         <div className="route-options" role="group" aria-label="Сложность похода">
           {(Object.keys(ROUTES) as Route[]).map((id, index) => {
-            const locked = !advanced && id !== 'standard';
+            const locked = !routeUnlocked(p, id, p.horizon);
+            const cleared = p.routeClears[id].includes(p.horizon) || id === 'standard' && p.horizon < p.maxHorizon;
             return <button key={id} type="button" disabled={locked} aria-pressed={route === id}
               onClick={() => act(() => { p.route = id; return null; }, '')}>
               <span className="route-option-name">{locked ? <Lock size={12} aria-hidden="true" /> : <span className="route-rank" aria-hidden="true">{'▮'.repeat(index + 1)}</span>}{ROUTES[id].name}</span>
-              <small>{(['Низкий риск', 'Средний риск', 'Высокий риск'] as const)[index]}</small>
-              <small>{index === 0 ? 'Базовая добыча' : `+${ROUTE_BOSS_BONUS[id].ore} руды · +${ROUTE_BOSS_BONUS[id].dust} пыли`}</small>
+              <small>{locked ? 'Закрыт' : cleared ? '✓ Пройден' : id === 'standard' ? 'Базовая добыча' : 'Больше добычи'}</small>
             </button>;
           })}
         </div>
         <div className="route-summary" aria-live="polite">
           <span><TriangleAlert size={13} aria-hidden="true" /><b>Риск</b>{selected.risk}</span>
-          <strong><Gift size={13} aria-hidden="true" /><b>Награда</b>{selected.reward}</strong>
+          <strong><Gift size={13} aria-hidden="true" /><b>Награда</b>{route === 'standard' ? 'Базовая добыча' : `За босса: +${bonus.coins} монет · +${bonus.ore} руды · +${bonus.dust} пыли`}</strong>
         </div>
-        {!advanced && isAtlas(p.maxHorizon) && <button className="atlas-jump" onClick={() => selectFloor(13)}>К маршрутам · этаж 13 ›</button>}
+        {requirement && <p className="mt-1 text-[11px] text-[#cbbdaf]">{requirement}</p>}
       </div>
       {laws.length > 0 && <div className="expedition-laws game-info-row"><span>{laws.map((id) => LAWS[id].name).join(' · ')}</span><GameTip label="Как действуют законы этажа">{laws.map((id) => <p key={id}><b>{LAWS[id].name}:</b> {LAWS[id].desc}</p>)}</GameTip></div>}
       <button className={saved ? 'btn-sec w-full' : 'btn-primary w-full'} onClick={startNew}>{saved ? 'Начать новый поход' : 'В бой'}</button>
@@ -273,14 +280,14 @@ function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
   </>;
 }
 
-function LootSheet({ area, depth }: { area: Biome; depth: number }) {
+function LootSheet({ area, depth, route }: { area: Biome; depth: number; route: Route }) {
   return <Dialog.Root>
     <Dialog.Trigger className="expedition-loot" aria-label="Добыча на этаже" title="Добыча"><Gift size={19} aria-hidden="true" /></Dialog.Trigger>
     <Dialog.Portal><Dialog.Overlay className="inv-overlay" />
       <Dialog.Content className="inv-sheet">
-        <div className="inv-sheet-head"><Dialog.Title className="font-display">Добыча · этаж {depth}</Dialog.Title><Dialog.Close className="btn-sec" aria-label="Закрыть добычу">×</Dialog.Close></div>
+        <div className="inv-sheet-head"><Dialog.Title className="font-display">Добыча · этаж {depth} · {ROUTES[route].name}</Dialog.Title><Dialog.Close className="btn-sec" aria-label="Закрыть добычу">×</Dialog.Close></div>
         <Dialog.Description className="sr-only">Награды и шансы выпадения на выбранном этаже</Dialog.Description>
-        <div className="inv-sheet-scroll"><DropTable b={area} depth={depth} /></div>
+        <div className="inv-sheet-scroll"><DropTable b={area} depth={depth} route={route} /></div>
       </Dialog.Content>
     </Dialog.Portal>
   </Dialog.Root>;
@@ -833,7 +840,7 @@ function TrophyGuide({ p, biome }: { p: Profile; biome: Biome }) {
     <p>{b.boss} · {b.name}</p>
     <p className="text-[#ece6da]">{NAMED_FX[b.named][0][2]}</p>
     {trophyOwned(p, biome) ? <p className="text-[#a5e4ad]">Трофей получен.</p> : <>
-      <p>Шанс за победу: {TROPHY_DROP.standard * 100}% обычно, {TROPHY_DROP.ricochet * 100}% в «Каменном эхе», {TROPHY_DROP.siege * 100}% в «Осаде».</p>
+      <p>Шанс за победу: {TROPHY_DROP.standard * 100}% на обычном, {TROPHY_DROP.heroic * 100}% на героическом, {TROPHY_DROP.epic * 100}% на эпическом.</p>
       <p>Гарантия: {Math.min(p[b.pity], TROPHY_GUARANTEE)}/{TROPHY_GUARANTEE} побед над этим боссом.</p>
     </>}
   </div>;
@@ -878,14 +885,15 @@ function BestiaryTab({ p, onStart, hunt }: { p: Profile; onStart: Start; hunt?: 
   </>);
 }
 
-function DropTable({ b, depth }: { b: ReturnType<typeof biomeOf>; depth: number }) {
+function DropTable({ b, depth, route }: { b: ReturnType<typeof biomeOf>; depth: number; route: Route }) {
+  const bonus = ROUTE_BOSS_BONUS[route];
   const [open, setOpen] = useState(true); const B = BIOMES[b];
   const bossImg = { salt: 'bull', archive: 'mother', bronze: 'bell' }[b]; const eliteImg = { salt: 'watcher', archive: 'root', bronze: 'copper' }[b];
   type Pair = [string, string][];
   const rows: [string, string, Pair, Pair][] = [
     ['salt', 'за врага', [], [['coin', '2 · до 80%'], ['ore', `до ${ORE_DROP.mobChance * 100}%`], ['tab-gear', 'до 2%']]],
     [eliteImg, '×2', [['ore', String(ORE_DROP.elite)]], [['scroll', `${Math.round(ELITE_SCROLL_CHANCE * 100)}%`], ['coin', '15 · 80%'], ['tab-gear', '25%'], ['page', '25%']]],
-    [bossImg, '👑', [['coin', '70'], ['ore', String(ORE_DROP.boss)], ['dust', String(BOSS_DUST)], ['page', '1'], ['tab-gear', '1']], [['scroll', `${Math.round(bossScrollChance(depth) * 100)}%`], ['tab-gear', `${TROPHY_DROP.standard * 100}–${TROPHY_DROP.siege * 100}% ★`], ['tab-school', '10%']]],
+    [bossImg, '👑', [['coin', String(70 + bonus.coins)], ['ore', String(ORE_DROP.boss + bonus.ore)], ['dust', String(BOSS_DUST + bonus.dust)], ['page', String(1 + bonus.pages + Math.min(4, Math.floor(depth / 10)))], ['tab-gear', '1']], [['scroll', `${Math.round(bossScrollChance(depth, route) * 100)}%`], ['tab-gear', `${TROPHY_DROP[route] * 100}% ★`], ['tab-school', '10%']]],
   ];
   return (
     <Card>
@@ -905,7 +913,6 @@ function DropTable({ b, depth }: { b: ReturnType<typeof biomeOf>; depth: number 
         <p className="px-1 font-semibold text-[#f2ce93]">Добыча начисляется после победы над боссом этажа.</p>
         <p className="px-1 text-[#cbbdaf]">В больших волнах шанс на врага ниже: средняя добыча за комнату не меняется.</p>
         <p className="px-1 py-2 text-[#cbbdaf]"><b className="text-[#f2ce93]">Развилка · за победу:</b> {JUNCTION_REWARD.coins} монет, {JUNCTION_REWARD.ore} руды, {Math.round(JUNCTION_REWARD.scrollChance * 100)}% на свиток. Вещь: {JUNCTION_REWARD.gearChance - JUNCTION_REWARD.epicChance}% редкая, {JUNCTION_REWARD.epicChance}% эпическая.</p>
-        {isAtlas(depth) && <p className="px-1 text-[#cbbdaf]">За босса: «Каменное эхо» +{ROUTE_BOSS_BONUS.ricochet.ore} руды и +{ROUTE_BOSS_BONUS.ricochet.dust} пыли, «Осада» +{ROUTE_BOSS_BONUS.siege.ore} руды и +{ROUTE_BOSS_BONUS.siege.dust} пыли.</p>}
         <div className="grid grid-cols-[auto_repeat(4,1fr)] gap-x-1 gap-y-0.5 rounded bg-[#27232b] p-1.5 text-center text-[11px]">
           <span />{[0, 1, 2, 3].map((q) => <span key={q} className="mx-auto h-2.5 w-2.5 rounded-sm" style={{ background: Q_COLORS[q] }} />)}
           {([['salt', [70, 25, 4.8, 0.2]], [eliteImg, [35, 45, 18, 2]], [bossImg, [0, 60, 35, 5]]] as [string, number[]][]).map(([im, v]) => (<>

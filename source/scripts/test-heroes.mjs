@@ -8,11 +8,12 @@ import { fileURLToPath } from 'node:url';
 
 const out = mkdtempSync(join(tmpdir(), 'kpm-heroes-'));
 const root = fileURLToPath(new URL('..', import.meta.url));
-let game, roster, relicModule, Engine, makeRoom, milestones, collectNotices, perkOptions, missRate, evadeRate, PERKS;
+let game, roster, relicModule, combatBalance, Engine, makeRoom, milestones, collectNotices, perkOptions, missRate, evadeRate, PERKS;
 try {
   const result = spawnSync(process.execPath, ['node_modules/typescript/bin/tsc', 'src/game/model.ts', 'src/game/engine.ts', 'src/game/notices.ts', '--target', 'ES2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out], { cwd: root, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   game = (await import(join(out, 'model.js'))).default;
+  ({ combatBalance } = (await import(join(out, 'difficulty.js'))).default);
   roster = (await import(join(out, 'heroes.js'))).default;
   relicModule = (await import(join(out, 'relics.js'))).default;
   ({ Engine, makeRoom, perkOptions, missRate, evadeRate, PERKS } = (await import(join(out, 'engine.js'))).default);
@@ -522,6 +523,7 @@ const enemy = (type = 'watcher', x = 2, y = 6) => ({ type, x, y, r: 0.5, st: 'po
 function arena(e, x, y, pillars = []) {
   const hits = [];
   const eng = Object.assign(Object.create(Engine.prototype), {
+    balance: combatBalance(),
     enemies: [e], pillars, hero: { x, y, inv: 0 }, contactCd: 0, fx: [], impacts: [],
     hurt: (damage, source) => hits.push([damage, source]),
   });
@@ -692,6 +694,7 @@ test('Открытия сохраняются, но уведомления о т
 
 test('Сила и Запас сил дают 5% и не начисляются повторно', () => {
   const engine = Object.assign(Object.create(Engine.prototype), {
+    balance: combatBalance(),
     stats: { dmg: 40 }, hero: { hp: 80, max: 120 }, perks: new Set(),
   });
   engine.addPerk('force'); engine.addPerk('vitality'); engine.addPerk('vitality');
@@ -947,4 +950,82 @@ test('Баланс на всех этажах: уклонение, точнос�
   }
   p.items.find(i => i.id === 'set2').set = 'shade';
   assert.equal(game.heroStats(p).critPower, 2.05);
+});
+
+
+test('Этаж 10: победа на том же этаже открывает следующий режим, но не соседний этаж', () => {
+  const p = newProfile();
+  p.horizon = p.maxHorizon = 10;
+  game.bindRng(p);
+  const win = (route, h = 10) => {
+    const boss = rollRoom(p, 'boss', 1, 9, game.biomeOf(h), false, h, route);
+    p.run = { route, h, node: 9, roll: boss, total: emptyReward() };
+    assert.ok(game.finishFloor(p, boss, 1, 'marksman', h));
+    assert.equal(game.finishFloor(p, boss, 1, 'marksman', h), null);
+  };
+  assert.equal(game.routeUnlocked(p, 'heroic', 10), false);
+  assert.equal(game.routeUnlocked(p, 'epic', 10), false);
+  win('standard');
+  assert.equal(p.maxHorizon, 11);
+  assert.ok(game.routeUnlocked(p, 'heroic', 10));
+  assert.equal(game.routeUnlocked(p, 'heroic', 11), false);
+  assert.equal(game.routeUnlocked(p, 'epic', 10), false);
+  win('heroic');
+  assert.equal(p.maxHorizon, 11);
+  assert.ok(game.routeUnlocked(p, 'epic', 10));
+  assert.equal(game.routeUnlocked(p, 'epic', 9), false);
+  assert.equal(game.routeUnlocked(p, 'epic', 11), false);
+  win('epic');
+  assert.deepEqual(importProfile(JSON.stringify(p)).routeClears, { standard: [10], heroic: [10], epic: [10] });
+});
+
+test('Старое сохранение сохраняет обычные этажи и маршрут начатого похода', () => {
+  const p = importProfile(JSON.stringify({ ...newProfile(), maxHorizon: 18, horizon: 16, route: 'siege', routeClears: undefined, run: { h: 16, route: 'siege', perks: [] } }));
+  assert.equal(p.route, 'standard');
+  assert.equal(p.run.route, 'siege');
+  assert.ok(game.routeUnlocked(p, 'heroic', 17));
+  assert.equal(game.routeUnlocked(p, 'heroic', 18), false);
+  assert.equal(game.routeUnlocked(p, 'epic', 17), false);
+});
+
+test('Награды босса возрастают, шансы свитка и трофея учитывают сложность', () => {
+  const routes = ['standard', 'heroic', 'epic'];
+  const p = newProfile();
+  p.flags.firstBook = true;
+  game.bindRng(p);
+  for (const depth of [1, 10, 25, 45, 99]) {
+    const rolls = routes.map((route) => rollRoom(p, 'boss', 1, 9, game.biomeOf(depth), false, depth, route));
+    assert.deepEqual(rolls.map(({ r }) => r.coins), [70, 100, 135]);
+    assert.deepEqual(rolls.map(({ r }) => r.ore), [4, 6, 9]);
+    assert.deepEqual(rolls.map(({ r }) => r.dust), [2, 3, 5]);
+    assert.deepEqual(rolls.map(({ r }) => r.xp), [75, 100, 130]);
+    assert.ok(game.bossScrollChance(depth, 'epic') > game.bossScrollChance(depth, 'heroic'));
+    assert.ok(game.bossScrollChance(depth, 'heroic') > game.bossScrollChance(depth));
+  }
+  assert.deepEqual(routes.map((route) => game.TROPHY_DROP[route]), [.04, .06, .09]);
+});
+
+test('Аура ровно у одного врага, переживает повторный вход, а у босса усиливает здоровье и защиту', () => {
+  const bossHP = [];
+  for (const route of ['standard', 'heroic', 'epic']) {
+    const b = combatBalance(route);
+    for (const depth of [1, 10, 25, 99]) for (const node of [1, 3, 6, 9]) {
+      const spec = makeRoom(node, depth, route, 42);
+      const spawn = () => {
+        const { eng } = arena(enemy(), 6, 14);
+        Object.assign(eng, { spec, roomRandom: () => .5,
+          waveIdx: 0, nextId: 0, enemies: [], laws: [], spawnPoint: () => ({ x: 6, y: 4 }) });
+        eng.prepareAura(spec);
+        for (const wave of spec.waves) { assert.ok(wave.length); eng.spawnWave(); }
+        return eng.enemies;
+      };
+      const enemies = spawn();
+      const aura = enemies.filter((e) => e.aura);
+      assert.equal(aura.length, route === 'standard' ? 0 : 1);
+      assert.deepEqual(spawn().map((e) => e.aura), enemies.map((e) => e.aura));
+      if (depth === 1 && node === 9) bossHP.push(enemies[0].hp / b.armor);
+    }
+  }
+  assert.ok(bossHP[1] / bossHP[0] > 1.49 && bossHP[1] / bossHP[0] < 1.52);
+  assert.ok(bossHP[2] / bossHP[0] > 1.98 && bossHP[2] / bossHP[0] < 2.01);
 });

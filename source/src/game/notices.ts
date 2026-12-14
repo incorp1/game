@@ -8,7 +8,7 @@ export function milestones(p: Profile): Notice[] {
   const result: Notice[] = [];
   const add = (key: string, title: string, detail: string, tab?: Notice['tab']) => result.push({ key, title, detail, tab });
   if (p.flags.forge) add('forge', 'Кузница открыта', 'Улучшай находки в «Кузнице» или разбирай их в «Инвентаре».', 'forge');
-  if (isAtlas(p.maxHorizon)) add('atlas', 'Открыты маршруты', 'Выбери этаж 13 или выше и сложность в карточке боя.', 'run');
+  if (isAtlas(p.maxHorizon)) add('atlas', 'Открыт Атлас', 'На этажах с 13-го действуют дополнительные законы.', 'run');
   for (const h of [5, 9]) if (p.maxHorizon >= h) add(`chapter:${h}`, BIOMES[biomeOf(h)].name, 'Новая глава доступна на вкладке «Бой».', 'run');
   for (const law of ['bell', 'draft'] as const) {
     const first = law === 'bell' ? 4 : 7;

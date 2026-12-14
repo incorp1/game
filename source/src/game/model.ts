@@ -85,13 +85,27 @@ export const skinOwned = (p: Profile, id: string) => id === SKINS[0].id || p.cos
 export const skinFeatOk = (p: Profile, s: Skin) => !s.feat || s.feat.cur(p) >= s.feat.need;
 export const trailOpen = skinOwned;
 export const collectionHp = (p: Profile) => SKINS.reduce((a, s) => a + (s.rar && skinOwned(p, s.id) ? s.rar * 2 : 0), 0);
-export type Route = 'standard' | 'ricochet' | 'siege';
-export const ROUTES = {
-  standard: { name: 'Обычный', risk: 'Знакомые комнаты', reward: 'Обычная добыча босса' },
-  ricochet: { name: 'Каменное эхо', risk: 'Стрелы врагов рикошетят дважды', reward: '+3 руды и +2 пыли за босса' },
-  siege: { name: 'Осада', risk: 'Переплётчик лечит врагов', reward: '+5 руды и +3 пыли за босса' },
-} as const;
-export interface RunSave { combatVersion?: 2; pending?: PendingRoom[]; inv?: number; flaskUsed?: boolean; wallKills?: number; schoolBuild?: { id: School; power: number; branch: string | null }; hero?: HeroBuild; heroFocus?: HeroId; junction?: 'elite' | 'rest'; route?: Route; seed?: number; h: number; node: number; cleared: boolean; perks: string[]; hp: number; max: number; flask: number; roll: Roll | null; total: Reward }
+import { ROUTE_BOSS_BONUS, TROPHY_DROP, relicDifficulty, type Route, type RunRoute } from './difficulty';
+export { ROUTES, ROUTE_BOSS_BONUS, TROPHY_DROP } from './difficulty';
+export type { Route } from './difficulty';
+
+export function routeUnlocked(p: Profile, route: Route, depth: number) {
+  if (!Number.isInteger(depth) || depth < 1 || depth > p.maxHorizon) return false;
+  if (route === 'standard') return true;
+  if (route === 'heroic') return depth < p.maxHorizon || p.routeClears.standard.includes(depth);
+  return p.routeClears.heroic.includes(depth);
+}
+
+function recordRouteClear(p: Profile, route: RunRoute, depth: number) {
+  if (route === 'ricochet' || route === 'siege') return;
+  if (!routeUnlocked(p, route, depth)) return;
+  if (!p.routeClears[route].includes(depth)) p.routeClears[route].push(depth);
+  if (route === 'standard' && depth === p.maxHorizon && depth < MAX_OPEN_HORIZON) {
+    p.maxHorizon++;
+    if (p.horizon === depth) p.horizon = p.maxHorizon;
+  }
+}
+export interface RunSave { combatVersion?: 2; pending?: PendingRoom[]; inv?: number; flaskUsed?: boolean; wallKills?: number; schoolBuild?: { id: School; power: number; branch: string | null }; hero?: HeroBuild; heroFocus?: HeroId; junction?: 'elite' | 'rest'; route?: RunRoute; seed?: number; h: number; node: number; cleared: boolean; perks: string[]; hp: number; max: number; flask: number; roll: Roll | null; total: Reward }
 
 export type School = 'mark' | 'echo' | 'watch';
 export const SCHOOL_IDS: School[] = ['mark', 'echo', 'watch'];
@@ -137,6 +151,7 @@ export interface Profile extends RelicState {
   horizon: number; bookRank?: number; branch?: string | null; notches?: number;
   pity: number; sharpFails: Record<string, number>;
   route: Route;
+  routeClears: Record<Route, number[]>;
   flaskLeft: boolean; shake: boolean; sound: boolean; chestAnimation: boolean;
   run?: RunSave | null; lastEnc?: string; trail: string; cosmetics: string[];
   pityBronze: number; books: Record<School, Book>; school: School;
@@ -189,7 +204,7 @@ export function newProfile(): Profile {
     coins: 0, ore: 0, dust: 0, scrolls: 0, seals: 0, pages: 0, maxHorizon: 1, pityArchive: 0,
     items: [], equip: { weapon: null, armor: null, boots: null, ring: null, amulet: null }, nextId: 1,
     horizon: 1, pity: 0, sharpFails: {},
-    route: 'standard',
+    route: 'standard', routeClears: { standard: [], heroic: [], epic: [] },
     flaskLeft: false, shake: true, sound: true, chestAnimation: true, trail: '#ece6da', cosmetics: [], run: null, pityBronze: 0,
     books: { mark: { rank: 0, branch: null, notches: 0 }, echo: { rank: 0, branch: null, notches: 0 }, watch: { rank: 0, branch: null, notches: 0 } },
     school: 'mark', contract: null, cProg: { biomes: [], school: 'mark' }, records: 0, patterns: [],
@@ -247,6 +262,16 @@ function migrate(p: Profile): Profile {
     return [id, Number.isFinite(level) ? Math.max(0, Math.min(TALENTS[id].max, Math.floor(level))) : 0];
   })) as Profile['attr'];
   p.maxHorizon = Math.max(p.maxHorizon || 1, p.horizon); p.flags = { ...d.flags, ...p.flags };
+  const savedClears = p.routeClears;
+  const cleanFloors = (values: unknown): number[] => Array.isArray(values)
+    ? [...new Set(values.filter((n): n is number => Number.isInteger(n) && n >= 1 && n <= Math.min(p.maxHorizon, MAX_OPEN_HORIZON)))] : [];
+  p.routeClears = { standard: cleanFloors(savedClears?.standard), heroic: [], epic: [] };
+  p.routeClears.heroic = cleanFloors(savedClears?.heroic).filter((depth) => routeUnlocked(p, 'heroic', depth));
+  p.routeClears.epic = cleanFloors(savedClears?.epic).filter((depth) => routeUnlocked(p, 'epic', depth));
+  if (p.route !== 'heroic' && p.route !== 'epic') p.route = 'standard';
+  if (!routeUnlocked(p, p.route, p.horizon)) p.route = 'standard';
+  if (p.run && !['standard', 'heroic', 'epic', 'ricochet', 'siege'].includes(p.run.route ?? 'standard')) p.run.route = 'standard';
+
   if (!p.books || !p.books.mark) {
     p.books = d.books; p.books.mark = { rank: p.bookRank ?? 0, branch: p.branch ?? null, notches: p.notches ?? 0 };
   }
@@ -258,7 +283,7 @@ function migrate(p: Profile): Profile {
     delete p.heroChestMisses;
   }
   p.notices = p.notices?.map((notice) => notice.key === 'atlas'
-    ? { ...notice, title: 'Открыты маршруты', detail: 'Выбери этаж 13 или выше и сложность в карточке боя.' }
+    ? { ...notice, title: 'Открыт Атлас', detail: 'На этажах с 13-го действуют дополнительные законы.' }
     : notice.key.startsWith('skin:') && notice.tab === 'hero'
     ? { ...notice, tab: 'shop', detail: 'Найди его в разделе «Облики стрел» на вкладке «Магазин».' }
     : notice);
@@ -459,9 +484,7 @@ export function genItem(p: Profile, row: keyof typeof QROWS, quality = rollQ(row
 }
 
 const setEpic = (set: GearSet) => ({ hunter: 'toll', guardian: 'regen', wanderer: 'pierce', shade: 'toll', mirage: 'regen' })[set];
-export const TROPHY_DROP = { standard: .04, ricochet: .05, siege: .06 } as const;
 export const TROPHY_GUARANTEE = 24;
-export const ROUTE_BOSS_BONUS = { standard: { ore: 0, dust: 0 }, ricochet: { ore: 3, dust: 2 }, siege: { ore: 5, dust: 3 } } as const;
 export interface Reward {
   coins: number; ore: number; scrolls: number; pages: number; dust?: number;
   relicDrops?: RelicDrop[];
@@ -488,15 +511,16 @@ export interface Roll {
 
 /** Предопределяет добычу комнаты на её границе (повторная попытка не перебрасывает). */
 export const MOB_COIN_CHANCE = 0.8;
-export const bossScrollChance = (depth: number) => depth >= 31 ? .65 : depth >= 13 ? .45 : .25;
+export const bossScrollChance = (depth: number, route: RunRoute = 'standard') => Math.min(.90, (depth >= 31 ? .65 : depth >= 13 ? .45 : .25) + ROUTE_BOSS_BONUS[route].scroll);
 export const ELITE_SCROLL_CHANCE = 0.42;
 export const BOSS_DUST = 2;
 export const ORE_DROP = { mobChance: 0.1, elite: 1, boss: 4 } as const;
 export const JUNCTION_REWARD = { coins: 20, ore: 2, scrollChance: 0.55, gearChance: 30, epicChance: 3 } as const;
 
-export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: number, node: number, biome: Biome, challenge = false, depth = p.horizon, route: Route = 'standard'): Roll {
+export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: number, node: number, biome: Biome, challenge = false, depth = p.horizon, route: RunRoute = 'standard'): Roll {
   const r = emptyReward(); const vis: DropVis[] = []; const eff: Roll['eff'] = {};
-  r.xp = kind === 'boss' ? 75 : 15;
+  const bonus = ROUTE_BOSS_BONUS[route];
+  r.xp = kind === 'boss' ? 75 + bonus.xp : 15;
   const killXp = (i: number) => Math.floor(r.xp * (i + 1) / kills) - Math.floor(r.xp * i / kills);
   const mobCoins = (amount: number) => rnd() < MOB_COIN_CHANCE ? amount : 0;
   if (kind === 'fight') {
@@ -531,10 +555,10 @@ export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: nu
     if (!p.flags.forge && !p.run?.pending?.some(({ roll }) => roll.eff.forge)) { eff.forge = true; r.notes.push('Открыты кузница и разбор'); }
   } else {
     const B = BIOMES[biome];
-    r.coins += 70; r.ore += ORE_DROP.boss; r.pages += 1;
-    r.ore += ROUTE_BOSS_BONUS[route].ore; r.dust = BOSS_DUST + ROUTE_BOSS_BONUS[route].dust;
+    r.coins = 70 + bonus.coins; r.ore = ORE_DROP.boss + bonus.ore;
+    r.pages = 1 + bonus.pages; r.dust = BOSS_DUST + bonus.dust;
     const advancedPages = Math.min(4, Math.floor(depth / 10));
-    r.scrolls += Number(rnd() < bossScrollChance(depth));
+    r.scrolls += Number(rnd() < bossScrollChance(depth, route));
     r.pages += advancedPages;
     const it = genItem(p, 'boss', undefined, biome); r.items.push(it);
     let top = it.q;
@@ -549,10 +573,10 @@ export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: nu
       if (p.books[learn].rank === 0) { eff.learn = learn; r.notes.push(`Навык «${SCHOOLS[learn].name}» изучен`); }
       else { r.pages += 3; r.notes.push(`Повторная книга «${SCHOOLS[learn].name}» → 3 страницы`); }
     }
-    vis.push({ coins: 70, ore: r.ore, xp: r.xp, item: top, extra: 'dust' });
+    vis.push({ coins: r.coins, ore: r.ore, xp: r.xp, item: top, extra: 'dust' });
   }
   const enc = `${Date.now().toString(36)}-${Math.floor(rnd() * 1e9).toString(36)}`;
-  const difficulty = route === 'siege' ? 2 : route === 'standard' ? 0 : 1;
+  const difficulty = relicDifficulty(route);
   for (let i = 0; i < vis.length; i++) {
     const drop = rollRelicDrop(p, depth, kind, kills, difficulty, rnd, !challenge || i === vis.length - 1);
     if (drop) { vis[i].relic = drop; (r.relicDrops ??= []).push(drop); }
@@ -579,6 +603,7 @@ export function finishFloor(p: Profile, boss: Roll, kills: number, hero: HeroId,
   const xp = Math.floor(total.xp * relicFraction(relic, 'xp'));
   total.coins += coins; p.coins += coins;
   total.xp += xp; addXp(p, xp);
+  recordRouteClear(p, run.route ?? 'standard', depth);
   p.run = null;
   return total;
 }

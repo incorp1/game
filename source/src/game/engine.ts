@@ -1,6 +1,7 @@
+import { combatBalance, type RunRoute } from './difficulty';
 import { HeroAbility, HEROES, HERO_IDS, STARTER, type HeroBuild } from './heroes';
 // Боевой движок: один 2D-холст, мир 12×16 клеток, фиксированный шаг 1/30 с.
-import { dmgMulH, hpMul, BIOMES, biomeOf, lawsOf, Q_COLORS, type HeroStats, type DropVis, type Biome, type Law, type Route } from './model';
+import { dmgMulH, hpMul, BIOMES, biomeOf, lawsOf, Q_COLORS, type HeroStats, type DropVis, type Biome, type Law } from './model';
 import { sfx } from './sfx';
 import { RELIC_BY_ID, RELIC_RARITIES, relicFraction } from './relics';
 
@@ -92,10 +93,11 @@ export interface RoomSpec {
   challenge?: true;
   challengeVersion?: 2;
   kind: 'fight' | 'elite' | 'boss'; node: number; horizon: number;
-  waves: { type: EType; mod?: 'echo' | 'sealed'; x?: number; y?: number }[][]; pillars: Rect[]; route?: Route; seed?: number; name?: string;
+  waves: { type: EType; mod?: 'echo' | 'sealed'; x?: number; y?: number }[][]; pillars: Rect[]; route?: RunRoute; seed?: number; name?: string;
 }
 
 interface Enemy {
+  aura?: boolean;
   id: number; type: EType; x: number; y: number; r: number; hp: number; max: number;
   windup?: number; dashEnd?: number; spawnTime?: number; st: 'spawn' | 'pos' | 'sig' | 'atk' | 'rec' | 'stun'; t: number; cd: number;
   fx: number; fy: number; dash: number; mod?: 'echo' | 'sealed'; elite: boolean;
@@ -303,6 +305,7 @@ export class Engine {
   startRoom(spec: RoomSpec) {
     loadRoomSprites(spec, this.ability.build);
     this.ability.reset();
+    this.prepareAura(spec);
     this.spec = spec; this.contactCd = 0; this.hudLast = undefined; this.roomRandom = rng(spec.seed ?? 1); this.aimEnemy = null; this.aimReady = false; this.shakeT = 0; this.releaseT = 0; this.pillars = spec.pillars.map((p) => ({ ...p }));
     this.nova = []; this.impacts = []; this.enemies = []; this.arrows = []; this.shots = []; this.hazards = []; this.fx = [];
     this.tempoReady = false; this.tempoCd = 0;
@@ -316,23 +319,35 @@ export class Engine {
     this.running = true; this.schedule();
   }
 
+  private auraIndex = -1;
+  private balance = combatBalance();
+
+  private prepareAura(spec: RoomSpec) {
+    this.balance = combatBalance(spec.route);
+    const count = spec.waves.reduce((total, wave) => total + wave.length, 0);
+    this.auraIndex = this.balance.auraHp > 1 && count > 0
+      ? Math.floor(rng(((spec.seed ?? 1) ^ 0x9e3779b9) >>> 0)() * count) : -1;
+  }
+
   private spawnWave() {
     const wave = this.spec.waves[this.waveIdx]; if (!wave) return;
     const h = this.spec.horizon;
-    for (const w of wave) {
+    for (const [index, w] of wave.entries()) {
+      const aura = this.auraIndex === index;
       const elite = !!w.mod;
-      const r = w.type === 'bull' ? 0.7 : w.type === 'mother' || w.type === 'bell' ? 0.85 : elite ? 0.45 : 0.36;
+      const r = (w.type === 'bull' ? 0.7 : w.type === 'mother' || w.type === 'bell' ? 0.85 : elite ? 0.45 : 0.36) * (aura ? this.balance.radius : 1);
       const point = this.spawnPoint(r, w.x ?? (isBoss(w.type) ? COLS / 2 : undefined), w.y ?? (isBoss(w.type) ? 3.4 : undefined));
       if (!point) continue;
       const { x, y } = point;
       const base = { salt: 60, moth: 45, watcher: 90, root: 75, binder: 60, bull: 960, mother: 880, copper: 80, bell: 1040 }[w.type];
-      const max = Math.round(base * hpMul(h) * (this.spec.challengeVersion === 2 ? (elite ? 3 : 1.15) : elite ? (this.spec.challenge ? 2.15 : 2.5) : 1));
+      const max = Math.round(this.balance.hp * (aura ? this.balance.auraHp : 1) * base * hpMul(h) * (this.spec.challengeVersion === 2 ? (elite ? 3 : 1.15) : elite ? (this.spec.challenge ? 2.15 : 2.5) : 1));
       this.enemies.push({
-        id: this.nextId++, type: w.type, x, y, r, hp: max, max,
+        id: this.nextId++, type: w.type, x, y, r, hp: max, max, aura,
         st: 'spawn', t: this.laws.includes('bell') ? 3 : 1, spawnTime: this.laws.includes('bell') ? 3 : 1, cd: (w.type === 'copper' ? 2.4 : 1) + this.roomRandom(), fx: 0, fy: 1, dash: 0, mod: w.mod, elite, shield: this.spec.challengeVersion === 2 && w.mod === 'sealed' ? 25 : 0, attacks: 0,
         marks: 0, dot: 0, dotT: 0, charges: 0, back: false, ax: 0, ay: 0, hitHero: false, slow: 0, link: 0,
       });
     }
+    this.auraIndex -= wave.length;
     this.waveIdx++;
   }
 
@@ -744,7 +759,7 @@ export class Engine {
       if (this.sound) sfx(e.shield <= 0 ? 'break' : 'block');
       if (e.shield <= 0) this.burst(e.x, e.y, '#a8d7fb', 4);
     }
-    e.hp -= dmg;
+    e.hp -= dmg * (e.aura ? this.balance.armor : 1);
     if (dmg > 0) {
       e.flash = 0.10;
       this.addFx(e.x, e.y - 0.6, `${Math.max(1, Math.round(dmg))}`, crit ? '#f2b544' : '#ece6da');
@@ -830,7 +845,7 @@ export class Engine {
     for (const e of this.enemies) {
       if (e.st === 'spawn' || e.st === 'stun' || e.st === 'atk') continue;
       if (dist(h.x, h.y, e.x, e.y) > e.r + HERO_RADIUS || !this.los(e.x, e.y, h.x, h.y)) continue;
-      const boss = isBoss(e.type), damage = boss ? 12 : e.elite ? 8 : 6;
+      const boss = isBoss(e.type), damage = (boss ? 12 : e.elite ? 8 : 6) * this.balance.damage * (e.aura ? this.balance.auraDamage : 1);
       if (damage > raw) { raw = damage; src = boss ? 'bossContact' : 'contact'; }
     }
     if (raw) { this.hurt(raw, src); this.contactCd = 1.1; }
@@ -849,9 +864,9 @@ export class Engine {
       const e = enemies[i];
       if (e.dotT > 0) { e.dotT -= dt; this.damageEnemyQuiet(e, (e.dot / 3) * dt); if (e.hp <= 0) continue; }
       if (e.st !== 'pos') this.freeEnemy(e);
-      e.t -= dt; e.cd -= dt; e.flash = Math.max(0, (e.flash ?? 0) - dt);
+      e.t -= dt; e.cd -= dt / (e.aura ? this.balance.cooldown : 1); e.flash = Math.max(0, (e.flash ?? 0) - dt);
       const dx = h.x - e.x, dy = h.y - e.y, d = Math.hypot(dx, dy) || 1;
-      const em = this.spec.horizon && e.elite ? 1.2 : 1;
+      const em = this.attackMultiplier(e) * (this.spec.horizon && e.elite ? 1.2 : 1);
       switch (e.st) {
         case 'spawn': if (e.t <= 0) { e.st = 'pos'; } break;
         case 'stun': if (e.t <= 0) { e.st = 'rec'; e.t = 0.4; } break;
@@ -864,20 +879,31 @@ export class Engine {
       }
     }
   }
-  private damageEnemyQuiet(e: Enemy, v: number) { e.hp -= v; if (e.hp <= 0) this.damageEnemy(e, 0); }
+  private damageEnemyQuiet(e: Enemy, v: number) { e.hp -= v * (e.aura ? this.balance.armor : 1); if (e.hp <= 0) this.damageEnemy(e, 0); }
+
+  private attackMultiplier(e: Enemy) {
+    return this.balance.damage * (e.aura ? this.balance.auraDamage : 1);
+  }
+
+  private movementMultiplier(e: Enemy) {
+    return this.balance.speed * (e.aura ? this.balance.auraSpeed : 1);
+  }
 
   private position(e: Enemy, nx: number, ny: number, d: number, dt: number) {
     const { x: hx, y: hy } = this.hero;
     const sight = this.los(e.x, e.y, hx, hy);
-    const chase = (speed: number) => this.steer(e, hx, hy, speed, dt);
-    const drift = (dx: number, dy: number, speed: number) => this.steer(e, e.x + dx * 1.65, e.y + dy * 1.65, speed, dt);
+    const move = this.movementMultiplier(e);
+    const am = this.attackMultiplier(e);
+    const area = e.aura ? this.balance.hazard : 1;
+    const chase = (speed: number) => this.steer(e, hx, hy, speed * move, dt);
+    const drift = (dx: number, dy: number, speed: number) => this.steer(e, e.x + dx * 1.65, e.y + dy * 1.65, speed * move, dt);
     const sig = (t: number) => { e.st = 'sig'; e.t = e.windup = t; e.attacks++; };
     switch (e.type) {
       case 'salt':
         if (d > 1.1 || !sight) chase(2.3);
-        if (sight && d < 1.4 && e.cd <= 0) {
+        if (sight && d < 1.4 * area && e.cd <= 0) {
           e.fx = nx; e.fy = ny; sig(0.6);
-          this.hazards.push({ kind: 'arc', x: e.x, y: e.y, r: 1.5, dir: Math.atan2(ny, nx), half: 1.05, t: 0.6, dmg: 18, src: 'salt' });
+          this.hazards.push({ kind: 'arc', x: e.x, y: e.y, r: 1.5 * area, dir: Math.atan2(ny, nx), half: 1.05, t: 0.6, dmg: 18 * am, src: 'salt' });
         }
         break;
       case 'moth': {
@@ -901,8 +927,8 @@ export class Engine {
         else drift(Math.cos(e.id + performance.now() / 900), Math.sin(e.id + performance.now() / 1100), 0.55);
         if (e.cd <= 0) {
           e.attacks++; e.cd = 4;
-          this.hazards.push({ kind: 'circle', x: this.hero.x, y: this.hero.y, r: 0.8, dir: 0, half: 0, t: 1, dmg: 20, src: 'root' });
-          this.afterAttack(e, { kind: 'circle', x: this.hero.x, y: this.hero.y, r: 0.8, dir: 0, half: 0, t: 1, dmg: 20, src: 'root' });
+          this.hazards.push({ kind: 'circle', x: this.hero.x, y: this.hero.y, r: 0.8 * area, dir: 0, half: 0, t: 1, dmg: 20 * am, src: 'root' });
+          this.afterAttack(e, { kind: 'circle', x: this.hero.x, y: this.hero.y, r: 0.8 * area, dir: 0, half: 0, t: 1, dmg: 20 * am, src: 'root' });
         }
         break;
       case 'binder': {
@@ -943,19 +969,19 @@ export class Engine {
           this.safe = { x: free * width, t: total };
           struck.forEach((lane, i) => this.hazards.push({
             kind: 'rect', x: lane * width, y: 0, w: width, h: ROWS, r: 0, dir: 0, half: 0,
-            t: start + i * interval, dmg: 22, src: 'bellToll', label: String(i + 1),
+            t: start + i * interval, dmg: 22 * am, src: 'bellToll', label: String(i + 1),
           }));
           sig(total + 0.06);
         } else {
           const warn = 0.95;
-          this.hazards.push({ kind: 'circle', x: hx, y: hy, r: 1.8, dir: 0, half: 0, t: warn, dmg: 26, src: 'bellHammer' });
+          this.hazards.push({ kind: 'circle', x: hx, y: hy, r: 1.8 * area, dir: 0, half: 0, t: warn, dmg: 26 * am, src: 'bellHammer' });
           sig(warn + 0.04);
           this.addFx(e.x, e.y - 1.1, 'МОЛОТ', '#ffd2a0');
         }
         break;
       }
       case 'mother': {
-        const fierce = e.hp < e.max * 0.4;
+        const fierce = e.hp < e.max * (e.aura ? this.spec.route === 'epic' ? .60 : .50 : .40);
         if (!sight || d > 7.3) chase(fierce ? 1.25 : 0.9);
         else if (d < 3.3) drift(-nx, -ny, 1);
         else drift(Math.sin(this.roomClock * (fierce ? 1.5 : 0.8) + e.id), 0, fierce ? 1.15 : 0.8);
@@ -967,7 +993,7 @@ export class Engine {
         } else {
           const interval = fierce ? 0.58 : 0.7;
           const warn = fierce ? 0.9 : 1;
-          const mark = () => this.hazards.push({ kind: 'circle', x: this.hero.x, y: this.hero.y, r: fierce ? 1 : 0.8, dir: 0, half: 0, t: warn, dmg: 20, src: 'motherRoot' });
+          const mark = () => this.hazards.push({ kind: 'circle', x: this.hero.x, y: this.hero.y, r: (fierce ? 1 : 0.8) * area, dir: 0, half: 0, t: warn, dmg: 20 * am, src: 'motherRoot' });
           mark(); this.delayed.push({ t: interval, fn: mark });
           if (fierce) this.delayed.push({ t: interval * 2, fn: mark });
           e.charges++; e.attacks++; e.st = 'rec';
@@ -1005,15 +1031,16 @@ export class Engine {
   }
 
   private release(e: Enemy, em: number) {
+    const shotSpeed = e.aura ? this.balance.projectile : 1;
     switch (e.type) {
       case 'binder': {
         const a = this.enemies.find((o) => o.id === e.link);
-        if (a) { a.hp = Math.min(a.max, a.hp + 18); this.addFx(a.x, a.y - 0.8, '+18', '#6fbf73'); }
+        if (a) { const heal = Math.min(a.max - a.hp, Math.round(18 * this.attackMultiplier(e))); a.hp += heal; this.addFx(a.x, a.y - 0.8, `+${heal}`, '#6fbf73'); }
         e.link = 0; e.st = 'rec'; e.t = 0.5; e.cd = 6; break;
       }
       case 'mother': {
         const base = Math.atan2(e.fy, e.fx);
-        for (const o of [-0.5, -0.25, 0, 0.25, 0.5]) this.shots.push({ x: e.x, y: e.y, vx: Math.cos(base + o) * 4, vy: Math.sin(base + o) * 4, dmg: 16 * em, src: 'motherFan' });
+        for (const o of [-0.5, -0.25, 0, 0.25, 0.5]) this.shots.push({ x: e.x, y: e.y, vx: Math.cos(base + o) * 4 * shotSpeed, vy: Math.sin(base + o) * 4 * shotSpeed, dmg: 16 * em, src: 'motherFan' });
         if (e.dash === -2) {
           e.dash = -1;
           const aim = Math.atan2(this.hero.y - e.y, this.hero.x - e.x);
@@ -1028,21 +1055,21 @@ export class Engine {
       case 'salt': {
         e.st = 'rec'; e.t = 0.9; e.cd = 1.4;
         const hz = this.hazards.find((z) => z.src === 'salt' && Math.abs(z.x - e.x) < 0.01 && !z.echo);
-        this.afterAttack(e, hz ? { ...hz, t: 0, dmg: 18 * em } : null);
+        this.afterAttack(e, hz ? { ...hz, t: 0, dmg: e.aura ? hz.dmg : 18 * em } : null);
         break;
       }
       case 'bell':
         e.st = 'stun'; e.t = e.attacks % 2 === 0 ? 1.15 : 0.8; e.cd = e.t + (e.hp <= e.max / 2 ? 1.1 : 1.6); this.addFx(e.x, e.y - 1.2, 'ОКНО ДЛЯ ВЫСТРЕЛА', '#f2b544'); this.afterAttack(e, null); break;
       case 'copper':
-        this.shots.push({ x: e.x, y: e.y, vx: e.fx * 3.5, vy: e.fy * 3.5, dmg: 18 * em, src: 'copper', bounce: this.spec.route === 'ricochet' ? 2 : 1, ribbon: false });
+        this.shots.push({ x: e.x, y: e.y, vx: e.fx * 3.5 * shotSpeed, vy: e.fy * 3.5 * shotSpeed, dmg: 18 * em, src: 'copper', bounce: this.spec.route === 'ricochet' || (e.aura && this.spec.route === 'epic') ? 2 : 1, ribbon: false });
         e.st = 'rec'; e.t = 0.6; e.cd = 2.6 + Math.random(); this.afterAttack(e, null); break;
       case 'moth':
-        this.shots.push({ x: e.x, y: e.y, vx: e.fx * 4, vy: e.fy * 4, dmg: 16 * em, src: 'moth', ribbon: this.ribbon() });
+        this.shots.push({ x: e.x, y: e.y, vx: e.fx * 4 * shotSpeed, vy: e.fy * 4 * shotSpeed, dmg: 16 * em, src: 'moth', ribbon: this.ribbon() });
         e.st = 'rec'; e.t = 0.5; e.cd = 2.2 + Math.random(); this.afterAttack(e, null); break;
       case 'watcher': case 'bull':
         e.st = 'atk'; e.hitHero = false;
         if (e.type === 'bull' && e.dash === -1) {
-          this.hazards.push({ kind: 'ring', x: e.x, y: e.y, r: 0.45, dir: 0, half: 0, t: 0, dmg: 22, src: 'bullStomp', R: 0.5, gap: e.ax });
+          this.hazards.push({ kind: 'ring', x: e.x, y: e.y, r: 0.45 * (e.aura ? this.balance.hazard : 1), dir: 0, half: 0, t: 0, dmg: 22 * this.attackMultiplier(e), src: 'bullStomp', R: 0.5, gap: e.ax });
           e.st = 'rec'; e.t = 1.2; e.cd = 1.5;
         } else if (e.type === 'bull') { e.reverse = e.dash === -2; e.dash = e.reverse ? 3 : 6; }
         this.afterAttack(e, null);
@@ -1051,7 +1078,7 @@ export class Engine {
   }
 
   private attackStep(e: Enemy, dt: number, em: number) {
-    const sp = e.type === 'bull' ? 11 : 9, step = Math.min(e.dash, sp * dt);
+    const sp = e.type === 'bull' ? 11 : 9, step = Math.min(e.dash, sp * dt * this.movementMultiplier(e));
     const ox = e.x, oy = e.y;
     let bumped: boolean;
     if (e.type === 'watcher') {
@@ -1449,6 +1476,15 @@ export class Engine {
       const a = this.enemies.find((o) => o.id === e.link);
       if (a) { g.strokeStyle = '#f2d27a'; g.lineWidth = 2; g.setLineDash([5, 3]); g.beginPath(); g.moveTo(x, y); g.lineTo(drawX(a, alpha) * C, drawY(a, alpha) * C); g.stroke(); g.setLineDash([]); }
     }
+    if (e.aura) {
+      const epic = this.spec.route === 'epic';
+      g.save();
+      g.strokeStyle = epic ? '#e7aaff' : '#ffc979';
+      g.lineWidth = 2;
+      if (epic) g.setLineDash([4, 3]);
+      g.beginPath(); g.ellipse(x, y + r * .62, r * 1.32, r * .54, 0, 0, 2 * Math.PI); g.stroke();
+      g.restore();
+    }
     const spr = SPR[e.type];
     const col = { salt: '#d9e2e6', moth: '#8a6fb0', watcher: '#7a8a96', root: '#6b8a4e', binder: '#c9a46a', bull: '#a8573f', mother: '#d8cfa8', copper: '#c87a48', bell: '#b08a4a' }[e.type];
     g.fillStyle = col;
@@ -1529,7 +1565,7 @@ const POOLS: Record<Biome, EType[][]> = {
   bronze: [['copper', 'salt'], ['copper', 'moth', 'watcher'], [], ['copper', 'root', 'watcher'], ['copper', 'binder', 'moth'], [], ['watcher', 'copper', 'root', 'binder'], ['copper', 'moth', 'salt', 'root']],
 };
 
-export function makeRoom(node: number, horizon: number, route: Route = 'standard', runSeed = 0, legacyJunction = false, previousChallenge = false, legacyCombat = false): RoomSpec {
+export function makeRoom(node: number, horizon: number, route: RunRoute = 'standard', runSeed = 0, legacyJunction = false, previousChallenge = false, legacyCombat = false): RoomSpec {
   const kind = NODE_KINDS[node - 1]; const biome = biomeOf(horizon);
   const seed = (runSeed + horizon * 997 + node * 131) >>> 0;
   const random = rng(seed);
@@ -1572,7 +1608,7 @@ export function makeRoom(node: number, horizon: number, route: Route = 'standard
       waves: [opening, [w(lead === 'watcher' ? 'root' : 'watcher', 2.3, 8.9), w(node % 2 ? flank : 'moth', 9.4, 8.1), w('salt', 5.8, 4.4)]],
       pillars: arrange(narrow) };
   }
-  if ([2, 5, 7].includes(node) && (route !== 'standard' || (node === 5 && horizon > 1))) {
+  if ([2, 5, 7].includes(node) && (route === 'ricochet' || route === 'siege' || (node === 5 && horizon > 1))) {
     const siege = route === 'siege' || (route === 'standard' && biome === 'archive');
     const waves: EType[][] = siege ? [['watcher', 'binder', 'moth'], ['root', 'salt']]
       : route === 'ricochet' || biome === 'bronze' ? [['moth', 'copper', 'salt'], ['copper', 'moth']]
