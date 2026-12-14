@@ -7,7 +7,6 @@ export type Notice = NonNullable<Profile['notices']>[number];
 export function milestones(p: Profile): Notice[] {
   const result: Notice[] = [];
   const add = (key: string, title: string, detail: string, tab?: Notice['tab']) => result.push({ key, title, detail, tab });
-  if (p.level > 1) add(`level:${p.level}`, `Уровень ${p.level}`, 'Таланты за монеты доступны через аватар.', 'run');
   if (p.flags.forge) add('forge', 'Кузница открыта', 'Улучшай находки в «Кузнице» или разбирай их в «Инвентаре».', 'forge');
   if (isAtlas(p.maxHorizon)) add('atlas', 'Открыты маршруты', 'Выбери этаж 13 или выше и сложность в карточке боя.', 'run');
   for (const h of [5, 9]) if (p.maxHorizon >= h) add(`chapter:${h}`, BIOMES[biomeOf(h)].name, 'Новая глава доступна на вкладке «Бой».', 'run');
@@ -36,8 +35,7 @@ export function collectNotices(p: Profile, before: Notice[]) {
   if (added.length) {
     const queued = p.notices ?? [];
     const keys = new Set(added.map(({ key }) => key));
-    // Уровни сворачиваются в последнее достижение, даже если игрок долго не возвращался на базу.
-    p.notices = [...queued.filter(({ key }) => !keys.has(key) && !(key.startsWith('level:') && added.some((n) => n.key.startsWith('level:')))), ...added];
+    p.notices = [...queued.filter(({ key }) => !keys.has(key)), ...added];
   }
   return added;
 }

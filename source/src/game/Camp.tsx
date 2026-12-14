@@ -92,7 +92,6 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
     saveProfile(p); force((x) => x + 1);
   };
   const openNotice = (notice: (typeof queued)[number]) => {
-    if (notice.key.startsWith('level:')) { setAvatarPage('training'); return; }
     if (!notice.tab) return;
     if (notice.key === 'atlas' && !isAtlas(p.horizon)) { p.horizon = 13; saveProfile(p); }
     if (notice.key.startsWith('skin:')) setShopPage('skins');
@@ -132,16 +131,16 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
                 <TrainingPanel p={p} act={act} />
               </>}
               {avatarPage === 'settings' && <div className="inv-sheet-scroll space-y-2"><SettingsPanel p={p} act={act} />{msg && <p role="status" className="text-center text-sm text-[#f2ce93]">{msg}</p>}</div>}
-              {avatarPage === 'notices' && <div className="inv-sheet-scroll">
+              {avatarPage === 'notices' && <div className="notice-feed">
                 {queued.length ? <>
-                  <ul className="space-y-2">{[...queued].reverse().map((notice) => <li key={notice.key} className="rounded-lg border border-[#554437] bg-[#231c21] p-2.5 text-xs">
-                    <b className="text-[#f2ce93]">{notice.title}</b><p className="mt-0.5 text-[#ded1c4]">{notice.detail}</p>
-                    {notice.tab && <button type="button" className="min-h-11 text-left text-[#f2ce93] underline underline-offset-2" onClick={() => openNotice(notice)}>
-                      Открыть «{notice.key.startsWith('level:') ? 'Тренировка' : [...INVENTORY_TABS, ...TABS].find(([id]) => id === notice.tab)?.[1]}»
-                    </button>}
-                  </li>)}</ul>
-                  <button type="button" className="btn-sec mt-2 w-full" onClick={() => dismiss(queued.map(({ key }) => key))}>Отметить всё прочитанным</button>
-                </> : <p className="px-2 py-4 text-sm text-[#ded1c4]">Нет новых уведомлений.</p>}
+                  <div className="notice-feed-bar"><span>Новых: {queued.length}</span>
+                    <button type="button" onClick={() => dismiss(queued.map(({ key }) => key))}>Прочитать все</button></div>
+                  <ul className="notice-feed-list inv-sheet-scroll">{[...queued].reverse().map((notice) => {
+                    const section = [...INVENTORY_TABS, ...TABS].find(([id]) => id === notice.tab)?.[1];
+                    const body = <><span className="notice-feed-copy">{section && <small>{section}</small>}<strong>{notice.title}</strong><span>{notice.detail}</span></span>{notice.tab && <span className="notice-feed-arrow" aria-hidden="true">›</span>}</>;
+                    return <li key={notice.key}>{notice.tab ? <button type="button" className="notice-feed-row" onClick={() => openNotice(notice)}>{body}</button> : <div className="notice-feed-row">{body}</div>}</li>;
+                  })}</ul>
+                </> : <p className="notice-feed-empty">Новых уведомлений нет.</p>}
               </div>}
             </Dialog.Content>
           </Dialog.Portal>}
@@ -891,6 +890,7 @@ function DropTable({ b, depth }: { b: ReturnType<typeof biomeOf>; depth: number 
             </div>
           </div>
         ))}
+        <p className="px-1 font-semibold text-[#f2ce93]">Добыча начисляется после победы над боссом этажа.</p>
         <p className="px-1 text-[#cbbdaf]">В больших волнах шанс на врага ниже: средняя добыча за комнату не меняется.</p>
         <p className="px-1 py-2 text-[#cbbdaf]"><b className="text-[#f2ce93]">Развилка · за победу:</b> {JUNCTION_REWARD.coins} монет, {JUNCTION_REWARD.ore} руды, {Math.round(JUNCTION_REWARD.scrollChance * 100)}% на свиток. Вещь: {JUNCTION_REWARD.gearChance - JUNCTION_REWARD.epicChance}% редкая, {JUNCTION_REWARD.epicChance}% эпическая.</p>
         {isAtlas(depth) && <p className="px-1 text-[#cbbdaf]">За босса: «Каменное эхо» +{ROUTE_BOSS_BONUS.ricochet.ore} руды и +{ROUTE_BOSS_BONUS.ricochet.dust} пыли, «Осада» +{ROUTE_BOSS_BONUS.siege.ore} руды и +{ROUTE_BOSS_BONUS.siege.dust} пыли.</p>}

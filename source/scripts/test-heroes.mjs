@@ -441,7 +441,7 @@ const enemy = (type = 'watcher', x = 2, y = 6) => ({ type, x, y, r: 0.5, st: 'po
 function arena(e, x, y, pillars = []) {
   const hits = [];
   const eng = Object.assign(Object.create(Engine.prototype), {
-    enemies: [e], pillars, hero: { x, y, inv: 0 }, contactCd: 0, fx: [],
+    enemies: [e], pillars, hero: { x, y, inv: 0 }, contactCd: 0, fx: [], impacts: [],
     hurt: (damage, source) => hits.push([damage, source]),
   });
   return { eng, hits };
@@ -598,12 +598,13 @@ test('Бронтар движется, заставляет покинуть п�
   eng.hero.y -= 2.5; eng.updateHazards(1); assert.equal(hits.length, 1);
 });
 
-test('Открытия появляются при пересечении порога, уровни сворачиваются, очередь переживает загрузку', () => {
+test('Открытия сохраняются, но уведомления о талантах и уровнях удаляются', () => {
   const p = restore(newProfile()); p.maxHorizon = 12; const b = milestones(p);
   p.maxHorizon = 13; p.level = 2; p.flags.forge = true; p.books.mark.rank = 1;
-  assert.deepEqual(collectNotices(p, b).map((n) => n.key), ['level:2', 'forge', 'atlas', 'book:mark']);
-  const prior = milestones(p); p.level = 3; collectNotices(p, prior);
-  assert.deepEqual(restore(p).notices.map((n) => n.key), ['forge', 'atlas', 'book:mark', 'level:3']);
+  assert.deepEqual(collectNotices(p, b).map((n) => n.key), ['forge', 'atlas', 'book:mark']);
+  const prior = milestones(p); p.level = 3; assert.deepEqual(collectNotices(p, prior), []);
+  p.notices.push({ key: 'level:2' }, { key: 'talent:str' });
+  assert.deepEqual(restore(p).notices.map((n) => n.key), ['forge', 'atlas', 'book:mark']);
   assert.deepEqual(collectNotices(p, milestones(p)), []);
 });
 
@@ -747,5 +748,102 @@ test('Морвейна предупреждает о втором веере и 
     eng.delayed.forEach(({ fn }, i) => { eng.hero.x += 1.7; fn(); assert.equal(eng.hazards[i + 1].x, eng.hero.x); });
     assert.ok(eng.hazards.every((h) => h.t >= 0.9));
     assert.ok(e.t - eng.delayed.at(-1).t - eng.hazards[0].t >= 1.2);
+  }
+});
+
+
+test('Цель не меняется от сближения другого врага и выбирается заново после движения', () => {
+  const a = { ...enemy('salt', 6, 8), id: 1, hp: 60 };
+  const b = { ...enemy('moth', 10, 9), id: 2, hp: 45 };
+  const { eng } = arena(a, 6, 11);
+  const p = newProfile();
+  Object.assign(eng, { stats: game.heroStats(p), perks: new Set(), ability: { tick() {}, walk() {} }, nova: [], zaps: [], parts: [], hazards: [], delayed: [],
+    roomClock: 0, spec: { waves: [[]] }, waveIdx: 1, shakeT: 0, tempoCd: 0, dodgeCd: 0, releaseT: 0, sound: false,
+    stick: { on: false, dx: 0, dy: 0 }, updateArrows() {}, updateEnemies() {}, updateShots() {}, updateHazards() {}, updateContact() {}, updateDrops() {} });
+  Object.assign(eng.hero, { target: -1, still: 0.05, cd: 8, vx: 0, vy: 0, run: 0, flaskCd: 0 });
+  eng.enemies.push(b);
+  eng.update(1 / 60); assert.equal(eng.aimEnemy, a);
+  b.x = 6; b.y = 10;
+  eng.update(1 / 60); assert.equal(eng.aimEnemy, a);
+  eng.stick = { on: true, dx: 9, dy: 0 }; eng.update(1 / 60);
+  assert.ok(eng.hero.x > 6); assert.equal(eng.aimEnemy, null);
+  eng.stick.on = false; eng.update(1 / 60); assert.equal(eng.aimEnemy, b);
+  b.hp = 0; eng.update(1 / 60); assert.equal(eng.aimEnemy, a);
+});
+
+test('Новые спауны варьируются в одной комнате и соблюдают безопасные дистанции', () => {
+  const spec = makeRoom(7, 5, 'standard', 42);
+  const { eng } = arena(enemy('salt', 8, 8), 6, 12, spec.pillars);
+  eng.laws = [];
+  let state = 143;
+  eng.spawnRandom = () => ((state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+  const positions = new Set();
+  const spawn = spec.waves[1][0];
+  for (let i = 0; i < 60; i++) {
+    const { x, y } = eng.spawnPoint(0.45, spawn.x, spawn.y);
+    assert.equal(eng.inPillar(x, y, 0.51), false);
+    assert.ok(Math.hypot(x - 6, y - 12) >= 3);
+    assert.ok(Math.hypot(x - 8, y - 8) > 1.25);
+    positions.add(`${x.toFixed(2)},${y.toFixed(2)}`);
+  }
+  assert.ok(positions.size > 55);
+});
+
+test('HUD не перерисовывается при неизменном состоянии', () => {
+  const { eng } = arena(enemy(), 6, 10);
+  const sent = [];
+  Object.assign(eng, { flask: 1, ability: { get meter() { return { charge: 0, active: false }; } }, cb: { onHud: (h) => sent.push(h) } });
+  Object.assign(eng.hero, { hp: 100, max: 120, shield: 0, flaskCd: 0 });
+  eng.emitHud(); eng.emitHud(); eng.hero.hp -= 2; eng.emitHud();
+  assert.deepEqual(sent.map((h) => h.hp), [100, 98]);
+});
+
+
+test('После потери здоровья повторные попадания заблокированы на 1,5 секунды', () => {
+  const { eng } = arena(enemy(), 6, 10);
+  delete eng.hurt;
+  Object.assign(eng, { spec: { horizon: 1 }, stats: { armor: 0 }, perks: new Set(), dmgBy: {}, ability: { defend: () => 0 }, sound: false, shake: false });
+  Object.assign(eng.hero, { hp: 100, max: 100, shield: 25 });
+  eng.hurt(20, 'moth'); assert.equal(eng.hero.hp, 100); assert.equal(eng.hero.inv, 0);
+  eng.hurt(20, 'contact'); assert.equal(eng.hero.hp, 85); assert.equal(eng.hero.inv, 1.5);
+  eng.hurt(40, 'root'); assert.equal(eng.hero.hp, 85);
+  eng.hero.inv -= 1.49;
+  eng.hurt(40, 'watcher'); assert.equal(eng.hero.hp, 85);
+  eng.hero.inv = 0;
+  eng.hurt(20, 'moth'); assert.equal(eng.hero.hp, 65);
+});
+
+test('Ожидающая добыча переживает загрузку, но начисляется только один раз за полный этаж', () => {
+  const p = newProfile(); game.bindRng(p);
+  const rooms = [rollRoom(p, 'fight', 5, 2, 'salt'), rollRoom(p, 'elite', 2, 3, 'salt')];
+  const boss = rollRoom(p, 'boss', 1, 9, 'salt');
+  const baseline = [p.coins, p.ore, p.items.length, p.xp];
+  p.run = { h: 1, node: 3, cleared: true, roll: null, total: emptyReward(), pending: rooms.map((roll) => ({ roll, kills: 2 })) };
+  const restored = restore(p);
+  assert.equal(game.finishFloor(restored, boss, 1, p.activeHero, 1), null);
+  assert.deepEqual([restored.coins, restored.ore, restored.items.length, restored.xp], baseline);
+  restored.run = null;
+  assert.equal(game.finishFloor(restored, boss, 1, p.activeHero, 1), null);
+  assert.deepEqual([restored.coins, restored.ore, restored.items.length, restored.xp], baseline);
+  p.run.node = 9; p.run.cleared = false; p.run.roll = boss;
+  const won = restore(p);
+  const loot = game.finishFloor(won, boss, 1, p.activeHero, 1);
+  assert.equal(loot.coins, [...rooms, boss].reduce((sum, r) => sum + r.r.coins, 0));
+  assert.equal(won.coins, baseline[0] + loot.coins);
+  assert.equal(won.items.length, baseline[2] + loot.items.length);
+  assert.equal(won.run, null);
+  assert.equal(game.finishFloor(won, boss, 1, p.activeHero, 1), null);
+});
+
+test('Враг выходит из опоры и добирается до героя, прижатого к противоположной стороне', () => {
+  const pillar = { x: 4, y: 4, w: 2, h: 4 };
+  for (const start of [2.5, 5, 3.1499]) {
+    const mob = { ...enemy('bell', start, 6), r: 0.85 };
+    const { eng } = arena(mob, 6.27, 6, [pillar]);
+    for (let i = 0; i < 650; i++) {
+      eng.steer(mob, 6.27, 6, 2.2, 1 / 60);
+      assert.ok(!eng.inPillar(mob.x, mob.y, mob.r));
+    }
+    assert.ok(mob.x > 6.85 && Math.abs(mob.y - 6) < 0.2, JSON.stringify(mob));
   }
 });

@@ -1,14 +1,33 @@
 export interface Point { x: number; y: number }
 interface Block extends Point { w: number; h: number }
 
+/** Ближайшая допустимая точка, в том числе на стыке нескольких опор. */
+export function nearestOpenPoint(goal: Point, blocks: Block[], pad: number, width: number, height: number): Point {
+  const clamp = (v: number, size: number) => Math.max(pad, Math.min(size - pad, v));
+  const blocked = (x: number, y: number) => blocks.some((b) =>
+    x > b.x - pad && x < b.x + b.w + pad && y > b.y - pad && y < b.y + b.h + pad);
+  const point = { x: clamp(goal.x, width), y: clamp(goal.y, height) };
+  if (!blocked(point.x, point.y)) return point;
+  const xs = [point.x, pad, width - pad], ys = [point.y, pad, height - pad];
+  for (const b of blocks) {
+    xs.push(clamp(b.x - pad, width), clamp(b.x + b.w + pad, width));
+    ys.push(clamp(b.y - pad, height), clamp(b.y + b.h + pad, height));
+  }
+  let best = point, distance = Infinity;
+  for (const x of xs) for (const y of ys) {
+    const d = (x - goal.x) ** 2 + (y - goal.y) ** 2;
+    if (d < distance && !blocked(x, y)) { best = { x, y }; distance = d; }
+  }
+  return best;
+}
+
 /** Короткий граф видимости для прямоугольных опор: вершины чуть за пределами радиуса тела. */
 export function nextWaypoint(from: Point, goal: Point, blocks: Block[], radius: number, width: number, height: number,
   intersects: (a: Point, b: Point, block: Block, pad: number) => boolean): Point {
   const margin = radius + 0.045;
-  const bound = (p: Point) => ({ x: Math.max(margin, Math.min(width - margin, p.x)), y: Math.max(margin, Math.min(height - margin, p.y)) });
-  const target = bound(goal);
+  const target = nearestOpenPoint(goal, blocks, margin, width, height);
   const cost = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
-  const clear = (a: Point, b: Point) => !blocks.some((r) => intersects(a, b, r, radius + 0.015));
+  const clear = (a: Point, b: Point) => !blocks.some((r) => intersects(a, b, r, radius));
   if (clear(from, target)) return target;
   const candidates = [from, target];
   for (const b of blocks) {

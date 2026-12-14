@@ -89,7 +89,7 @@ export const ROUTES = {
   ricochet: { name: 'Каменное эхо', risk: 'Стрелы врагов рикошетят дважды', reward: '+3 руды и +2 пыли за босса' },
   siege: { name: 'Осада', risk: 'Переплётчик лечит врагов', reward: '+5 руды и +3 пыли за босса' },
 } as const;
-export interface RunSave { combatVersion?: 2; schoolBuild?: { id: School; power: number; branch: string | null }; hero?: HeroBuild; heroFocus?: HeroId; junction?: 'elite' | 'rest'; route?: Route; seed?: number; h: number; node: number; cleared: boolean; perks: string[]; hp: number; max: number; flask: number; roll: Roll | null; total: Reward }
+export interface RunSave { combatVersion?: 2; pending?: PendingRoom[]; inv?: number; flaskUsed?: boolean; wallKills?: number; schoolBuild?: { id: School; power: number; branch: string | null }; hero?: HeroBuild; heroFocus?: HeroId; junction?: 'elite' | 'rest'; route?: Route; seed?: number; h: number; node: number; cleared: boolean; perks: string[]; hp: number; max: number; flask: number; roll: Roll | null; total: Reward }
 
 export type School = 'mark' | 'echo' | 'watch';
 export const SCHOOL_IDS: School[] = ['mark', 'echo', 'watch'];
@@ -229,7 +229,7 @@ function migrate(p: Profile): Profile {
     }
   }
   if (p.run?.total) p.run.total = convertLegacyReward(p.run.total);
-  p.notices = p.notices?.filter(({ key }) => !key.startsWith('blueprint:'));
+  p.notices = p.notices?.filter(({ key }) => !key.startsWith('blueprint:') && !key.startsWith('level:') && !key.startsWith('talent:'));
   const legacy = p as Profile & { bowStyle?: unknown; takePotion?: unknown; potions?: unknown; respecs?: unknown };
   delete legacy.bowStyle; delete legacy.takePotion; delete legacy.potions; delete legacy.respecs;
   if (p.run) {
@@ -256,9 +256,7 @@ function migrate(p: Profile): Profile {
     ? { ...notice, title: 'Открыты маршруты', detail: 'Выбери этаж 13 или выше и сложность в карточке боя.' }
     : notice.key.startsWith('skin:') && notice.tab === 'hero'
     ? { ...notice, tab: 'shop', detail: 'Найди его в разделе «Облики стрел» на вкладке «Магазин».' }
-    : notice.key.startsWith('level:')
-      ? { ...notice, tab: 'run', detail: 'Таланты за монеты доступны через аватар.' }
-      : notice);
+    : notice);
   return p;
 }
 export function saveProfile(p: Profile) {
@@ -513,7 +511,7 @@ export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: nu
       const last = vis[vis.length - 1];
       if (last) Object.assign(last, { coins, ore, item: item?.q, extra: r.scrolls ? 'scroll' : undefined });
     }
-    if (!p.flags.forge) { eff.forge = true; r.notes.push('Открыты кузница и разбор'); }
+    if (!p.flags.forge && !p.run?.pending?.some(({ roll }) => roll.eff.forge)) { eff.forge = true; r.notes.push('Открыты кузница и разбор'); }
   } else {
     const B = BIOMES[biome];
     r.coins += 70; r.ore += ORE_DROP.boss; r.pages += 1;
@@ -537,6 +535,24 @@ export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: nu
     vis.push({ coins: 70, ore: r.ore, xp: r.xp, item: top, extra: 'dust' });
   }
   return { enc: `${Date.now().toString(36)}-${Math.floor(rnd() * 1e9).toString(36)}`, r, vis, biome, kind, eff, challenge: challenge ? true : undefined, challengeVersion: challenge ? 2 : undefined };
+}
+
+export interface PendingRoom { roll: Roll; kills: number }
+
+/** Начисляет добычу только после победы в финальной комнате. Повторный вызов ничего не выдаёт. */
+export function finishFloor(p: Profile, boss: Roll, kills: number, hero: HeroId, depth: number) {
+  const run = p.run;
+  if (!run || run.node !== 9 || run.h !== depth || run.roll?.enc !== boss.enc || boss.kind !== 'boss' || p.lastEnc === boss.enc) return null;
+  let total = run.total;
+  const applied = new Set<string>();
+  for (const room of [...(run.pending ?? []), { roll: boss, kills }]) {
+    if (applied.has(room.roll.enc) || room.roll.enc === p.lastEnc) continue;
+    applied.add(room.roll.enc);
+    p.stats.kills = (p.stats.kills ?? 0) + room.kills;
+    total = mergeReward(total, commitRoom(p, room.roll, hero, depth));
+  }
+  p.run = null;
+  return total;
 }
 
 /** Одной операцией фиксирует награду комнаты в профиле. */
