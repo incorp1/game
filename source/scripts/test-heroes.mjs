@@ -22,6 +22,38 @@ try {
 } finally { rmSync(out, { recursive: true, force: true }); }
 const { newProfile, importProfile, rollRoom, commitRoom, emptyReward, mergeReward } = game;
 
+test('Карточка оружия: порядок редкостей, эффекты одной ступени и Хаос', () => {
+  const item = { base: 'crossbow', q: 3 };
+  const rows = game.itemRarityChecklist(item);
+  assert.deepEqual(rows.map(({ q }) => q), [...weapons.WEAPON_TIERS]);
+  assert.deepEqual(rows.slice(3, 6).map(({ q, status }) => [game.Q_NAMES[q], status]), [
+    ['Эпическое', 'current'], ['Идеальное эпическое', 'next'], ['Легендарное', 'locked'],
+  ]);
+  assert.deepEqual(rows[2].effects, ['Второе случайное свойство для этого слота.', 'Заряженная стрела пробивает цель.']);
+  assert.match(rows[3].effects[0], /Случайный условный/);
+  assert.match(rows.at(-1).effects[0], /Крит заряженной стрелы повышает атаку/);
+  const max = game.itemRarityChecklist({ ...item, q: 15 });
+  assert.equal(max.at(-1).status, 'current');
+  assert.ok(max.slice(0, -1).every(({ status }) => status === 'open'));
+  const legacy = game.itemRarityChecklist({ ...item, q: 5 });
+  assert.equal(legacy.find(({ status }) => status === 'current').q, 5);
+  assert.equal(legacy.find(({ status }) => status === 'next').q, 7);
+});
+
+test('Карточка брони и именного трофея: отдельная лестница и гарантированные свойства', () => {
+  const armor = game.itemRarityChecklist({ base: 'jacket', set: 'guardian', q: 2 });
+  assert.deepEqual(armor.map(({ q }) => q), [0, 1, 2, 3, 4, 5]);
+  assert.match(armor[1].effects[0], /случайное свойство/);
+  assert.equal(armor[3].status, 'next');
+  assert.ok(armor[3].effects[0].includes(game.EPICS.regen[1]));
+  assert.deepEqual(armor[5].effects, ['Нет новых гарантированных эффектов.']);
+  const trophy = game.itemRarityChecklist({ base: 'bow', named: 'Глухая медь', q: 4 });
+  assert.deepEqual(trophy.map(({ q }) => q), [0, 1, 2, 3, 4, 5]);
+  assert.match(trophy[4].effects[0], /перебежка/);
+  assert.equal(trophy[5].status, 'next');
+  assert.match(trophy[5].effects[0], /Вторая надпись «Обратный звон»/);
+});
+
 test('Реликвии: каталог, отсечки этажей и вес целевого поиска', async () => {
   const { RELICS, rollRelicDrop } = await relicModule;
   assert.equal(RELICS.length, 110);

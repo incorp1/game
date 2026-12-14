@@ -1,5 +1,5 @@
 import { weaponOf, weaponEffects, WEAPON_TIERS, type WeaponId } from './weapons';
-import { ascendWeapon, itemQualityRank, nextItemQuality, weaponAscension } from './model';
+import { ascendWeapon, itemQualityRank, itemRarityChecklist, nextItemQuality, weaponAscension } from './model';
 import { routeName } from './difficulty';
 import { GameTip } from './GameTip';
 import RelicVault from './RelicVault';
@@ -13,9 +13,10 @@ import { collectNotices, milestones } from './notices';
 import { HEROES, heroArt } from './heroes';
 import * as Dialog from '@radix-ui/react-dialog';
 import './inventory.css';
+import './gear-detail.css';
 import './camp-layout.css';
 import './talents.css';
-import { ArrowDownWideNarrow, ChevronLeft, ChevronRight, Clock3, Wind, Zap, Crosshair, Gift, Grid2X2, Heart, Layers, Lock, Shield, Sparkles, TriangleAlert } from 'lucide-react';
+import { ArrowDownWideNarrow, Check, ChevronLeft, ChevronRight, Clock3, Wind, Zap, Crosshair, Gift, Grid2X2, Heart, Layers, Lock, Shield, Sparkles, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import {
   ROUTES, routeUnlocked, TROPHY_DROP, TROPHY_GUARANTEE, trophyOwned, GEAR_SETS, equippedSets, ROUTE_BOSS_BONUS, type Biome, type Route,  BASES, SLOTS, SLOT_NAMES, SLOT_PROPS, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
@@ -51,11 +52,16 @@ type Act = (fn: () => Err | string | null, ok?: string) => void;
 const Ico = ({ n, s = 16, className = '' }: { n: string; s?: number; className?: string }) =>
   <img src={`./assets/ui/${n}.png`} width={s} height={s} alt="" className={`inline-block shrink-0 [image-rendering:pixelated] ${className}`} />;
 const kitRows = { hunter: 0, guardian: 1, wanderer: 2, shade: 3, mirage: 4 };
-const ItemImg = ({ base, set, s = 40 }: { base: string; set?: Item['set']; s?: number }) =>
-  weaponOf(base) ? <img src={`./assets/item/${base}.webp`} width={s} height={s} alt="" className="object-contain" /> :
-  set && set in kitRows ? <span aria-hidden="true" style={{ display: 'inline-block', flexShrink: 0, width: s, height: s,
-    background: `url(./assets/spr/mine-kit.webp) -${BASES.findIndex(b => b.id === base) * s}px -${kitRows[set] * s}px / ${7*s}px ${6*s}px no-repeat` }} /> :
-  <img src={`./assets/item/${base}.png`} width={s} height={s} alt="" className="[image-rendering:pixelated]" />;
+// Порядок ячеек атласа не зависит от порядка предметов в каталоге.
+const kitColumns: Partial<Record<string, number>> = { bow: 0, crossbow: 1, needler: 2, jacket: 3, boots: 4, ring: 5, amulet: 6 };
+const ItemImg = ({ base, set, s = 40 }: { base: string; set?: Item['set']; s?: number }) => {
+  if (weaponOf(base)) return <img src={`./assets/item/${base}.webp`} width={s} height={s} alt="" className="object-contain" />;
+  const row = set ? kitRows[set] : undefined;
+  const column = kitColumns[base];
+  if (typeof row === 'number' && typeof column === 'number') return <span aria-hidden="true" style={{ display: 'inline-block', flexShrink: 0, width: s, height: s,
+    background: `url(./assets/spr/mine-kit.webp) ${-column * s}px ${-row * s}px / ${7 * s}px ${6 * s}px no-repeat` }} />;
+  return <img src={`./assets/item/${base}.png`} width={s} height={s} alt="" className="[image-rendering:pixelated]" />;
+};
 const TipCtx = createContext<(k: string) => void>(() => undefined);
 /** Иконка ресурса: тап показывает тот же тултип, что и в шапке. */
 const Res = ({ n, v, s = 16, className = '' }: { n: string; v?: React.ReactNode; s?: number; className?: string }) => {
@@ -348,35 +354,73 @@ function SlotCell({ it, label, onClick, sel }: { it?: Item; label?: string; onCl
   );
 }
 
-function ItemDetails({ it, p }: { it: Item; p: Profile }) {
+function ItemDetails({ it, p, expanded = false }: { it: Item; p: Profile; expanded?: boolean }) {
   const b = baseOf(it.base);
   const weapon = weaponOf(it.base); const [, setTick] = useState(0);
-  return (
-    <div className="flex gap-2.5">
-      <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md border-2 bg-[#27232b]" style={{ borderColor: Q_COLORS[it.q] }}><ItemImg set={it.set} base={it.base} s={44} /></div>
-      <div className="min-w-0 flex-1 text-[12px]">
-        <div className="font-semibold" style={{ color: Q_COLORS[it.q] }}>{itemName(it)}{it.sharp ? ` +${it.sharp}` : ''}</div>
-        <div className="text-[10.5px] text-[#6f675f]">{SLOT_NAMES[b.slot]} · {Q_NAMES[it.q]}{it.temper ? ` · улучшение ${it.temper}/5` : ''}{isEquipped(p, it.id) ? ' · надето' : ''}</div>
-        <div className="text-[#a59d92]">{b.desc}</div>
-        {weapon && <>
-          <p className="mt-1 text-[11px] text-[#cbbdaf]">Урон ×{weapon.atk.toLocaleString('ru-RU')} · темп ×{weapon.rate.toLocaleString('ru-RU')}</p>
-          {weaponEffects(it.base as WeaponId, it.q).length > 0 && <details className="mt-1 text-xs text-[#dcc8b3]" open>
-            <summary className="cursor-pointer text-[#f2ce93]">Эффекты редкости</summary>
-            {weaponEffects(it.base as WeaponId, it.q).map(([rank, text], index) => <p className="mt-1" key={index}><b>{Q_NAMES[WEAPON_TIERS[rank]]}:</b> {text}</p>)}
-          </details>}
-        </>}
-        {(it.sharp > 0 || it.temper > 0) && <div className="text-[#7fb3d9]">• {SHARP_FX[b.slot][0]} +{it.sharp * SHARP_FX[b.slot][1] + it.temper * TEMPER_FX[b.slot][1]}{SHARP_FX[b.slot][2]} (заточка/улучшение)</div>}
-        {it.props.map((k) => <div key={k}>• {PROPS[k]}</div>)}
-        {it.set && <div className="mt-1 text-[#f2ce93]"><b>Комплект «{GEAR_SETS[it.set].name}»</b> · надето {equippedSets(p)[it.set] ?? 0}<br />2 вещи: {GEAR_SETS[it.set].two}<br />3 вещи: {GEAR_SETS[it.set].three}</div>}
-        {it.cond && <div className="text-[#b27ad9]">• «{EPICS[it.epic ?? 'pierce'][0]}»: {EPICS[it.epic ?? 'pierce'][1]}</div>}
-        {it.named && NAMED_FX[it.named] && (it.alt ? NAMED_FX[it.named] : NAMED_FX[it.named].slice(0, 1)).map(([, n, d], i) => (
-          <div key={n} className={`${!it.alt || (it.ins ?? 0) === i ? 'text-[#f2b544]' : 'text-[#6f675f]'}`}>• «{n}»: {d}</div>))}
-        {it.alt && <div className="mt-1 flex gap-1">{NAMED_FX[it.named!].map(([, n], i) => (
-          <button key={n} onClick={() => { setInscription(p, it.id, i); saveProfile(p); setTick((x) => x + 1); }}
-            className={`rounded px-1.5 py-0.5 text-[10.5px] ${(it.ins ?? 0) === i ? 'bg-[#e07a5f] text-[#121014]' : 'bg-[#27232b] text-[#a59d92]'}`}>{n}</button>))}</div>}
-      </div>
+  const name = `${itemName(it)}${it.sharp ? ` +${it.sharp}` : ''}`;
+  const icon = <div className={expanded ? 'gear-detail-icon' : 'flex h-14 w-14 shrink-0 items-center justify-center rounded-md border-2 bg-[#27232b]'} style={{ borderColor: Q_COLORS[it.q] }}><ItemImg set={it.set} base={it.base} s={expanded ? 52 : 44} /></div>;
+  const meta = <>{SLOT_NAMES[b.slot]}{it.temper ? ` · улучшение ${it.temper}/5` : ''}{isEquipped(p, it.id) ? ' · надето' : ''}</>;
+  const properties = <>
+    <p className={expanded ? 'gear-detail-desc' : 'text-[#a59d92]'}>{b.desc}</p>
+    {weapon && (expanded ? <dl className="gear-detail-stats">
+      <div><dt>Урон</dt><dd>×{weapon.atk.toLocaleString('ru-RU')}</dd></div>
+      <div><dt>Темп</dt><dd>×{weapon.rate.toLocaleString('ru-RU')}</dd></div>
+    </dl> : <>
+      <p className="mt-1 text-[11px] text-[#cbbdaf]">Урон ×{weapon.atk.toLocaleString('ru-RU')} · темп ×{weapon.rate.toLocaleString('ru-RU')}</p>
+      {weaponEffects(it.base as WeaponId, it.q).length > 0 && <details className="mt-1 text-xs text-[#dcc8b3]" open>
+        <summary className="cursor-pointer text-[#f2ce93]">Эффекты редкости</summary>
+        {weaponEffects(it.base as WeaponId, it.q).map(([rank, text], index) => <p className="mt-1" key={index}><b>{Q_NAMES[WEAPON_TIERS[rank]]}:</b> {text}</p>)}
+      </details>}
+    </>)}
+    {(it.sharp > 0 || it.temper > 0) && <div className="text-[#7fb3d9]">• {SHARP_FX[b.slot][0]} +{it.sharp * SHARP_FX[b.slot][1] + it.temper * TEMPER_FX[b.slot][1]}{SHARP_FX[b.slot][2]} (заточка/улучшение)</div>}
+    {it.props.map((k) => <div key={k}>• {PROPS[k]}</div>)}
+    {it.set && <div className="mt-1 text-[#f2ce93]"><b>Комплект «{GEAR_SETS[it.set].name}»</b> · надето {equippedSets(p)[it.set] ?? 0}<br />2 вещи: {GEAR_SETS[it.set].two}<br />3 вещи: {GEAR_SETS[it.set].three}</div>}
+    {it.cond && <div className="text-[#cf9ce9]">• «{EPICS[it.epic ?? 'pierce'][0]}»: {EPICS[it.epic ?? 'pierce'][1]}</div>}
+    {it.named && NAMED_FX[it.named] && (it.alt ? NAMED_FX[it.named] : NAMED_FX[it.named].slice(0, 1)).map(([, n, d], i) => (
+      <div key={n} className={`${!it.alt || (it.ins ?? 0) === i ? 'text-[#f2b544]' : 'text-[#bcb0a7]'}`}>• «{n}»: {d}</div>))}
+    {it.alt && it.named && NAMED_FX[it.named] && <div className="mt-1 flex flex-wrap gap-1">{NAMED_FX[it.named].map(([, n], i) => (
+      <button key={n} aria-pressed={(it.ins ?? 0) === i} onClick={() => { setInscription(p, it.id, i); saveProfile(p); setTick((x) => x + 1); }}
+        className={`rounded px-1.5 py-0.5 text-[10.5px] ${(it.ins ?? 0) === i ? 'bg-[#e07a5f] text-[#121014]' : 'bg-[#27232b] text-[#a59d92]'}`}>{n}</button>))}</div>}
+  </>;
+  if (expanded) return <>
+    <header className="gear-detail-hero">
+      {icon}
+      <div><p className="gear-detail-meta">{meta}</p><h3>{name}</h3><span className="gear-detail-grade" style={{ color: Q_COLORS[it.q] }}>{Q_NAMES[it.q]}</span></div>
+    </header>
+    <section className="gear-detail-panel gear-detail-properties">
+      <h3>Свойства предмета</h3>{properties}
+    </section>
+  </>;
+  return <div className="flex gap-2.5">
+    {icon}
+    <div className="min-w-0 flex-1 text-[12px]">
+      <div className="font-semibold" style={{ color: Q_COLORS[it.q] }}>{name}</div>
+      <div className="text-[10.5px] text-[#a59d92]">{meta} · {Q_NAMES[it.q]}</div>
+      {properties}
     </div>
-  );
+  </div>;
+}
+
+const rarityStatus = { open: 'Открыто', current: 'Текущая', next: 'Следующая', locked: 'Закрыто' } as const;
+function RarityChecklist({ it }: { it: Item }) {
+  return <section className="gear-detail-panel gear-rarity">
+    <div className="gear-rarity-head"><h3>Ступени редкости</h3>
+      {nextItemQuality(it) === undefined && <span>Максимум</span>}
+    </div>
+    <p>Какие эффекты открываются на каждой ступени.</p>
+    <ol>
+      {itemRarityChecklist(it).map(({ q, effects, status }) => {
+        const Icon = status === 'open' || status === 'current' ? Check : Lock;
+        return <li key={q} data-status={status} aria-current={status === 'current' ? 'step' : undefined}>
+          <span className="gear-rarity-icon"><Icon size={14} aria-hidden="true" /></span>
+          <div>
+            <div className="gear-rarity-label"><strong>{Q_NAMES[q]}</strong><span>{rarityStatus[status]}</span></div>
+            <ul>{effects.map((text) => <li key={text}>{text}</li>)}</ul>
+          </div>
+        </li>;
+      })}
+    </ol>
+  </section>;
 }
 
 function GearTab({ p, act }: { p: Profile; act: Act }) {
@@ -489,10 +533,10 @@ function GearTab({ p, act }: { p: Profile; act: Act }) {
     <Dialog.Root open={!!it} onOpenChange={(open) => { if (!open) closeItem(); }}>
       {it && <Dialog.Portal>
         <Dialog.Overlay className="inv-overlay" />
-        <Dialog.Content className="inv-sheet" onCloseAutoFocus={(e) => e.preventDefault()}>
-          <div className="inv-sheet-head"><Dialog.Title>Карточка предмета</Dialog.Title><Dialog.Close className="btn-sec" aria-label="Закрыть карточку">×</Dialog.Close></div>
-          <Dialog.Description className="sr-only">Свойства, сравнение и действия с предметом</Dialog.Description>
-          <div className="inv-sheet-scroll"><ItemDetails it={it} p={p} /><Compare p={p} it={it} />{(() => {
+        <Dialog.Content className="inv-sheet gear-detail-sheet" onCloseAutoFocus={(e) => e.preventDefault()}>
+          <div className="inv-sheet-head"><Dialog.Title className="font-display">Карточка предмета</Dialog.Title><Dialog.Close className="btn-sec" aria-label="Закрыть карточку">×</Dialog.Close></div>
+          <Dialog.Description className="sr-only">Свойства, ступени редкости, сравнение и действия с предметом</Dialog.Description>
+          <div className="inv-sheet-scroll"><ItemDetails it={it} p={p} expanded /><Compare p={p} it={it} />{(() => {
             const cost = weaponAscension(it);
             return cost && <section className="mt-2 rounded-lg border border-[#4f4048] p-2">
               <p className="mb-1 text-xs text-[#dcc8b3]">Возвышение сохраняет заточку, закалку и свойства.</p>
@@ -501,7 +545,7 @@ function GearTab({ p, act }: { p: Profile; act: Act }) {
                 {p.maxHorizon < cost.floor ? `С этажа ${cost.floor}` : `До «${Q_NAMES[cost.next]}»`} · <Cost c={[["dust", cost.dust]]} />
               </button>
             </section>;
-          })()}</div>
+          })()}<RarityChecklist it={it} /></div>
           {fusion ? <FusionPanel p={p} item={it} onCancel={() => setFusion(false)} onConfirm={(ids) => act(() => {
             const result = fuseItem(p, it.id, ids);
             if ('error' in result) return result.error;

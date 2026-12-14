@@ -1,4 +1,4 @@
-import { WEAPONS, WEAPON_TIERS, weaponOf, weaponPower, weaponRank, type WeaponId } from './weapons';
+import { WEAPONS, WEAPON_TIERS, weaponEffects, weaponOf, weaponPower, weaponRank, type WeaponId } from './weapons';
 import { awardHeroMastery, addChestShards, chestMisses, chestReward, HERO_CHEST_PRICE, heroBuild, HERO_BASE, migrateHeroes, STARTER, type HeroArchive, type HeroBuild, type HeroId, type HeroProgress } from './heroes';
 
 // Модель профиля, предметов, экономики и добычи по кодексу «Колодец погасших маяков» (ред. 1.0).
@@ -366,6 +366,38 @@ export function ascendWeapon(p: Profile, id: string): string | null {
   return null;
 }
 export function itemQualityRank(item: Item) { return !item.named && weaponOf(item.base) ? weaponRank(item.q) : item.q; }
+
+/** Справочник ступеней: не меняет предмет и не разыгрывает случайные свойства. */
+export function itemRarityChecklist(item: Item) {
+  const weapon = weaponOf(item.base);
+  const extended = weapon && !item.named;
+  const tiers = extended ? WEAPON_TIERS.map((q) => item.q === 5 && q === 4 ? 5 : q) : [0, 1, 2, 3, 4, 5];
+  const current = itemQualityRank(item);
+  const next = nextItemQuality(item);
+  const weaponLines = weapon ? weaponEffects(item.base as WeaponId, tiers[tiers.length - 1]) : [];
+  return tiers.map((q, index) => {
+    const effects: string[] = [];
+    if (q === 0) effects.push(weapon?.trait ?? 'Базовые свойства предмета.');
+    if (q === 1) effects.push('Одно случайное свойство для этого слота.');
+    if (q === 2) effects.push('Второе случайное свойство для этого слота.');
+    if (q === 3) {
+      if (item.set) {
+        const [name, desc] = EPICS[setEpic(item.set)];
+        effects.push(`Эффект комплекта «${name}»: ${desc}`);
+      } else effects.push('Случайный условный эпический эффект.');
+    }
+    if (weapon && index > 0) {
+      const previous = weaponRank(tiers[index - 1]);
+      const rank = weaponRank(q);
+      effects.push(...weaponLines.filter(([r]) => r > previous && r <= rank).map(([, text]) => text));
+    }
+    const inscription = q === 5 && item.named ? NAMED_FX[item.named]?.[1] : undefined;
+    if (inscription) effects.push(`Вторая надпись «${inscription[1]}»: ${inscription[2]}`);
+    if (!effects.length) effects.push('Нет новых гарантированных эффектов.');
+    const status = q === item.q ? 'current' : q === next ? 'next' : index < current ? 'open' : 'locked';
+    return { q, effects, status } as const;
+  });
+}
 
 export function itemName(it: Item) { return it.named ? NAMED[it.named] ?? it.named : baseOf(it.base).name; }
 export function isEquipped(p: Profile, id: string) { return Object.values(p.equip).includes(id); }
