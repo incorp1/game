@@ -9,7 +9,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import './inventory.css';
 import './camp-layout.css';
 import './talents.css';
-import { ArrowDownWideNarrow, ChevronLeft, ChevronRight, Clock3, Crosshair, Gift, Grid2X2, Heart, Layers, Lock, Shield, Sparkles, TriangleAlert } from 'lucide-react';
+import { ArrowDownWideNarrow, ChevronLeft, ChevronRight, Clock3, Wind, Zap, Crosshair, Gift, Grid2X2, Heart, Layers, Lock, Shield, Sparkles, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import {
   ROUTES, TROPHY_DROP, TROPHY_GUARANTEE, trophyOwned, GEAR_SETS, equippedSets, ROUTE_BOSS_BONUS, type Biome, type Route,  BASES, SLOTS, SLOT_NAMES, SLOT_PROPS, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
@@ -44,7 +44,10 @@ type Act = (fn: () => Err | string | null, ok?: string) => void;
 
 const Ico = ({ n, s = 16, className = '' }: { n: string; s?: number; className?: string }) =>
   <img src={`./assets/ui/${n}.png`} width={s} height={s} alt="" className={`inline-block shrink-0 [image-rendering:pixelated] ${className}`} />;
-const ItemImg = ({ base, s = 40 }: { base: string; s?: number }) =>
+const kitRows = { hunter: 0, guardian: 1, wanderer: 2, shade: 3, mirage: 4 };
+const ItemImg = ({ base, set, s = 40 }: { base: string; set?: Item['set']; s?: number }) =>
+  set && set in kitRows ? <span aria-hidden="true" style={{ display: 'inline-block', flexShrink: 0, width: s, height: s,
+    background: `url(./assets/spr/mine-kit.webp) -${BASES.findIndex(b => b.id === base) * s}px -${kitRows[set] * s}px / ${7*s}px ${6*s}px no-repeat` }} /> :
   <img src={`./assets/item/${base}.png`} width={s} height={s} alt="" className="[image-rendering:pixelated]" />;
 const TipCtx = createContext<(k: string) => void>(() => undefined);
 /** Иконка ресурса: тап показывает тот же тултип, что и в шапке. */
@@ -323,7 +326,7 @@ function SlotCell({ it, label, onClick, sel }: { it?: Item; label?: string; onCl
   return (
     <button onClick={onClick} className={`relative aspect-square w-full rounded-md border-2 bg-[#27232b] ${sel ? 'ring-2 ring-[#ece6da]' : ''}`}
       style={{ borderColor: it ? Q_COLORS[it.q] : '#2f2a34', boxShadow: it && it.q >= 2 ? `inset 0 0 12px ${Q_COLORS[it.q]}55` : undefined }}>
-      {it ? <span className="flex h-full items-center justify-center"><ItemImg base={it.base} s={34} /></span>
+      {it ? <span className="flex h-full items-center justify-center"><ItemImg set={it.set} base={it.base} s={34} /></span>
         : <span className="text-[9px] text-[#4a4450]">{label}</span>}
       {it && it.sharp > 0 && <span className="absolute right-0.5 top-0 text-[10px] font-bold text-[#f2b544]">+{it.sharp}</span>}
       {it && it.temper > 0 && <span className="absolute bottom-0 left-0.5 text-[9px] text-[#7fb3d9]">◆{it.temper}</span>}
@@ -335,7 +338,7 @@ function ItemDetails({ it, p }: { it: Item; p: Profile }) {
   const b = baseOf(it.base); const [, setTick] = useState(0);
   return (
     <div className="flex gap-2.5">
-      <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md border-2 bg-[#27232b]" style={{ borderColor: Q_COLORS[it.q] }}><ItemImg base={it.base} s={44} /></div>
+      <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md border-2 bg-[#27232b]" style={{ borderColor: Q_COLORS[it.q] }}><ItemImg set={it.set} base={it.base} s={44} /></div>
       <div className="min-w-0 flex-1 text-[12px]">
         <div className="font-semibold" style={{ color: Q_COLORS[it.q] }}>{itemName(it)}{it.sharp ? ` +${it.sharp}` : ''}</div>
         <div className="text-[10.5px] text-[#6f675f]">{SLOT_NAMES[b.slot]} · {Q_NAMES[it.q]}{it.temper ? ` · улучшение ${it.temper}/5` : ''}{isEquipped(p, it.id) ? ' · надето' : ''}</div>
@@ -388,7 +391,7 @@ function GearTab({ p, act }: { p: Profile; act: Act }) {
   const slots = (group: readonly Slot[], label: string) => <div className="inv-slots" role="group" aria-label={label}>{group.map((slot) => {
     const item = findItem(p, p.equip[slot]);
     return <button key={slot} type="button" aria-label={`${SLOT_NAMES[slot]}: ${item ? itemName(item) : 'пусто, показать предметы'}`} aria-pressed={!item ? filter === slot : undefined} onClick={() => item && !batch ? openItem(item.id) : setFilter(slot)} style={{ borderColor: item ? Q_COLORS[item.q] : undefined }}>
-      <span className={item ? '' : 'inv-slot-ghost'}><ItemImg s={32} base={item?.base ?? BASES.find((b) => b.slot === slot)!.id} /></span>
+      <span className={item ? '' : 'inv-slot-ghost'}><ItemImg set={item?.set} s={32} base={item?.base ?? BASES.find((b) => b.slot === slot)!.id} /></span>
       {item && item.sharp > 0 && <em>+{item.sharp}</em>}<b>{SLOT_NAMES[slot]}</b>
     </button>;
   })}</div>;
@@ -403,7 +406,9 @@ function GearTab({ p, act }: { p: Profile; act: Act }) {
       </div>
       <dl className="inv-stats">{([
         ['Атака', st.dmg.toFixed(0), Crosshair], ['Здоровье', st.maxHp, Heart],
-        ['Защита', st.armor, Shield], ['Крит', `${Math.round(st.crit * 100)}%`, Sparkles],
+        ['Защита', st.armor, Shield], ['Крит', `${Number((st.crit * 100).toFixed(1))}%`, Sparkles],
+        ['Точность', Math.round(st.accuracy * 100) + '%', Crosshair], ['Уворот', Number((st.dodge * 100).toFixed(1)) + '%', Wind],
+        ['Сила крита', Math.round(st.critPower * 100) + '%', Zap], ['Темп', (1 / st.period).toFixed(2) + '/с', Clock3],
       ] as const).map(([name, value, Icon]) => <div key={name}><dt><Icon size={12} aria-hidden="true" />{name}</dt><dd>{value}</dd></div>)}</dl>
     </div>
     <div className="inv-bag">
@@ -439,7 +444,7 @@ function GearTab({ p, act }: { p: Profile; act: Act }) {
         setMarked((prev) => prev.includes(item.id) ? prev.filter((id) => id !== item.id) : [...prev, item.id]);
       }}>
         {batch && <span className="inv-break-check" aria-hidden="true">{marked.includes(item.id) ? '✓' : '□'}</span>}
-        <ItemImg base={item.base} s={item.set ? 30 : 39} />{item.set && <small className="absolute inset-x-0 bottom-0 text-center text-[9px] leading-3 text-[#f2ce93]">{GEAR_SETS[item.set].name}</small>}{item.sharp > 0 && <em>+{item.sharp}</em>}
+        <ItemImg set={item.set} base={item.base} s={item.set ? 30 : 39} />{item.set && <small className="absolute inset-x-0 bottom-0 text-center text-[9px] leading-3 text-[#f2ce93]">{GEAR_SETS[item.set].name}</small>}{item.sharp > 0 && <em>+{item.sharp}</em>}
       </button>)}</div> : <p className="inv-empty">{filter === 'all' ? 'Новые предметы появятся здесь после боя или получения трофея.' : 'В этой категории пока пусто.'}</p>}
     </div>
     <section className="inv-bag inv-materials" aria-labelledby="inventory-materials"><h2 id="inventory-materials" className="font-display">Материалы и расходники</h2>
@@ -521,7 +526,7 @@ function FusionDialog({ p, bag, act }: { p: Profile; bag: Item[]; act: Act }) {
             }, '')} />
           </> : recipes.length ? <ul className="inv-fusion-list" aria-label="Доступные объединения">{recipes.map(({ key, item, count: uses }) => (
             <li key={key}><button type="button" className="inv-fusion-row" onClick={() => { setResult(''); setSelected(key); }}>
-              <ItemImg base={item.base} s={32} />
+              <ItemImg set={item.set} base={item.base} s={32} />
               <span><strong>{itemName(item)}{item.set ? ` · ${GEAR_SETS[item.set].name}` : ''}</strong><small><span style={{ color: Q_COLORS[item.q] }}>{Q_NAMES[item.q]}</span> → <span style={{ color: Q_COLORS[item.q + 1] }}>{Q_NAMES[item.q + 1]}</span></small></span>
               <span className="inv-fusion-uses" aria-label={`Доступно: ${uses}`}>×{uses}</span>
               <ChevronRight size={16} aria-hidden="true" />
@@ -550,9 +555,9 @@ function FusionPanel({ p, item, onCancel, onConfirm }: { p: Profile; item: Item;
   const next = item.q + 1;
   return <div className="inv-fusion">
     <div className="inv-fusion-recipe">
-      <span style={{ color: Q_COLORS[item.q] }}><ItemImg base={item.base} s={30} /> 3 × {Q_NAMES[item.q]}</span>
+      <span style={{ color: Q_COLORS[item.q] }}><ItemImg set={item.set} base={item.base} s={30} /> 3 × {Q_NAMES[item.q]}</span>
       <span aria-hidden="true">→</span>
-      <span style={{ color: Q_COLORS[next] }}><ItemImg base={item.base} s={30} /> 1 × {Q_NAMES[next]}</span>
+      <span style={{ color: Q_COLORS[next] }}><ItemImg set={item.set} base={item.base} s={30} /> 1 × {Q_NAMES[next]}</span>
     </div>
     <p>Потратятся две ненадетые копии того же предмета, редкости и комплекта, без улучшений. Основной предмет сохранит свои улучшения.</p>
     <div className="inv-actions">
@@ -629,7 +634,7 @@ function ForgeTab({ p, act }: { p: Profile; act: Act }) {
               <div className="flex gap-1.5 overflow-x-auto">{donors.map((d) => (
                 <button key={d.id} onClick={() => act(() => transferTemper(p, d.id, it.id), `◆${d.temper} → ${itemName(it)}`)}
                   className="flex shrink-0 items-center gap-1 rounded-md bg-[#27232b] px-1.5 py-1 text-[12px]" style={{ boxShadow: `inset 0 0 0 1px ${Q_COLORS[d.q]}` }}>
-                  <ItemImg base={d.base} s={24} /><span className="text-[#7fb3d9]">◆{d.temper}</span><span className="text-[#6f675f]">→</span><span className="text-[#6fbf73]">◆{d.temper}</span>
+                  <ItemImg set={d.set} base={d.base} s={24} /><span className="text-[#7fb3d9]">◆{d.temper}</span><span className="text-[#6f675f]">→</span><span className="text-[#6fbf73]">◆{d.temper}</span>
                 </button>))}</div>
               <p className="mt-1 text-[10px] text-[#6f675f]">Старая вещь теряет закалку. Редкость и заточка не переносятся.</p>
             </div>);
@@ -750,7 +755,7 @@ function TrainingPanel({ p, act }: { p: Profile; act: Act }) {
           return <li key={key}><Popover.Root>
             <Popover.Trigger type="button" className="talent-card" data-rarity={info.rarity} data-result={result === key} aria-label={`${info.name}, уровень ${rank} из ${info.max}, подробнее`}>
               <span className="talent-level">{maxed ? 'МАКС.' : `${rank} / ${info.max}`}</span>
-              <span aria-hidden="true" className="talent-art" style={{ backgroundPosition: `${(i % 3) * 50}% ${Math.floor(i / 3) * 100}%` }} />
+              {i < 6 ? <span aria-hidden="true" className="talent-art" style={{ backgroundPosition: `${(i % 3) * 50}% ${Math.floor(i / 3) * 100}%` }} /> : <span className="grid h-12 w-12 place-items-center rounded-md bg-[#21182c] text-[#ffcf89]" aria-hidden="true">{key === 'accuracy' ? <Crosshair /> : key === 'dodge' ? <Wind /> : <Zap />}</span>}
               <b>{info.name}</b>
               <small>{TALENT_RARITIES[info.rarity].label}</small>
               <small>{maxed ? 'Улучшен полностью' : weight ? `${(100 * weight / totalWeight).toLocaleString('ru-RU', { maximumFractionDigits: 1 })}%` : `С этажа ${floor}`}</small>
@@ -914,7 +919,9 @@ function Compare({ p, it }: { p: Profile; it: Item }) {
   const a = statsOf(p, slot, cur), b = statsOf(p, slot, it.id);
   const rows: [string, number, number, number][] = [
     ['ATK', a.dmg, b.dmg, 0], ['ATK SPD', 1 / a.period, 1 / b.period, 2], ['DPS', a.dmg / a.period, b.dmg / b.period, 1],
-    ['HP', a.maxHp, b.maxHp, 0], ['DEF', a.armor, b.armor, 0], ['CRIT %', a.crit * 100, b.crit * 100, 0],
+    ['HP', a.maxHp, b.maxHp, 0], ['DEF', a.armor, b.armor, 0], ['CRIT %', a.crit * 100, b.crit * 100, 1],
+    ['Точность %', a.accuracy * 100, b.accuracy * 100, 0], ['Уворот %', a.dodge * 100, b.dodge * 100, 1],
+    ['Сила крита %', a.critPower * 100, b.critPower * 100, 0],
     ['RANGE', a.range, b.range, 1], ['SPEED %', a.moveMul * 100, b.moveMul * 100, 0],
   ];
   const diff = rows.filter(([, x, y]) => Math.abs(x - y) > 0.001);

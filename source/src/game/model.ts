@@ -41,6 +41,8 @@ export const baseOf = (id: string) => BASES.find((b) => b.id === id)!;
 export const GEAR_SETS = {
   hunter: { name: 'Охотник', two: '+4% к атаке', three: '+6% к дальности' },
   guardian: { name: 'Страж', two: '+8 здоровья', three: '+2 брони' },
+  shade: { name: 'Тень', two: '+4 п. п. уворота', three: '+15 п. п. урона крита' },
+  mirage: { name: 'Мираж', two: '+3 п. п. точности', three: '+7 п. п. уворота' },
   wanderer: { name: 'Странник', two: '+5% к скорости бега', three: '+4% к скорости стрельбы' },
 } as const;
 export type GearSet = keyof typeof GEAR_SETS;
@@ -181,7 +183,7 @@ function mkItem(p: Profile, base: string, q: number, props: PropKey[] = []): Ite
 
 export function newProfile(): Profile {
   const p: Profile = {
-    v: 1, activeHero: STARTER.id, level: 1, xp: 0, mastery: 0, attr: { str: 0, vit: 0, dex: 0, guard: 0, aim: 0, reach: 0 },
+    v: 1, activeHero: STARTER.id, level: 1, xp: 0, mastery: 0, attr: { str: 0, vit: 0, dex: 0, guard: 0, aim: 0, reach: 0, accuracy: 0, dodge: 0, impact: 0 },
     coins: 0, ore: 0, dust: 0, scrolls: 0, seals: 0, pages: 0, maxHorizon: 1, pityArchive: 0,
     items: [], equip: { weapon: null, armor: null, boots: null, ring: null, amulet: null }, nextId: 1,
     horizon: 1, pity: 0, sharpFails: {},
@@ -320,7 +322,7 @@ export function findItem(p: Profile, id: string | null) { return id ? p.items.fi
 
 export interface HeroStats {
   maxHp: number; armor: number; dmg: number; period: number; arrowSpeed: number; range: number;
-  crit: number; moveMul: number; pierceMove: boolean; named: string[]; epics: string[]; weapon: string;
+  accuracy: number; dodge: number; critPower: number; crit: number; moveMul: number; pierceMove: boolean; named: string[]; epics: string[]; weapon: string;
 }
 
 export function equippedSets(p: Profile) {
@@ -359,6 +361,9 @@ export function heroStats(p: Profile, build = heroBuild(p, p.activeHero)): HeroS
   if ((sets.wanderer ?? 0) >= 2) ms += 2.5;
   const setRate = (sets.wanderer ?? 0) >= 3 ? 1.04 : 1;
   return {
+    accuracy: .96 + p.attr.accuracy * .01 + ((sets.mirage ?? 0) >= 2 ? .03 : 0),
+    dodge: .04 + p.attr.dodge * .008 + ((sets.shade ?? 0) >= 2 ? .04 : 0) + ((sets.mirage ?? 0) >= 3 ? .07 : 0),
+    critPower: 1.5 + p.attr.impact * .04 + ((sets.shade ?? 0) >= 3 ? .15 : 0),
     maxHp: hp + collectionHp(p) + hero.hp, armor: armor + hero.armor, dmg: w.dmg! * (1 + dmgBonus) * hero.damage, period: w.period! * (1 - p.attr.dex * 0.01) / (hero.rate * setRate),
     arrowSpeed: w.speed! * (1 + as * 0.02), range, crit: Math.min(0.3, crit), moveMul: Math.min(1.15, 1 + ms * 0.02) * hero.move,
     pierceMove, named, epics, weapon: w.id,
@@ -381,8 +386,11 @@ export const TALENTS = {
   vit: { name: 'Здоровье', step: 4, unit: ' здоровья', rarity: 'common', max: 15, floor: 1 },
   dex: { name: 'Темп стрельбы', step: -1, unit: '% к паузе между выстрелами', rarity: 'common', max: 15, floor: 1 },
   guard: { name: 'Защита', step: 1, unit: ' брони', rarity: 'uncommon', max: 10, floor: 3 },
-  aim: { name: 'Точность', step: 0.5, unit: ' п. п. шанса крита', rarity: 'rare', max: 10, floor: 5 },
+  aim: { name: 'Шанс крита', step: 0.5, unit: ' п. п. шанса крита', rarity: 'rare', max: 10, floor: 5 },
   reach: { name: 'Дальность', step: 0.08, unit: ' клетки дальности', rarity: 'epic', max: 10, floor: 7 },
+  accuracy: { name: 'Точность', step: 1, unit: ' п. п. точности', rarity: 'uncommon', max: 8, floor: 3 },
+  dodge: { name: 'Уворот', step: 0.8, unit: ' п. п. уворота', rarity: 'rare', max: 10, floor: 5 },
+  impact: { name: 'Сила крита', step: 4, unit: ' п. п. урона крита', rarity: 'rare', max: 10, floor: 7 },
 } as const;
 export type Talent = keyof typeof TALENTS;
 export const TALENT_IDS = Object.keys(TALENTS) as Talent[];
@@ -392,7 +400,8 @@ export function talentBonus(id: Talent, rank: number): string {
   return `${sign}${Math.abs(step * rank).toLocaleString('ru-RU', { maximumFractionDigits: 2 })}${unit}`;
 }
 export function talentPrice(p: Pick<Profile, 'attr'>): number {
-  const n = TALENT_IDS.reduce((total, id) => total + p.attr[id], 0);
+  // Уровни новых веток вдвое слабее влияют на цену следующего розыгрыша.
+  const n = TALENT_IDS.reduce((total, id) => total + p.attr[id] * (['accuracy', 'dodge', 'impact'].includes(id) ? .5 : 1), 0);
   return 5 * Math.ceil((80 + 12 * n + n ** 2 / 3) / 5);
 }
 export function talentFloor(id: Talent, level: number): number {
@@ -443,7 +452,7 @@ export function genItem(p: Profile, row: keyof typeof QROWS, quality = rollQ(row
   return item;
 }
 
-const setEpic = (set: GearSet) => ({ hunter: 'toll', guardian: 'regen', wanderer: 'pierce' })[set];
+const setEpic = (set: GearSet) => ({ hunter: 'toll', guardian: 'regen', wanderer: 'pierce', shade: 'toll', mirage: 'regen' })[set];
 export const TROPHY_DROP = { standard: .04, ricochet: .05, siege: .06 } as const;
 export const TROPHY_GUARANTEE = 24;
 export const ROUTE_BOSS_BONUS = { standard: { ore: 0, dust: 0 }, ricochet: { ore: 3, dust: 2 }, siege: { ore: 5, dust: 3 } } as const;

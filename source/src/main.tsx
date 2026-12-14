@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
+import './touch';
 import { loadRuntimeConfig } from './lib/config.ts';
 
 // Load runtime configuration before rendering the app

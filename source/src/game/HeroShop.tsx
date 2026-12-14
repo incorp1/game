@@ -1,3 +1,5 @@
+import * as Dialog from '@radix-ui/react-dialog';
+import { Gift } from 'lucide-react';
 import { useState, type CSSProperties } from 'react';
 import { chestMisses, HERO_CHEST_ODDS, HERO_CHEST_PRICE, HEROES, HERO_IDS, heroPortrait, heroProgress, LEGENDARY_GUARANTEE, rankShardCost, RARITIES } from './heroes';
 import { bindRng, openHeroChest, type Profile } from './model';
@@ -21,8 +23,29 @@ export function HeroShop({ p, act, onHeroes }: { p: Profile; act: (fn: () => str
     }, 'Сундук открыт');
   };
   return <section className="market-stack" aria-label="Сундук героев">
-    <article className="market-chest">
-      <div className="market-intro">
+    <article className="market-chest relative">
+      <Dialog.Root>
+        <Dialog.Trigger className="expedition-loot" aria-label="Шансы и осколки героев"><Gift size={19} aria-hidden="true" /></Dialog.Trigger>
+        <Dialog.Portal>
+          <Dialog.Overlay className="inv-overlay" />
+          <Dialog.Content className="inv-sheet" aria-describedby={undefined}>
+            <div className="inv-sheet-head"><Dialog.Title className="font-display">Шансы и осколки</Dialog.Title><Dialog.Close className="btn-sec" aria-label="Закрыть">×</Dialog.Close></div>
+            <div className="market-odds inv-sheet-scroll">      <div className="market-table">
+        {HERO_IDS.map((id) => {
+          const hero = HEROES[id], r = heroProgress(p, id), odds = HERO_CHEST_ODDS[id];
+          const goal = r.open ? rankShardCost(r.rank) : hero.cost;
+          return <div className="market-row" key={id} style={{ '--rarity': RARITIES[hero.rarity].color } as CSSProperties}>
+            <img src={heroPortrait(id, true)} width="36" height="36" alt="" /><div><b>{hero.name}</b><span>{r.open ? goal ? 'До ранга' : 'Макс. ранг' : 'До открытия'} · {r.shards}{goal ? `/${goal}` : ''} оск.</span></div>
+            <div><b>{left === 1 ? id === 'huntress' ? 100 : 0 : odds.chance}%</b><span>{odds.min}–{odds.min + odds.weights.length - 1} оск.</span></div>
+          </div>;
+        })}
+      </div>
+      <p>Больше осколков — меньше шанс. Награда охотницы сбрасывает счётчик.</p>
+</div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+      <div className="market-intro" style={{paddingRight: 46}}>
         <img src="./assets/ui/shop-chest.webp" width="104" height="104" alt="" />
         <div><p className="market-kicker">ОСКОЛКИ ГЕРОЕВ</p><h2 className="font-display">Сундук маяков</h2><p>Каждое открытие даёт осколки одного из четырёх героев.</p></div>
       </div>
@@ -37,19 +60,6 @@ export function HeroShop({ p, act, onHeroes }: { p: Profile; act: (fn: () => str
     <div aria-live="polite">{reward && <div key={reward.sequence} className={`market-reward ${p.chestAnimation ? 'market-reveal' : ''}`} style={{ '--rarity': RARITIES[HEROES[reward.id].rarity].color } as CSSProperties}>
       <div className="market-prize-art"><img src={heroPortrait(reward.id, true)} width="56" height="56" alt="" />{p.chestAnimation && <img className="market-lid" src="./assets/ui/shop-chest.webp" width="56" height="56" alt="" />}</div><div><small>ИЗ СУНДУКА</small><b>{HEROES[reward.id].name}</b><strong>{reward.amount ? `+${reward.amount} осколков` : 'Достигнут предел запаса'}</strong></div><button className="btn-sec" onClick={onHeroes}>Герои ›</button>
     </div>}</div>
-    <details className="market-odds">
-      <summary>Шансы и осколки героев</summary>
-      <div className="market-table">
-        {HERO_IDS.map((id) => {
-          const hero = HEROES[id], r = heroProgress(p, id), odds = HERO_CHEST_ODDS[id];
-          const goal = r.open ? rankShardCost(r.rank) : hero.cost;
-          return <div className="market-row" key={id} style={{ '--rarity': RARITIES[hero.rarity].color } as CSSProperties}>
-            <img src={heroPortrait(id, true)} width="36" height="36" alt="" /><div><b>{hero.name}</b><span>{r.open ? goal ? 'До ранга' : 'Макс. ранг' : 'До открытия'} · {r.shards}{goal ? `/${goal}` : ''} оск.</span></div>
-            <div><b>{left === 1 ? id === 'huntress' ? 100 : 0 : odds.chance}%</b><span>{odds.min}–{odds.min + odds.weights.length - 1} оск.</span></div>
-          </div>;
-        })}
-      </div>
-      <p>Больше осколков — меньше шанс. Награда охотницы сбрасывает счётчик.</p>
-    </details>
+
   </section>;
 }

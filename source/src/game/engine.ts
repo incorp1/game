@@ -12,6 +12,7 @@ function loadSprite(key: string, src: string) {
 }
 
 function loadRoomSprites(spec: RoomSpec, hero: HeroBuild) {
+  loadSprite('kit', './assets/spr/mine-kit.webp');
   loadSprite('arena', './assets/spr/salt-arena.webp');
   loadSprite(hero.id, `./assets/spr/${hero.id}-battle.webp`);
   for (const wave of spec.waves) for (const enemy of wave) loadSprite(enemy.type, `./assets/spr/${enemy.type}.png`);
@@ -113,18 +114,18 @@ export const PERKS: Perk[] = [
   { id: 'close', name: 'В упор', desc: '+18% урона стрелой, если она пролетела меньше 3 клеток.', rarity: 'rare', role: 'attack', icon: 15 },
   { id: 'ward', name: 'Первый заслон', desc: 'В начале комнаты щит 16 на 8 секунд.', rarity: 'rare', role: 'defense', icon: 2 },
   { id: 'swift', name: 'Лёгкий шаг', desc: '+8% скорости бега, общий предел +15%.', rarity: 'common', role: 'utility', icon: 3 },
-  { id: 'string', name: 'Тугая тетива', desc: 'Интервал между выстрелами −12%.', rarity: 'common', role: 'attack', icon: 4 },
+  { id: 'string', name: 'Тугая тетива', desc: 'Интервал между выстрелами −12%.', rarity: 'epic', role: 'attack', icon: 4 },
   { id: 'pierce', name: 'Просвет', desc: 'Стрела пробивает врага: следующая цель получает 65% урона.', rarity: 'rare', role: 'attack', icon: 5 },
-  { id: 'eye', name: 'Зоркий глаз', desc: '+10 п. п. к шансу крита, общий предел 30%.', rarity: 'common', role: 'attack', icon: 6 },
+  { id: 'eye', name: 'Зоркий глаз', desc: '+10 п. п. к шансу крита, общий предел 30%.', rarity: 'rare', role: 'attack', icon: 6 },
   { id: 'hide', name: 'Дублёная кожа', desc: '+24 к максимуму здоровья и +24 HP сразу.', rarity: 'rare', role: 'defense', icon: 7 },
-  { id: 'ember', name: 'Уголь', desc: 'Поджог наносит 36% ATK за 3 с. Повтор не складывается.', rarity: 'common', role: 'attack', icon: 8 },
-  { id: 'sole', name: 'Мягкая подошва', desc: 'После 2 клеток пути остановка даёт щит 8 на 1 с. Раз в 4 с.', rarity: 'common', role: 'defense', icon: 9 },
+  { id: 'ember', name: 'Уголь', desc: 'Поджог наносит 36% ATK за 3 с. Повтор не складывается.', rarity: 'rare', role: 'attack', icon: 8 },
+  { id: 'sole', name: 'Мягкая подошва', desc: 'После 2 клеток пути остановка даёт щит 8 на 1 с. Раз в 4 с.', rarity: 'rare', role: 'defense', icon: 9 },
   { id: 'split', name: 'Раздвоение', desc: 'Две параллельные стрелы по 65% урона. Доп. стрела не запускает навык.', rarity: 'epic', role: 'attack', icon: 10 },
-  { id: 'respite', name: 'Передышка', desc: 'После зачистки боевой комнаты восстанавливает 5% от максимума HP.', rarity: 'rare', role: 'defense', icon: 12 },
+  { id: 'respite', name: 'Передышка', desc: 'После зачистки боевой комнаты восстанавливает 5% от максимума HP.', rarity: 'epic', role: 'defense', icon: 12 },
   { id: 'tonic', name: 'Крепкий настой', desc: 'Зелье лечит 38% вместо 25%. Не добавляет зарядов.', rarity: 'rare', role: 'utility', icon: 13 },
   { id: 'tempo', name: 'Ответный выстрел', desc: 'После 2 клеток пути первый выстрел сильнее на 30%. Раз в 3 с.', rarity: 'rare', role: 'attack', icon: 14 },
-  { id: 'finisher', name: 'Последняя стрела', desc: '+40% к урону стрел по обычным врагам и элите ниже 30% HP. На боссов не действует.', rarity: 'epic', role: 'attack', icon: 15 },
-  { id: 'resolve', name: 'Стойкость', desc: 'При здоровье ниже 40% входящий урон снижается на 20%.', rarity: 'epic', role: 'defense', icon: 2 },
+  { id: 'finisher', name: 'Последняя стрела', desc: '+40% к урону стрел по обычным врагам и элите ниже 30% HP. На боссов не действует.', rarity: 'rare', role: 'attack', icon: 15 },
+  { id: 'resolve', name: 'Стойкость', desc: 'При здоровье ниже 40% входящий урон снижается на 20%.', rarity: 'rare', role: 'defense', icon: 2 },
 ];
 
 export function perkOptions(taken: Set<string>, seed: number, node = 2) {
@@ -234,6 +235,7 @@ export class Engine {
   private arenaLayer: HTMLCanvasElement | null = null;
   private arenaLayerBiome: Biome | null = null;
   private arenaHasTexture = false;
+  private kitReady = false;
   private arenaPillars?: Rect[];
   private lantern: HTMLCanvasElement | null = null;
   private impacts: { x: number; y: number; r: number; dir: number; half: number; arc: boolean; t: number; c: string }[] = [];
@@ -581,7 +583,7 @@ export class Engine {
     const h = this.hero, st = this.stats;
     const crit = Math.random() < Math.min(0.3, st.crit + (this.perks.has('eye') ? 0.1 : 0));
     this.releaseT = 0.10;
-    const base = this.attackPower() * dmgCrit(crit) * (this.charged ? 1.2 : 1) * (this.stopBuff ? 1.25 : 1); this.charged = false; this.stopBuff = false;
+    const base = this.attackPower() * (crit ? st.critPower : 1) * (this.charged ? 1.2 : 1) * (this.stopBuff ? 1.25 : 1); this.charged = false; this.stopBuff = false;
     const amp = this.tempoReady ? 1.3 : 1;
     if (this.tempoReady) { this.tempoReady = false; this.tempoCd = 3; }
     const ang = Math.atan2(t.y - h.y, t.x - h.x); h.aim = this.shotAngle = ang;
@@ -618,7 +620,13 @@ export class Engine {
       if (tw <= te && tw <= 1) { this.miss(a); return false; } // при совпадении стена важнее
       if (hitE && te <= 1) {
         a.dist += Math.hypot(dx, dy) * te;
-        a.x += dx * te; a.y += dy * te; a.hit.add(hitE.id);
+        a.x += dx * te; a.y += dy * te;
+        if (this.stats.accuracy && Math.random() < missRate(this.stats.accuracy, this.spec.horizon, isBoss(hitE.type), hitE.elite)) {
+          this.addFx(hitE.x, hitE.y - .6, 'Промах', '#d9e2e6');
+          this.miss(a);
+          return false;
+        }
+        a.hit.add(hitE.id);
         this.hitEnemy(hitE, a);
         if (a.pierce > 0) { a.pierce--; a.dmg *= 0.65; return true; }
         return false;
@@ -752,6 +760,11 @@ export class Engine {
 
   private hurt(raw: number, src: string) {
     const h = this.hero; if (h.inv > 1e-8 || h.dead || this.cleared) return;
+    if (src !== 'junctionPulse' && this.stats.dodge && Math.random() < evadeRate(this.stats.dodge, this.spec.horizon, this.spec.kind === 'boss')) {
+      h.inv = .35;
+      this.addFx(h.x, h.y - .8, 'Уворот', '#8fe1cc');
+      return;
+    }
     let d = raw * dmgMulH(this.spec.horizon) * (this.spec.challengeVersion === 2 && src !== 'junctionPulse' ? 1.3 : 1);
     if (this.perks.has('padding')) d *= .97;
     if (h.hp < h.max * .40 && this.perks.has('resolve')) d *= .8;
@@ -1112,8 +1125,9 @@ export class Engine {
     const stone = SPR.arena;
     const textured = ok(stone);
     const layer = this.arenaLayer ??= document.createElement('canvas');
-    if (layer.width === W && layer.height === H && this.arenaHasTexture === textured && this.arenaLayerBiome === this.biome && this.arenaPillars === this.pillars) return layer;
+    if (this.kitReady === ok(SPR.kit) && layer.width === W && layer.height === H && this.arenaHasTexture === textured && this.arenaLayerBiome === this.biome && this.arenaPillars === this.pillars) return layer;
     layer.width = W; layer.height = H;
+    this.kitReady = ok(SPR.kit);
     this.arenaHasTexture = textured; this.arenaLayerBiome = this.biome; this.arenaPillars = this.pillars;
     const g = layer.getContext('2d', { alpha: false })!, C = CELL;
     g.fillStyle = '#211b2a'; g.fillRect(-4, -4, W + 8, H + 8);
@@ -1135,6 +1149,16 @@ export class Engine {
       g.fillStyle = p.leaf ? '#d8cfa8' : arch ? '#3b2f24' : brz ? '#5a4326' : '#4a3f38'; g.fillRect(p.x * C, p.y * C, p.w * C, p.h * C);
       g.fillStyle = p.leaf ? '#6f8f4e' : arch ? '#5d7a43' : brz ? '#4f8a78' : '#6b5b4e'; g.fillRect(p.x * C, p.y * C, p.w * C, p.leaf ? 3 : 5);
       if (arch && !p.leaf) { g.fillStyle = '#7a4a2a'; for (let i = 4; i < p.w * C - 4; i += 6) g.fillRect(p.x * C + i, p.y * C + 8, 3, Math.max(4, p.h * C - 12)); }
+      if (this.kitReady && !p.leaf) {
+        const variants = arch ? [3, 4, 6] : brz ? [5, 6, 1] : [0, 1, 2];
+        const tile = variants[(Math.round(p.x * 3 + p.y) + this.spec.horizon) % variants.length];
+        const cols = Math.max(1, Math.round(p.w / p.h)), rows = Math.max(1, Math.round(p.h / p.w));
+        const w = p.w * C / cols, h = p.h * C / rows;
+        g.fillStyle = '#30282a'; g.fillRect(p.x * C, p.y * C, p.w * C, p.h * C);
+        for (let col = 0; col < cols; col++) for (let row = 0; row < rows; row++) {
+          g.drawImage(SPR.kit, tile * 88, 440, 88, 88, p.x * C + col * w, p.y * C + row * h, w, h);
+        }
+      }
       g.strokeStyle = '#2a2320'; g.strokeRect(p.x * C + 0.5, p.y * C + 0.5, p.w * C - 1, p.h * C - 1);
     }
     return layer;
@@ -1418,7 +1442,14 @@ export class Engine {
   getStick() { return this.stick; }
 }
 
-const dmgCrit = (c: boolean) => (c ? 1.5 : 1);
+// Точность выше 100% компенсирует уклонение цели. После 41-го этажа рост прекращается.
+export function missRate(accuracy: number, floor: number, boss: boolean, elite: boolean) {
+  const depth = Math.min(1, Math.max(0, floor - 1) / 40);
+  return Math.max(0, Math.min(.12, 1 - accuracy + depth * .04 + (boss ? .03 : elite ? .015 : 0)));
+}
+export function evadeRate(dodge: number, floor: number, boss: boolean) {
+  return Math.max(.01, Math.min(.25, dodge - Math.min(.02, (floor - 1) * .0005) - (boss ? .01 : 0)));
+}
 
 // ——— Генерация маршрута ———
 const TEMPLATES: Rect[][] = [
@@ -1426,6 +1457,8 @@ const TEMPLATES: Rect[][] = [
   [{ x: 3, y: 6, w: 1.5, h: 1.5 }, { x: 7.5, y: 9, w: 1.5, h: 1.5 }],
   [{ x: 2, y: 8, w: 2, h: 1 }, { x: 8, y: 8, w: 2, h: 1 }, { x: 5.25, y: 5, w: 1.5, h: 1.5 }],
   [{ x: 4, y: 6, w: 1, h: 3 }, { x: 7, y: 9, w: 1, h: 3 }],
+  [{ x: 1.5, y: 6, w: 2.5, h: 1 }, { x: 8, y: 6, w: 2.5, h: 1 }, { x: 5, y: 10, w: 2, h: 1 }],
+  [{ x: 2, y: 9, w: 1.25, h: 2 }, { x: 5.25, y: 6, w: 1.5, h: 1.5 }, { x: 8.75, y: 9, w: 1.25, h: 2 }],
 ];
 const BULL_PILLARS: Rect[] = [{ x: 2.5, y: 6, w: 1.2, h: 1.2 }, { x: 8.3, y: 6, w: 1.2, h: 1.2 }, { x: 2.5, y: 10.5, w: 1.2, h: 1.2 }, { x: 8.3, y: 10.5, w: 1.2, h: 1.2 }];
 
@@ -1498,6 +1531,6 @@ export function makeRoom(node: number, horizon: number, route: Route = 'standard
   const pool = POOLS[biome][node - 1];
   const all: EType[] = Array.from({ length: 5 }, (_, i) => pool[i % pool.length]);
   for (let i = all.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [all[i], all[j]] = [all[j], all[i]]; }
-  const tpl = node === 1 && horizon === 1 ? [] : node === 2 ? TEMPLATES[0] : TEMPLATES[(node + horizon) % 4];
+  const tpl = node === 1 && horizon === 1 ? [] : node === 2 ? TEMPLATES[0] : TEMPLATES[(node + horizon) % TEMPLATES.length];
   return { ...meta, kind: 'fight', waves: [all.slice(0, 3).map((type) => ({ type })), all.slice(3).map((type) => ({ type }))], pillars: arrange(tpl) };
 }

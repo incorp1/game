@@ -8,13 +8,13 @@ import { fileURLToPath } from 'node:url';
 
 const out = mkdtempSync(join(tmpdir(), 'kpm-heroes-'));
 const root = fileURLToPath(new URL('..', import.meta.url));
-let game, roster, Engine, makeRoom, milestones, collectNotices, perkOptions, PERKS;
+let game, roster, Engine, makeRoom, milestones, collectNotices, perkOptions, missRate, evadeRate, PERKS;
 try {
   const result = spawnSync(process.execPath, ['node_modules/typescript/bin/tsc', 'src/game/model.ts', 'src/game/engine.ts', 'src/game/notices.ts', '--target', 'ES2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out], { cwd: root, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   game = (await import(join(out, 'model.js'))).default;
   roster = (await import(join(out, 'heroes.js'))).default;
-  ({ Engine, makeRoom, perkOptions, PERKS } = (await import(join(out, 'engine.js'))).default);
+  ({ Engine, makeRoom, perkOptions, missRate, evadeRate, PERKS } = (await import(join(out, 'engine.js'))).default);
   ({ milestones, collectNotices } = (await import(join(out, 'notices.js'))).default);
 } finally { rmSync(out, { recursive: true, force: true }); }
 const { newProfile, importProfile, rollRoom, commitRoom, emptyReward, mergeReward } = game;
@@ -119,22 +119,22 @@ test('Массовое объединение тратит только гото
 
 test('Розыгрыш талантов учитывает редкость, пороги и старые уровни', () => {
   const p = importProfile(JSON.stringify({ ...newProfile(), coins: 1000, attr: { str: 2, vit: 4, dex: 1 } }));
-  assert.deepEqual(p.attr, { str: 2, vit: 4, dex: 1, guard: 0, aim: 0, reach: 0 });
+  assert.deepEqual(p.attr, { str: 2, vit: 4, dex: 1, guard: 0, aim: 0, reach: 0, accuracy: 0, dodge: 0, impact: 0 });
   assert.equal(game.talentPrice(newProfile()), 80);
   assert.equal(game.talentPrice(p), 185);
   assert.deepEqual(game.talentPool(p).map(({ id }) => id), ['str', 'vit', 'dex']);
   p.maxHorizon = 7;
   const pool = game.talentPool(p);
-  assert.deepEqual(pool.map(({ weight }) => weight), [50, 50, 50, 25, 10, 4]);
-  for (const [ticket, expected] of [[49, 'str'], [50, 'vit'], [149, 'dex'], [150, 'guard'], [175, 'aim'], [185, 'reach']]) {
+  assert.deepEqual(pool.map(({ weight }) => weight), [50, 50, 50, 25, 10, 4, 25, 10, 10]);
+  for (const [ticket, expected] of [[49, 'str'], [50, 'vit'], [149, 'dex'], [150, 'guard'], [175, 'aim'], [185, 'reach'], [189, 'accuracy'], [214, 'dodge'], [224, 'impact']]) {
     const copy = importProfile(JSON.stringify(p));
-    assert.deepEqual(game.trainTalent(copy, () => (ticket + 0.5) / 189), { id: expected });
+    assert.deepEqual(game.trainTalent(copy, () => (ticket + 0.5) / 234), { id: expected });
     assert.equal(copy.coins, 815);
     assert.deepEqual(copy.attr, { ...p.attr, [expected]: p.attr[expected] + 1 });
     assert.ok(game.talentPrice(copy) > 185);
   }
   const before = game.heroStats(p);
-  for (const [id, roll] of [['guard', .82], ['aim', .94], ['reach', .99]]) assert.deepEqual(game.trainTalent(p, () => roll), { id });
+  for (const [id, roll] of [['guard', 160 / 234], ['aim', 180 / 234], ['reach', 187 / 234]]) assert.deepEqual(game.trainTalent(p, () => roll), { id });
   const after = game.heroStats(p);
   assert.equal(after.armor, before.armor + 1);
   assert.equal(after.crit, before.crit + 0.005);
@@ -151,7 +151,7 @@ test('Розыгрыш не списывает монеты при отказе 
   assert.equal(p.coins, 1000);
   p.maxHorizon = 7;
   p.attr.guard = 10;
-  assert.deepEqual(game.talentPool(p).map(({ id }) => id), ['str', 'vit', 'dex', 'aim', 'reach']);
+  assert.deepEqual(game.talentPool(p).map(({ id }) => id), ['str', 'vit', 'dex', 'aim', 'reach', 'accuracy', 'dodge', 'impact']);
 });
 
 for (const hz of [60, 120]) {
@@ -699,7 +699,7 @@ test('Комплекты дают пороговые бонусы и не сме
   for (const [biome, data] of Object.entries(game.BIOMES)) {
     const items = Array.from({ length: 500 }, () => game.genItem(p, 'boss', 3, biome));
     assert.ok(items.filter((i) => i.set === data.set).length > 300);
-    for (const i of items) assert.equal(i.epic, { guardian: 'regen', hunter: 'toll', wanderer: 'pierce' }[i.set]);
+    for (const i of items) assert.equal(i.epic, { guardian: 'regen', hunter: 'toll', wanderer: 'pierce', shade: 'toll', mirage: 'regen' }[i.set]);
   }
 });
 
@@ -846,4 +846,24 @@ test('Враг выходит из опоры и добирается до ге�
     }
     assert.ok(mob.x > 6.85 && Math.abs(mob.y - 6) < 0.2, JSON.stringify(mob));
   }
+});
+
+test('Баланс на всех этажах: уклонение, точность, сила крита и комбинации сетов', () => {
+  const p = newProfile();
+  const starter = game.heroStats(p);
+  assert.equal(starter.critPower, 1.5);
+  Object.assign(p.attr, { accuracy: 8, dodge: 10, impact: 10 });
+  game.SLOTS.forEach((slot, index) => {
+    const item = { ...p.items[0], base: game.BASES.find(b => b.slot === slot).id, id: 'set'+index, set: index < 3 ? 'mirage' : 'shade' };
+    p.items.push(item); p.equip[slot] = item.id;
+  });
+  const agile = game.heroStats(p);
+  assert.ok(Math.abs(agile.dodge - .23) < 1e-8);
+  for (let h = 1; h <= 100; h++) for (const boss of [false, true]) {
+    assert.ok(missRate(starter.accuracy, h, boss, false) <= .111);
+    assert.ok(missRate(agile.accuracy, h, boss, false) < 1e-8);
+    assert.ok(evadeRate(agile.dodge, h, boss) >= .199 && evadeRate(agile.dodge, h, boss) <= .231);
+  }
+  p.items.find(i => i.id === 'set2').set = 'shade';
+  assert.equal(game.heroStats(p).critPower, 2.05);
 });
