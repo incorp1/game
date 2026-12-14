@@ -1,3 +1,5 @@
+import { weaponOf, weaponEffects, WEAPON_TIERS, type WeaponId } from './weapons';
+import { ascendWeapon, itemQualityRank, nextItemQuality, weaponAscension } from './model';
 import { routeName } from './difficulty';
 import { GameTip } from './GameTip';
 import RelicVault from './RelicVault';
@@ -50,6 +52,7 @@ const Ico = ({ n, s = 16, className = '' }: { n: string; s?: number; className?:
   <img src={`./assets/ui/${n}.png`} width={s} height={s} alt="" className={`inline-block shrink-0 [image-rendering:pixelated] ${className}`} />;
 const kitRows = { hunter: 0, guardian: 1, wanderer: 2, shade: 3, mirage: 4 };
 const ItemImg = ({ base, set, s = 40 }: { base: string; set?: Item['set']; s?: number }) =>
+  weaponOf(base) ? <img src={`./assets/item/${base}.webp`} width={s} height={s} alt="" className="object-contain" /> :
   set && set in kitRows ? <span aria-hidden="true" style={{ display: 'inline-block', flexShrink: 0, width: s, height: s,
     background: `url(./assets/spr/mine-kit.webp) -${BASES.findIndex(b => b.id === base) * s}px -${kitRows[set] * s}px / ${7*s}px ${6*s}px no-repeat` }} /> :
   <img src={`./assets/item/${base}.png`} width={s} height={s} alt="" className="[image-rendering:pixelated]" />;
@@ -346,7 +349,8 @@ function SlotCell({ it, label, onClick, sel }: { it?: Item; label?: string; onCl
 }
 
 function ItemDetails({ it, p }: { it: Item; p: Profile }) {
-  const b = baseOf(it.base); const [, setTick] = useState(0);
+  const b = baseOf(it.base);
+  const weapon = weaponOf(it.base); const [, setTick] = useState(0);
   return (
     <div className="flex gap-2.5">
       <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md border-2 bg-[#27232b]" style={{ borderColor: Q_COLORS[it.q] }}><ItemImg set={it.set} base={it.base} s={44} /></div>
@@ -354,6 +358,13 @@ function ItemDetails({ it, p }: { it: Item; p: Profile }) {
         <div className="font-semibold" style={{ color: Q_COLORS[it.q] }}>{itemName(it)}{it.sharp ? ` +${it.sharp}` : ''}</div>
         <div className="text-[10.5px] text-[#6f675f]">{SLOT_NAMES[b.slot]} · {Q_NAMES[it.q]}{it.temper ? ` · улучшение ${it.temper}/5` : ''}{isEquipped(p, it.id) ? ' · надето' : ''}</div>
         <div className="text-[#a59d92]">{b.desc}</div>
+        {weapon && <>
+          <p className="mt-1 text-[11px] text-[#cbbdaf]">Урон ×{weapon.atk.toLocaleString('ru-RU')} · темп ×{weapon.rate.toLocaleString('ru-RU')}</p>
+          {weaponEffects(it.base as WeaponId, it.q).length > 0 && <details className="mt-1 text-xs text-[#dcc8b3]" open>
+            <summary className="cursor-pointer text-[#f2ce93]">Эффекты редкости</summary>
+            {weaponEffects(it.base as WeaponId, it.q).map(([rank, text], index) => <p className="mt-1" key={index}><b>{Q_NAMES[WEAPON_TIERS[rank]]}:</b> {text}</p>)}
+          </details>}
+        </>}
         {(it.sharp > 0 || it.temper > 0) && <div className="text-[#7fb3d9]">• {SHARP_FX[b.slot][0]} +{it.sharp * SHARP_FX[b.slot][1] + it.temper * TEMPER_FX[b.slot][1]}{SHARP_FX[b.slot][2]} (заточка/улучшение)</div>}
         {it.props.map((k) => <div key={k}>• {PROPS[k]}</div>)}
         {it.set && <div className="mt-1 text-[#f2ce93]"><b>Комплект «{GEAR_SETS[it.set].name}»</b> · надето {equippedSets(p)[it.set] ?? 0}<br />2 вещи: {GEAR_SETS[it.set].two}<br />3 вещи: {GEAR_SETS[it.set].three}</div>}
@@ -481,7 +492,16 @@ function GearTab({ p, act }: { p: Profile; act: Act }) {
         <Dialog.Content className="inv-sheet" onCloseAutoFocus={(e) => e.preventDefault()}>
           <div className="inv-sheet-head"><Dialog.Title>Карточка предмета</Dialog.Title><Dialog.Close className="btn-sec" aria-label="Закрыть карточку">×</Dialog.Close></div>
           <Dialog.Description className="sr-only">Свойства, сравнение и действия с предметом</Dialog.Description>
-          <div className="inv-sheet-scroll"><ItemDetails it={it} p={p} /><Compare p={p} it={it} /></div>
+          <div className="inv-sheet-scroll"><ItemDetails it={it} p={p} /><Compare p={p} it={it} />{(() => {
+            const cost = weaponAscension(it);
+            return cost && <section className="mt-2 rounded-lg border border-[#4f4048] p-2">
+              <p className="mb-1 text-xs text-[#dcc8b3]">Возвышение сохраняет заточку, закалку и свойства.</p>
+              <button type="button" className="btn-sec w-full" disabled={p.maxHorizon < cost.floor || p.dust < cost.dust}
+                onClick={() => act(() => ascendWeapon(p, it.id), 'Редкость повышена')}>
+                {p.maxHorizon < cost.floor ? `С этажа ${cost.floor}` : `До «${Q_NAMES[cost.next]}»`} · <Cost c={[["dust", cost.dust]]} />
+              </button>
+            </section>;
+          })()}</div>
           {fusion ? <FusionPanel p={p} item={it} onCancel={() => setFusion(false)} onConfirm={(ids) => act(() => {
             const result = fuseItem(p, it.id, ids);
             if ('error' in result) return result.error;
@@ -493,7 +513,7 @@ function GearTab({ p, act }: { p: Profile; act: Act }) {
               act(() => { p.equip[baseOf(it.base).slot] = equipped ? null : it.id; return null; }, equipped ? 'Предмет снят' : 'Предмет экипирован');
               closeItem();
             }}>{equipped ? 'Снять' : replacement ? 'Заменить' : 'Надеть'}</button>
-            {!confirm && !equipped && Q_NAMES[it.q + 1] && <button type="button" className="btn-sec" onClick={() => setFusion(true)}>Объединить</button>}
+            {!confirm && !equipped && nextItemQuality(it) !== undefined && <button type="button" className="btn-sec" onClick={() => setFusion(true)}>Объединить</button>}
             {!equipped && p.flags.forge && <button className="btn-sec" onClick={() => {
               if (!confirm) { setConfirm(true); return; }
               if (breakItems([it.id])) { setMarked((prev) => prev.filter((id) => id !== it.id)); closeItem(); }
@@ -538,7 +558,7 @@ function FusionDialog({ p, bag, act }: { p: Profile; bag: Item[]; act: Act }) {
           </> : recipes.length ? <ul className="inv-fusion-list" aria-label="Доступные объединения">{recipes.map(({ key, item, count: uses }) => (
             <li key={key}><button type="button" className="inv-fusion-row" onClick={() => { setResult(''); setSelected(key); }}>
               <ItemImg set={item.set} base={item.base} s={32} />
-              <span><strong>{itemName(item)}{item.set ? ` · ${GEAR_SETS[item.set].name}` : ''}</strong><small><span style={{ color: Q_COLORS[item.q] }}>{Q_NAMES[item.q]}</span> → <span style={{ color: Q_COLORS[item.q + 1] }}>{Q_NAMES[item.q + 1]}</span></small></span>
+              <span><strong>{itemName(item)}{item.set ? ` · ${GEAR_SETS[item.set].name}` : ''}</strong><small><span style={{ color: Q_COLORS[item.q] }}>{Q_NAMES[item.q]}</span> → <span style={{ color: Q_COLORS[nextItemQuality(item) ?? item.q] }}>{Q_NAMES[nextItemQuality(item) ?? item.q]}</span></small></span>
               <span className="inv-fusion-uses" aria-label={`Доступно: ${uses}`}>×{uses}</span>
               <ChevronRight size={16} aria-hidden="true" />
             </button></li>
@@ -563,7 +583,7 @@ function FusionDialog({ p, bag, act }: { p: Profile; bag: Item[]; act: Act }) {
 
 function FusionPanel({ p, item, onCancel, onConfirm }: { p: Profile; item: Item; onCancel: () => void; onConfirm: (ids: string[]) => void }) {
   const copies = fusionCopies(p, item);
-  const next = item.q + 1;
+  const next = nextItemQuality(item) ?? item.q;
   return <div className="inv-fusion">
     <div className="inv-fusion-recipe">
       <span style={{ color: Q_COLORS[item.q] }}><ItemImg set={item.set} base={item.base} s={30} /> 3 × {Q_NAMES[item.q]}</span>
@@ -599,7 +619,7 @@ function ForgeTab({ p, act }: { p: Profile; act: Act }) {
     </div>
     {(mode !== 'refine' || p.flags.forge) && (
       <div className="flex gap-1.5 overflow-x-auto pb-1">
-        {[...p.items].sort((a, b) => Number(isEquipped(p, b.id)) - Number(isEquipped(p, a.id)) || b.q - a.q).map((i) => (
+        {[...p.items].sort((a, b) => Number(isEquipped(p, b.id)) - Number(isEquipped(p, a.id)) || itemQualityRank(b) - itemQualityRank(a)).map((i) => (
           <div key={i.id} className="w-12 shrink-0"><SlotCell it={i} sel={sel === i.id} onClick={() => { setSel(i.id); setFrom(''); setTo(''); setResult(''); setPendingSharp(null); }} /></div>
         ))}
       </div>

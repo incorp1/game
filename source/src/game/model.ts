@@ -1,3 +1,4 @@
+import { WEAPONS, WEAPON_TIERS, weaponOf, weaponPower, weaponRank, type WeaponId } from './weapons';
 import { awardHeroMastery, addChestShards, chestMisses, chestReward, HERO_CHEST_PRICE, heroBuild, HERO_BASE, migrateHeroes, STARTER, type HeroArchive, type HeroBuild, type HeroId, type HeroProgress } from './heroes';
 
 // Модель профиля, предметов, экономики и добычи по кодексу «Колодец погасших маяков» (ред. 1.0).
@@ -7,8 +8,8 @@ export const SLOTS: Slot[] = ['weapon', 'armor', 'boots', 'ring', 'amulet'];
 export const SLOT_NAMES: Record<Slot, string> = {
   weapon: 'Оружие', armor: 'Броня', boots: 'Сапоги', ring: 'Кольцо', amulet: 'Амулет',
 };
-export const Q_NAMES = ['Простое', 'Добротное', 'Редкое', 'Эпическое', 'Легендарное', 'Реликтовое'];
-export const Q_COLORS = ['#a59d92', '#6fbf73', '#5f9fd9', '#b27ad9', '#f2b544', '#e07a5f'];
+export const Q_NAMES = ['Простое', 'Добротное', 'Редкое', 'Эпическое', 'Легендарное', 'Реликтовое', 'Идеальное эпическое', 'Древнее легендарное', 'Мифическое', 'Мифическое +1', 'Мифическое +2', 'Истории титанов', 'Истории титанов +1', 'Истории титанов +2', 'Истории титанов +3', 'Хаос'];
+export const Q_COLORS = ['#a59d92', '#6fbf73', '#5f9fd9', '#b27ad9', '#f2b544', '#e07a5f', '#d6a5f1', '#ffd482', '#ff9290', '#ffa197', '#ffb3a7', '#87dbd9', '#9be7e1', '#aff0ea', '#c1f5ef', '#f5d2ff'];
 
 export type PropKey = 'arrowSpeed' | 'crit' | 'range' | 'hp' | 'armor' | 'moveSpeed';
 export const PROPS: Record<PropKey, string> = {
@@ -28,9 +29,8 @@ export interface Base {
   dmg?: number; period?: number; speed?: number; armor?: number; hp?: number;
 }
 export const BASES: Base[] = [
-  { id: 'bow', slot: 'weapon', name: 'Короткий лук', dmg: 30, period: 0.75, speed: 12, desc: 'ATK 30 · 1,3 выстр./с' },
-  { id: 'crossbow', slot: 'weapon', name: 'Тяжёлый арбалет', dmg: 55, period: 1.35, speed: 14, desc: 'ATK 55 · 0,7 выстр./с' },
-  { id: 'needler', slot: 'weapon', name: 'Игломёт', dmg: 14, period: 0.36, speed: 15, desc: 'ATK 14 · 2,8 выстр./с' },
+  ...Object.entries(WEAPONS).map(([id, w]): Base => ({ id, slot: 'weapon', name: w.name,
+    dmg: 30 * w.atk, period: .75 * 1.73 / w.rate, speed: w.speed, desc: w.trait })),
   { id: 'jacket', slot: 'armor', name: 'Кожаная броня', armor: 6, desc: 'DEF 6' },
   { id: 'boots', slot: 'boots', name: 'Сапоги', armor: 2, desc: 'DEF 2' },
   { id: 'ring', slot: 'ring', name: 'Медное кольцо', hp: 6, desc: 'HP +6' },
@@ -344,6 +344,29 @@ export const NAMED_FX: Record<string, [string, string, string][]> = {
   'Глухая медь': [['bellDmg', 'Глухая медь', 'Молния (или каждая 5-я стрела): следующая стрела +20% ATK.'], ['bellShield', 'Обратный звон', 'Молния (или каждая 5-я стрела): щит 6 на 2 с.']],
 };
 const NAMED: Record<string, string> = { 'Соляной заряд': 'Рог-оберег', 'Живой переплёт': 'Кольцо переплёта', 'Глухая медь': 'Лук «Глухая медь»' };
+export function nextItemQuality(item: Item): number | undefined {
+  if (!item.named && weaponOf(item.base)) return WEAPON_TIERS[weaponRank(item.q) + 1];
+  return item.q < 5 ? item.q + 1 : undefined;
+}
+export function weaponAscension(item: Item) {
+  if (item.named || !weaponOf(item.base)) return null;
+  const rank = weaponRank(item.q);
+  if (rank < 3 || rank >= WEAPON_TIERS.length - 1) return null;
+  return { floor: 4 + (rank - 3) * 3, dust: 12 + (rank - 3) * 5, next: WEAPON_TIERS[rank + 1] };
+}
+export function ascendWeapon(p: Profile, id: string): string | null {
+  const item = findItem(p, id);
+  const cost = item && weaponAscension(item);
+  if (!item || !cost) return 'Это оружие нельзя возвысить';
+  if (p.maxHorizon < cost.floor) return `Откроется на этаже ${cost.floor}`;
+  if (p.dust < cost.dust) return 'Не хватает пыли';
+  p.dust -= cost.dust;
+  item.dust += cost.dust; item.crafted = true;
+  upgradeFusionItem(p, item);
+  return null;
+}
+export function itemQualityRank(item: Item) { return !item.named && weaponOf(item.base) ? weaponRank(item.q) : item.q; }
+
 export function itemName(it: Item) { return it.named ? NAMED[it.named] ?? it.named : baseOf(it.base).name; }
 export function isEquipped(p: Profile, id: string) { return Object.values(p.equip).includes(id); }
 export function findItem(p: Profile, id: string | null) { return id ? p.items.find((i) => i.id === id) : undefined; }
@@ -351,7 +374,7 @@ export function findItem(p: Profile, id: string | null) { return id ? p.items.fi
 export interface HeroStats {
   relic?: RelicBonuses;
   maxHp: number; armor: number; dmg: number; period: number; arrowSpeed: number; range: number;
-  accuracy: number; dodge: number; critPower: number; crit: number; moveMul: number; pierceMove: boolean; named: string[]; epics: string[]; weapon: string;
+  accuracy: number; dodge: number; critPower: number; crit: number; moveMul: number; pierceMove: boolean; named: string[]; epics: string[]; weapon: string; weaponRank?: number;
 }
 
 export function equippedSets(p: Profile) {
@@ -367,11 +390,11 @@ export function heroStats(p: Profile, build = heroBuild(p, p.activeHero)): HeroS
   const hero = HERO_BASE[build.id];
   let hp = 120 + p.attr.vit * 4, armor = p.attr.guard ?? 0, crit = 0.05 + (p.attr.aim ?? 0) * 0.005, range = 9 + (p.attr.reach ?? 0) * 0.08, as = 0, ms = 0;
   let dmgBonus = p.attr.str * 0.02, pierceMove = false; const named: string[] = []; const epics: string[] = [];
-  let w = baseOf('bow');
+  let w = baseOf('bow'), wq = 0;
   for (const s of SLOTS) {
     const it = findItem(p, p.equip[s]); if (!it) continue;
     const b = baseOf(it.base);
-    if (s === 'weapon') { w = b; dmgBonus += it.temper * 0.03 + it.sharp * 0.02; }
+    if (s === 'weapon') { w = b; wq = it.q; dmgBonus += it.temper * 0.03 + it.sharp * 0.02; }
     if (b.armor) armor += b.armor; if (b.hp) hp += b.hp;
     if (s === 'armor' || s === 'boots') armor += it.temper * 2 + it.sharp;
     if (s === 'ring' || s === 'amulet') hp += it.temper * 3 + it.sharp * 2;
@@ -394,10 +417,10 @@ export function heroStats(p: Profile, build = heroBuild(p, p.activeHero)): HeroS
   return {
     accuracy: .96 + p.attr.accuracy * .01 + ((sets.mirage ?? 0) >= 2 ? .03 : 0),
     relic, dodge: .04 + bonus('dodge') + p.attr.dodge * .008 + ((sets.shade ?? 0) >= 2 ? .04 : 0) + ((sets.mirage ?? 0) >= 3 ? .07 : 0),
-    critPower: 1.5 + bonus('critPower') + p.attr.impact * .04 + ((sets.shade ?? 0) >= 3 ? .15 : 0),
-    maxHp: Math.round((hp + collectionHp(p) + hero.hp) * (1 + bonus('hp'))), armor: armor + hero.armor + (relic.armor ?? 0), dmg: w.dmg! * (1 + dmgBonus) * hero.damage * (1 + bonus('attack')), period: w.period! * (1 - p.attr.dex * 0.01) / (hero.rate * setRate * (1 + bonus('rate'))),
-    arrowSpeed: w.speed! * (1 + as * 0.02 + bonus('arrow')), range, crit: Math.min(0.3, crit + bonus('crit')), moveMul: Math.min(1.15, 1 + ms * 0.02 + bonus('speed')) * hero.move,
-    pierceMove, named, epics, weapon: w.id,
+    critPower: 1.5 + (w.id === 'bow' && weaponRank(wq) >= 3 ? (weaponRank(wq) >= 9 ? .75 : .50) : 0) + bonus('critPower') + p.attr.impact * .04 + ((sets.shade ?? 0) >= 3 ? .15 : 0),
+    maxHp: Math.round((hp + collectionHp(p) + hero.hp + (w.id === 'sword' && weaponRank(wq) >= 5 ? 12 : 0)) * (1 + bonus('hp'))), armor: armor + hero.armor + (relic.armor ?? 0), dmg: w.dmg! * weaponPower(w.id as WeaponId, wq) * (1 + dmgBonus) * hero.damage * (1 + bonus('attack')), period: w.period! * (1 - p.attr.dex * 0.01) / (hero.rate * setRate * (1 + bonus('rate'))),
+    arrowSpeed: w.speed! * (1 + as * 0.02 + bonus('arrow')), range, crit: Math.min(0.3, crit + bonus('crit') + (w.id === 'bow' && weaponRank(wq) === 14 ? .05 : 0)), moveMul: Math.min(1.15, 1 + ms * 0.02 + bonus('speed')) * hero.move,
+    pierceMove, named, epics, weapon: w.id, weaponRank: weaponRank(wq),
   };
 }
 
@@ -724,7 +747,7 @@ export function temper(p: Profile, id: string): Err {
 
 const baseOrder = new Map(BASES.map(({ id }, index) => [id, index]));
 export function compareGearByRarity(a: Item, b: Item): number {
-  return b.q - a.q || baseOrder.get(a.base)! - baseOrder.get(b.base)!
+  return itemQualityRank(b) - itemQualityRank(a) || baseOrder.get(a.base)! - baseOrder.get(b.base)!
     || b.sharp - a.sharp || b.temper - a.temper;
 }
 
@@ -740,7 +763,7 @@ export function fusionCopies(p: Profile, item: Item): Item[] {
 export function fusionRecipes(bag: readonly Item[]) {
   const groups = new Map<string, { items: Item[]; copies: number }>();
   for (const item of bag) {
-    if (!Q_NAMES[item.q + 1]) continue;
+    if (nextItemQuality(item) === undefined) continue;
     const key = fusionKey(item);
     const group = groups.get(key) ?? { items: [], copies: 0 };
     group.items.push(item);
@@ -760,7 +783,7 @@ export function fusionRecipes(bag: readonly Item[]) {
 export function fuseItem(p: Profile, id: string, copyIds: readonly string[]): { error: string } | { item: Item } {
   const item = findItem(p, id);
   if (!item || isEquipped(p, id)) return { error: 'Выбери предмет из сумки' };
-  if (!Q_NAMES[item.q + 1]) return { error: 'Уже максимальная редкость' };
+  if (nextItemQuality(item) === undefined) return { error: 'Уже максимальная редкость' };
   const copies = new Set(copyIds);
   const eligible = new Set(fusionCopies(p, item).map((copy) => copy.id));
   if (copyIds.length !== 2 || copies.size !== 2 || copyIds.some((copyId) => !eligible.has(copyId))) {
@@ -773,7 +796,7 @@ export function fuseItem(p: Profile, id: string, copyIds: readonly string[]): { 
 
 function upgradeFusionItem(p: Profile, item: Item) {
   bindRng(p);
-  item.q++;
+  item.q = nextItemQuality(item)!;
   item.props = rollProps(baseOf(item.base).slot, item.q === 1 ? 1 : 2, item.props);
   if (item.q >= 3) {
     item.cond = true;
@@ -785,7 +808,7 @@ function upgradeFusionItem(p: Profile, item: Item) {
 export function fuseAllItems(p: Profile): number {
   const groups = new Map<string, { bases: Item[]; copies: Item[] }>();
   for (const item of p.items) {
-    if (isEquipped(p, item.id) || !Q_NAMES[item.q + 1]) continue;
+    if (isEquipped(p, item.id) || nextItemQuality(item) === undefined) continue;
     const key = fusionKey(item);
     const group = groups.get(key) ?? { bases: [], copies: [] };
     (canSpendFusionCopy(item) ? group.copies : group.bases).push(item);
@@ -807,7 +830,7 @@ export function fuseAllItems(p: Profile): number {
   return upgraded.length;
 }
 
-export const DUST = [1, 2, 5, 12, 24, 24];
+export const DUST = [1, 2, 5, 12, 24, 24, 16, 32, 40, 45, 50, 55, 60, 65, 70, 80];
 export function dustValue(it: Item) { return it.crafted ? Math.floor(it.dust / 2) : DUST[it.q]; }
 export const DUST_CHANCE = 75;
 export function disassemble(p: Profile, ids: readonly string[]): { error: string } | { count: number; dust: number } {
