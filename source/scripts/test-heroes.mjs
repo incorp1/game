@@ -1029,3 +1029,53 @@ test('Аура ровно у одного врага, переживает по�
   assert.ok(bossHP[1] / bossHP[0] > 1.49 && bossHP[1] / bossHP[0] < 1.52);
   assert.ok(bossHP[2] / bossHP[0] > 1.98 && bossHP[2] / bossHP[0] < 2.01);
 });
+
+test('Только на Героическом второй боец обходит героя, а босс защищён до конца атаки', () => {
+  const front = { ...enemy('salt', 4, 6), hp: 60 };
+  const flank = { ...enemy('watcher', 6, 6), hp: 90 };
+  const { eng } = arena(front, 6, 10);
+  eng.enemies.push(flank);
+  const targets = [];
+  eng.steer = (_, x, y) => targets.push([x, y]);
+  const boss = { ...enemy('bull', 6, 4), aura: true };
+  for (const route of ['standard', 'heroic', 'epic']) {
+    eng.spec = { route };
+    eng.balance = combatBalance(route);
+    assert.equal(eng.heroicFlank(front, 0, 1, 4, 1.5, 1 / 30), false);
+    assert.equal(eng.heroicFlank(flank, 0, 1, 4, 1.5, 1 / 30), route === 'heroic');
+    assert.equal(eng.heroicFlank(flank, 0, 1, 2.6, 1.5, 1 / 30), false);
+    for (const st of ['sig', 'atk', 'rec', 'stun']) {
+      boss.st = st;
+      const armor = eng.balance.armor * (route === 'heroic' && ['sig', 'atk'].includes(st) ? .68 : 1);
+      assert.equal(eng.enemyArmor(boss), armor);
+    }
+  }
+  assert.deepEqual(targets, [[8.1, 10]]);
+});
+
+test('Эпический моб метит остановку, а босс фиксирует две отдельные позиции', () => {
+  const mob = { ...enemy('moth', 6, 5), aura: true, cd: 0 };
+  const { eng } = arena(mob, 6, 10);
+  Object.assign(eng, { roomClock: 9, hazards: [], delayed: [], balance: combatBalance('epic') });
+  for (const route of ['standard', 'heroic']) {
+    eng.spec = { route }; eng.hero.still = 1;
+    assert.equal(eng.epicTactic(mob), false);
+  }
+  eng.spec = { route: 'epic' }; eng.hero.still = .64;
+  assert.equal(eng.epicTactic(mob), false);
+  eng.hero.still = .65;
+  assert.equal(eng.epicTactic({ ...mob, aura: false }), false);
+  assert.equal(eng.epicTactic(mob), true);
+  assert.equal(eng.hazards[0].t, 1);
+  mob.cd = 0;
+  assert.equal(eng.epicTactic(mob), false);
+  const boss = { ...enemy('bell', 6, 5), aura: true, cd: 0 };
+  eng.enemies = [boss]; eng.hazards = []; eng.hero.still = 0;
+  assert.equal(eng.epicTactic(boss), true);
+  const [{ fn, t }] = eng.delayed;
+  eng.hero.x = 9; fn();
+  assert.deepEqual(eng.hazards.map(({ x, label }) => [x, label]), [[6, '1'], [9, '2']]);
+  assert.ok(boss.t - t - eng.hazards[1].t >= .5);
+  eng.enemies = []; fn();
+  assert.equal(eng.hazards.length, 2);
+});

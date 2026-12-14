@@ -62,12 +62,13 @@ export const ENAMES: Record<EType, string> = {
   salt: 'Солевик', moth: 'Мольписец', watcher: 'Щитоносец', root: 'Корневик', binder: 'Переплётчик', bull: BIOMES.salt.boss, mother: BIOMES.archive.boss, copper: 'Медник', bell: BIOMES.bronze.boss,
 };
 export const ATTACK_NAMES: Record<string, string> = {
-  bellHammer: 'Удар молота Звонаря', junctionPulse: 'Обвал на развилке',
+  bellHammer: 'Удар молота Звонаря', junctionPulse: 'Обвал на развилке', epicMark: 'Разлом ауры',
   contact: 'Касание врага', bossContact: 'Касание босса',
   salt: 'Кирка Солевика', moth: 'Чернильная капля', watcher: 'Рывок Щитоносца', root: 'Корень из-под пола',
   motherFan: 'Пепельный веер Морвейны', motherRoot: 'Корни Морвейны', bullCharge: 'Рывок Варкана', bullStomp: 'Топот Варкана', bullBack: 'Обратный рывок Варкана', echo: 'Эхо элиты', copper: 'Рикошет Медника', bellToll: 'Звон Бронтара',
 };
 export const LESSONS: Record<string, string> = {
+  epicMark: 'Круг фиксирует твою позицию. Выйди из него и не останавливайся, пока босс не поставит вторую метку.',
   junctionPulse: 'Выйди из заштрихованного круга, затем остановись для выстрела.',
   contact: 'Держи дистанцию: активные враги наносят урон при касании.',
   bossContact: 'Не подходи вплотную к боссу, даже когда он не атакует. Оглушённые враги безопасны при касании.',
@@ -98,6 +99,7 @@ export interface RoomSpec {
 
 interface Enemy {
   aura?: boolean;
+  tacticAt?: number;
   id: number; type: EType; x: number; y: number; r: number; hp: number; max: number;
   windup?: number; dashEnd?: number; spawnTime?: number; st: 'spawn' | 'pos' | 'sig' | 'atk' | 'rec' | 'stun'; t: number; cd: number;
   fx: number; fy: number; dash: number; mod?: 'echo' | 'sealed'; elite: boolean;
@@ -742,6 +744,14 @@ export class Engine {
     if (nm.includes('bellShield')) this.giveShield(6, 2);
   }
 
+  private heroicGuard(e: Enemy) {
+    return this.spec?.route === 'heroic' && isBoss(e.type) && (e.st === 'sig' || e.st === 'atk');
+  }
+
+  private enemyArmor(e: Enemy) {
+    return (e.aura ? this.balance.armor : 1) * (this.heroicGuard(e) ? .68 : 1);
+  }
+
   private damageEnemy(e: Enemy, dmg: number, crit = false) {
     const relic = this.stats.relic;
     if (relic && dmg > 0) {
@@ -759,7 +769,8 @@ export class Engine {
       if (this.sound) sfx(e.shield <= 0 ? 'break' : 'block');
       if (e.shield <= 0) this.burst(e.x, e.y, '#a8d7fb', 4);
     }
-    e.hp -= dmg * (e.aura ? this.balance.armor : 1);
+    dmg *= this.enemyArmor(e);
+    e.hp -= dmg;
     if (dmg > 0) {
       e.flash = 0.10;
       this.addFx(e.x, e.y - 0.6, `${Math.max(1, Math.round(dmg))}`, crit ? '#f2b544' : '#ece6da');
@@ -879,7 +890,7 @@ export class Engine {
       }
     }
   }
-  private damageEnemyQuiet(e: Enemy, v: number) { e.hp -= v * (e.aura ? this.balance.armor : 1); if (e.hp <= 0) this.damageEnemy(e, 0); }
+  private damageEnemyQuiet(e: Enemy, v: number) { e.hp -= v * this.enemyArmor(e); if (e.hp <= 0) this.damageEnemy(e, 0); }
 
   private attackMultiplier(e: Enemy) {
     return this.balance.damage * (e.aura ? this.balance.auraDamage : 1);
@@ -889,18 +900,51 @@ export class Engine {
     return this.balance.speed * (e.aura ? this.balance.auraSpeed : 1);
   }
 
+  private heroicFlank(e: Enemy, nx: number, ny: number, d: number, speed: number, dt: number) {
+    if (this.spec?.route !== 'heroic' || d < 2.7 || d > 7) return false;
+    const active = (o: Enemy) => o.st !== 'spawn' && o.st !== 'stun' && o.hp > 0;
+    const front = this.enemies.find((o) => active(o) && (o.type === 'salt' || o.type === 'watcher'));
+    const flank = this.enemies.find((o) => active(o) && o !== front && (o.type === 'salt' || o.type === 'watcher'));
+    if (!front || flank !== e) return false;
+    // Идём со стороны, противоположной союзнику; при сближении возвращаемся к обычной атаке.
+    const side = (front.x - e.x) * ny - (front.y - e.y) * nx >= 0 ? 1 : -1;
+    this.steer(e, this.hero.x - ny * side * 2.1, this.hero.y + nx * side * 2.1, speed, dt);
+    return true;
+  }
+
+  private epicTactic(e: Enemy) {
+    if (this.spec?.route !== 'epic' || !e.aura) return false;
+    const boss = isBoss(e.type);
+    if (e.cd > 0 || this.roomClock < (e.tacticAt ?? (boss ? 7 : 4)) || (!boss && this.hero.still < .65)) return false;
+    e.tacticAt = this.roomClock + (boss ? 12 : 8);
+    const mark = (label: string) => this.hazards.push({ kind: 'circle', x: this.hero.x, y: this.hero.y,
+      r: boss ? 1.26 : 1.05, dir: 0, half: 0, t: boss ? 1.12 : 1, dmg: (boss ? 19 : 14) * this.attackMultiplier(e),
+      src: 'epicMark', echo: true, label });
+    mark(boss ? '1' : '✦');
+    this.addFx(e.x, e.y - 1.15, boss ? 'ДВОЙНОЙ РАЗЛОМ' : 'РАЗЛОМ', '#e7aaff');
+    e.st = 'rec';
+    e.t = boss ? 2.4 : 1;
+    e.cd = e.t;
+    if (boss) this.delayed.push({ t: .76, fn: () => { if (this.enemies.includes(e)) mark('2'); } });
+    return true;
+  }
+
   private position(e: Enemy, nx: number, ny: number, d: number, dt: number) {
+    if (this.epicTactic(e)) return;
     const { x: hx, y: hy } = this.hero;
     const sight = this.los(e.x, e.y, hx, hy);
     const move = this.movementMultiplier(e);
     const am = this.attackMultiplier(e);
     const area = e.aura ? this.balance.hazard : 1;
     const chase = (speed: number) => this.steer(e, hx, hy, speed * move, dt);
+    const meleeChase = (speed: number) => {
+      if (!this.heroicFlank(e, nx, ny, d, speed * move, dt)) chase(speed);
+    };
     const drift = (dx: number, dy: number, speed: number) => this.steer(e, e.x + dx * 1.65, e.y + dy * 1.65, speed * move, dt);
     const sig = (t: number) => { e.st = 'sig'; e.t = e.windup = t; e.attacks++; };
     switch (e.type) {
       case 'salt':
-        if (d > 1.1 || !sight) chase(2.3);
+        if (d > 1.1 || !sight) meleeChase(2.3);
         if (sight && d < 1.4 * area && e.cd <= 0) {
           e.fx = nx; e.fy = ny; sig(0.6);
           this.hazards.push({ kind: 'arc', x: e.x, y: e.y, r: 1.5 * area, dir: Math.atan2(ny, nx), half: 1.05, t: 0.6, dmg: 18 * am, src: 'salt' });
@@ -916,6 +960,7 @@ export class Engine {
       }
       case 'watcher':
         if (nx || ny) { e.fx = nx; e.fy = ny; }
+        if (d > 3.55 && this.heroicFlank(e, nx, ny, d, 1.5 * move, dt)) break;
         if (sight && d < 4.5 && e.cd <= 0) {
           e.dash = Math.max(1, d + 0.35);
           e.dashEnd = e.dash * (firstWall(e.x, e.y, e.fx * e.dash, e.fy * e.dash, this.pillars, e.r)?.t ?? 1);
@@ -1300,6 +1345,10 @@ export class Engine {
         g.arc(z.x * C, z.y * C, Math.max(0, z.R! * C), z.gap! + gapA, z.gap! + Math.PI * 2 - gapA); g.stroke(); g.lineWidth = 1.5; continue;
       }
       g.fill(); g.stroke();
+      if (z.src === 'epicMark') {
+        g.fillStyle = '#f4d6ff'; g.font = '700 15px Rubik, sans-serif'; g.textAlign = 'center';
+        g.fillText(z.label ?? '✦', z.x * C, z.y * C + 5);
+      }
       if (z.t > 0) {
         const x = z.x * C, y = z.y * C, r = z.r * C;
         const progress = 1 - Math.min(1, z.t / (z.warn || z.t));
@@ -1483,6 +1532,12 @@ export class Engine {
       g.lineWidth = 2;
       if (epic) g.setLineDash([4, 3]);
       g.beginPath(); g.ellipse(x, y + r * .62, r * 1.32, r * .54, 0, 0, 2 * Math.PI); g.stroke();
+      g.restore();
+    }
+    if (this.heroicGuard(e)) {
+      g.save();
+      g.strokeStyle = '#ffd899'; g.lineWidth = 2.5; g.setLineDash([7, 3]);
+      g.beginPath(); g.arc(x, y, r * 1.38, 0, 2 * Math.PI); g.stroke();
       g.restore();
     }
     const spr = SPR[e.type];
