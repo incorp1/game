@@ -1146,20 +1146,22 @@ export class Engine {
     g.strokeStyle = '#0c0912'; g.lineWidth = 5; g.strokeRect(1, 1, W - 2, H - 2);
     for (const p of this.pillars) {
       const arch = this.biome === 'archive', brz = this.biome === 'bronze';
-      g.fillStyle = p.leaf ? '#d8cfa8' : arch ? '#3b2f24' : brz ? '#5a4326' : '#4a3f38'; g.fillRect(p.x * C, p.y * C, p.w * C, p.h * C);
-      g.fillStyle = p.leaf ? '#6f8f4e' : arch ? '#5d7a43' : brz ? '#4f8a78' : '#6b5b4e'; g.fillRect(p.x * C, p.y * C, p.w * C, p.leaf ? 3 : 5);
-      if (arch && !p.leaf) { g.fillStyle = '#7a4a2a'; for (let i = 4; i < p.w * C - 4; i += 6) g.fillRect(p.x * C + i, p.y * C + 8, 3, Math.max(4, p.h * C - 12)); }
       if (this.kitReady && !p.leaf) {
         const variants = arch ? [3, 4, 6] : brz ? [5, 6, 1] : [0, 1, 2];
         const tile = variants[(Math.round(p.x * 3 + p.y) + this.spec.horizon) % variants.length];
         const cols = Math.max(1, Math.round(p.w / p.h)), rows = Math.max(1, Math.round(p.h / p.w));
         const w = p.w * C / cols, h = p.h * C / rows;
-        g.fillStyle = '#30282a'; g.fillRect(p.x * C, p.y * C, p.w * C, p.h * C);
+        // Прозрачные края спрайта открывают текстуру пола, а не прямоугольник коллизии.
         for (let col = 0; col < cols; col++) for (let row = 0; row < rows; row++) {
           g.drawImage(SPR.kit, tile * 88, 440, 88, 88, p.x * C + col * w, p.y * C + row * h, w, h);
         }
+        continue;
       }
-      g.strokeStyle = '#2a2320'; g.strokeRect(p.x * C + 0.5, p.y * C + 0.5, p.w * C - 1, p.h * C - 1);
+      // Временные стены и резервное обозначение до загрузки атласа.
+      g.fillStyle = p.leaf ? '#d8cfa8' : arch ? '#3b2f24' : brz ? '#5a4326' : '#4a3f38';
+      g.fillRect(p.x * C, p.y * C, p.w * C, p.h * C);
+      g.fillStyle = p.leaf ? '#6f8f4e' : arch ? '#5d7a43' : brz ? '#4f8a78' : '#6b5b4e';
+      g.fillRect(p.x * C, p.y * C, p.w * C, p.leaf ? 3 : 5);
     }
     return layer;
   }

@@ -156,6 +156,20 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   };
 
   const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const surface = root.current;
+    if (!surface || ov.k !== 'none') return;
+    // Safari распознаёт удержание до touchend. Джойстик использует Pointer Events.
+    const blockNativeGesture = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest('button, a, input, select, textarea, summary')) return;
+      if (event.cancelable) event.preventDefault();
+    };
+    const gestures = ['touchstart', 'touchmove', 'selectstart', 'contextmenu', 'dragstart'];
+    for (const name of gestures) surface.addEventListener(name, blockNativeGesture, { passive: false, capture: true });
+    return () => {
+      for (const name of gestures) surface.removeEventListener(name, blockNativeGesture, true);
+    };
+  }, [ov.k]);
   const down = (ev: React.PointerEvent) => {
     unlockAudio();
     if (eng.current?.hero.dead || pointer.current || ov.k !== 'none' || (ev.target as HTMLElement).closest('button')) return;
