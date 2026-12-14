@@ -15,7 +15,7 @@
 .hr-head h2 { font-size: 19px; color: #f6d39b; }
 .hr-head span { color: var(--hr-muted); font-size: 11px; white-space: nowrap; }
 .hr-head b { color: #f6d39b; }
-.hr-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 8px; }
+.hr-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin-bottom: 5px; }
 .hr-thumb {
   position: relative;
   min-width: 0;
@@ -39,7 +39,7 @@
 .hr-caption span { font-size: 10px; color: var(--hero-accent); font-weight: 700; text-transform: uppercase; letter-spacing: .12em; }
 .hr-caption h3 { font-size: clamp(20px, 6vw, 25px); line-height: 1.1; margin: 2px 0; }
 .hr-caption p { color: #e0d2c4; margin: 0; }
-.hr-panel { padding: 10px 11px; border-top: 1px solid var(--hr-edge); }
+.hr-panel { padding: 6px 8px; border-top: 1px solid var(--hr-edge); }
 .hr-panel > * + * { margin-top: 7px; }
 .hr-mission { display: flex; align-items: center; gap: 6px; font-size: 13px; }
 .hr-mission > svg { color: var(--hero-accent); }
@@ -51,7 +51,7 @@
 .hr-panel button, .hr-disclosure summary { min-height: 44px; }
 .hr-hint, .hr-skill p, .hr-disclosure-body p { color: var(--hr-muted); }
 .hr-text-button { display: flex; align-items: center; gap: 6px; color: #f2ce93; }
-.hr-skill { display: flex; align-items: flex-start; gap: 9px; border-top: 1px solid var(--hr-edge); padding: 9px 11px; }
+.hr-skill { display: flex; align-items: flex-start; gap: 6px; border-top: 1px solid var(--hr-edge); padding: 6px 8px; }
 .hr-skill > span { display: grid; width: 34px; height: 34px; flex-shrink: 0; place-items: center; border: 1px solid var(--hr-edge); border-radius: 6px; color: var(--hero-accent); font-size: 19px; }
 .hr-skill small, .hr-skill b { display: block; }
 .hr-skill small { font-size: 9px; letter-spacing: .09em; color: var(--hr-muted); }
@@ -61,8 +61,8 @@
 .hr-disclosure summary::-webkit-details-marker { display: none; }
 .hr-disclosure summary svg:last-child { margin-left: auto; }
 .hr-disclosure[open] summary svg:last-child { transform: rotate(180deg); }
-.hr-disclosure-body { padding: 0 11px 10px; font-size: 12px; }
-.hr-rates div, .hr-branch { margin: 5px 0; padding: 6px 7px; border: 1px solid var(--hr-edge); border-radius: 6px; }
+.hr-disclosure-body { padding: 0 8px 6px; font-size: 12px; }
+.hr-rates div, .hr-branch { margin: 3px 0; padding: 4px 6px; border: 1px solid var(--hr-edge); border-radius: 6px; }
 .hr-rates dd { color: #f2ce93; white-space: nowrap; }
 .hr-branch { display: flex; align-items: flex-start; min-height: 44px; gap: 7px; }
 .hr-branch input { accent-color: #f2b544; margin-top: 3px; }

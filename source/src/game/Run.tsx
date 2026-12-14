@@ -264,12 +264,12 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
       </div>
 
       {ov.k !== 'none' && (
-        <div className={`absolute inset-0 z-20 flex items-center justify-center ${ov.k === 'perk' ? 'perk-overlay' : 'bg-black/80 p-4'}`} style={{ touchAction: 'pan-y' }}>
-          <div className={`w-full max-h-full overflow-y-auto text-[#ece6da] ${ov.k === 'perk' ? 'perk-panel' : 'max-w-[360px] rounded-lg border border-[#3a3440] bg-[#1d1a20] p-4'}`}>
+        <div className={`absolute inset-0 z-20 flex items-center justify-center ${ov.k === 'perk' ? 'perk-overlay' : 'bg-black/80 p-2'}`} style={{ touchAction: 'pan-y' }}>
+          <div className={`w-full max-h-full overflow-y-auto text-[#ece6da] ${ov.k === 'perk' ? 'perk-panel' : 'max-w-[360px] rounded-lg border border-[#3a3440] bg-[#1d1a20] p-2.5'}`}>
             {ov.k === 'pause' && (<>
               <h2 className="font-display text-xl">Пауза</h2>
               <div className="mt-2 rounded border border-[#3a3440] p-2 text-xs text-[#cbbdaf]"><b style={{ color: hero.color }}>{hero.name} · ранг {build.rank}</b><p className="mt-1">{heroEffect(build)}</p></div>
-              <button className="btn-primary mt-4 w-full" onClick={() => setOv({ k: 'none' })}>Продолжить</button>
+              <button className="btn-primary mt-2 w-full" onClick={() => setOv({ k: 'none' })}>Продолжить</button>
               <button className="btn-sec mt-2 w-full" onClick={() => {
                 if (!training) { p.run = null; saveProfile(p); }
                 onExit(p);
@@ -294,7 +294,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
             {ov.k === 'rest' && (<>
               <h2 className="font-display text-xl">Отдых</h2>
               <p className="mt-1 text-sm text-[#a59d92]">Выбери одно:</p>
-              <button className="btn-primary mt-4 w-full" disabled={hud.hp >= hud.max && perkOptions(taken.current, seed).length > 0} onClick={restHeal}>❤ Восстановить до {restHealAmount} HP</button>
+              <button className="btn-primary mt-2 w-full" disabled={hud.hp >= hud.max && perkOptions(taken.current, seed).length > 0} onClick={restHeal}>❤ Восстановить до {restHealAmount} HP</button>
               <button className="btn-sec mt-2 w-full" disabled={!perkOptions(taken.current, seed).length} onClick={restPerk}>✦ Ещё одно умение</button>
             </>)}
             {ov.k === 'perk' && <section aria-labelledby="perk-heading">
@@ -329,7 +329,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
                 <b className="text-[#ffad98]">{ATTACK_NAMES[ov.src]}</b><p className="mt-1 text-[#e5ccc3]">{LESSONS[ov.src]}</p>
               </div>}
               {!training && ov.win && <BattleLoot r={total} />}
-              <button className="btn-primary mt-4 w-full" onClick={() => onExit(p)}>На базу</button>
+              <button className="btn-primary mt-2 w-full" onClick={() => onExit(p)}>На базу</button>
               {(training || (!ov.win && node === 9)) && <button className="btn-sec mt-2 w-full" onClick={() => { if (training) retryTraining(); else onTrain(horizon); }}>Тренировка босса · без наград</button>}
               <details className="mt-3 border-t border-[#3a3440] text-xs text-[#cbbdaf]">
                 <summary className="flex min-h-11 cursor-pointer items-center gap-2 font-semibold"><span aria-hidden="true">＋</span> Подробнее о бое</summary>

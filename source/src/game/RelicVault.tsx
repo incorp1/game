@@ -32,16 +32,17 @@ export default function RelicVault({ profile: p, act }: { profile: Profile; act:
       <p className="relic-hint">Одинаковые эффекты складываются с убывающей отдачей.</p>
       {bonuses.length ? <dl>{bonuses.map(([key, value]) => <div key={key}><dt>{BONUS[key][0]}</dt><dd>{amountText(value, key)}</dd></div>)}</dl>
         : <p className="relic-hint">Соберите первую реликвию, чтобы получить бонус.</p>}
+      <p className="relic-hint">Осколки сохраняются после победы над боссом. На этажах более чем на 6 ниже открытого они не выпадают.</p>
     </details>
-    <p className="relic-hint">Поиск: <b>{planned.name}</b> · добыча сохраняется после победы над боссом. Этажи более чем на 6 ниже открытого не дают осколков.</p>
-    <label className="relic-search"><Search size={16} aria-hidden="true" /><input aria-label="Поиск реликвии" placeholder="Название или эффект" value={search} onChange={(e) => { setSearch(e.target.value); setLimit(PAGE_SIZE); }} /></label>
-    <div className="relic-toolbar"><label>Коллекция <select aria-label="Фильтр реликвий" value={filter} onChange={(e) => {
+    <p className="relic-hint">Поиск: <b>{planned.name}</b></p>
+    <div className="relic-toolbar"><label className="relic-search"><Search size={16} aria-hidden="true" /><input aria-label="Поиск реликвии" placeholder="Название, эффект" value={search} onChange={(e) => { setSearch(e.target.value); setLimit(PAGE_SIZE); }} /></label>
+      <select aria-label="Фильтр реликвий" value={filter} onChange={(e) => {
       const value = e.target.value; setFilter(value === 'all' || value === 'owned' ? value : Number(value) as Tier); setLimit(PAGE_SIZE);
-    }}><option value="all">Все редкости</option><option value="owned">Собранные</option>{RELIC_RARITIES.map((r, tier) => <option key={r.short} value={tier}>{r.short}</option>)}</select></label><span>{owned} / {RELICS.length}</span></div>
+    }}><option value="all">Все редкости</option><option value="owned">Собранные</option>{RELIC_RARITIES.map((r, tier) => <option key={r.short} value={tier}>{r.short}</option>)}</select></div>
     <div className="relic-cards">{cards.slice(0, limit).map((item) => {
       const current = relicProgress(p, item.id), quality = RELIC_RARITIES[item.tier];
-      return <button type="button" key={item.id} className="relic-card" style={{ borderTopColor: quality.color }} onClick={() => setSelected(item.id)}>
-        <RelicIcon relic={item} /><b>{item.name}</b><span style={{ color: quality.color }}>{current.level >= 0 ? `Ур. ${current.level} · ${current.stars}★` : `${current.shards}/${quality.unlock} оск.`}</span>
+      return <button type="button" key={item.id} className="relic-card" style={{ borderInlineStartColor: quality.color }} onClick={() => setSelected(item.id)}>
+        <RelicIcon relic={item} size={30} /><b>{item.name}</b><span style={{ color: quality.color }}>{current.level >= 0 ? `Ур. ${current.level} · ${current.stars}★` : `${current.shards}/${quality.unlock} оск.`}</span>
       </button>;
     })}</div>
     {!cards.length && <p className="relic-hint">Подходящих реликвий нет.</p>}
@@ -49,7 +50,7 @@ export default function RelicVault({ profile: p, act }: { profile: Profile; act:
     {relic && progress && rarity && <div className="relic-backdrop" onClick={() => setSelected(null)}>
       <section role="dialog" aria-modal="true" aria-label={relic.name} className="relic-detail" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === 'Escape') setSelected(null); }}>
         <button className="relic-close" autoFocus aria-label="Закрыть карточку" onClick={() => setSelected(null)}><X size={19} /></button>
-        <header><RelicIcon relic={relic} size={62} /><div><span style={{ color: rarity.color }}>{rarity.name} · с этажа {rarity.floor}</span><h3>{relic.name}</h3><p>{progress.level < 0 ? 'Не собрана' : `Уровень ${progress.level}/30 · ${progress.stars}/8 ★`}</p></div></header>
+        <header><RelicIcon relic={relic} size={48} /><div><span style={{ color: rarity.color }}>{rarity.name} · с этажа {rarity.floor}</span><h3>{relic.name}</h3><p>{progress.level < 0 ? 'Не собрана' : `Уровень ${progress.level}/30 · ${progress.stars}/8 ★`}</p></div></header>
         <dl>{relicEffects(relic, Math.max(0, progress.level), progress.stars).filter(({ value }) => value > 0).map(({ key, value, label }) => <div key={label}><dt><small>{label}</small>{BONUS[key][0]}</dt><dd>{amountText(value, key)}</dd></div>)}</dl>
         <p className="relic-hint">Номинальные эффекты. Итог с учётом убывающей отдачи — в бонусах коллекции.</p>
         <p className="relic-hint">Осколки: <b>{progress.shards}</b> · Пыль: <b>{p.dust}</b></p>

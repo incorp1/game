@@ -61,7 +61,7 @@ const Cost = ({ c }: { c: [string, number][] }) => (
   <span className="inline-flex items-center gap-1.5">{c.filter(([, v]) => v).map(([k, v]) => <Res key={k} n={k} v={v} s={14} />)}</span>
 );
 const Card = ({ children, className = '' }: { children: React.ReactNode; className?: string }) =>
-  <section className={`rounded-lg bg-[#1d1a20] p-2.5 ${className}`}>{children}</section>;
+  <section className={`rounded-lg bg-[#1d1a20] p-2 leading-snug ${className}`}>{children}</section>;
 const Title = ({ children, right }: { children: React.ReactNode; right?: React.ReactNode }) =>
   <div className="mb-1.5 flex items-center justify-between"><h2 className="font-display text-[15px]">{children}</h2>{right && <span className="text-[11px] text-[#a59d92]">{right}</span>}</div>;
 
@@ -173,7 +173,7 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
       {pwa.update && (
         <button onClick={applyUpdate} className="mx-2.5 mb-1.5 rounded-md bg-[#f2b544] px-3 py-2 text-[12.5px] font-semibold text-[#121014]">Доступна новая версия — обновить (прогресс сохранится)</button>
       )}
-      <main ref={main} className="camp-main flex-1 space-y-2 overflow-y-auto px-2.5 pb-3">
+      <main ref={main} className="camp-main flex-1 space-y-1.5 overflow-y-auto px-2 pb-2">
         {tab === 'run' && <RunTab p={p} onStart={onStart} act={act} />}
         {mainTab(tab) === 'gear' && <>
           <header className="inventory-heading"><h1 className="font-display">Инвентарь</h1><span>Личный арсенал</span></header>
@@ -658,8 +658,8 @@ function ForgeTab({ p, act }: { p: Profile; act: Act }) {
         {it && <ItemDetails it={it} p={p} />}
         {it && it.props.length > 0 && options.length > 0 ? <>
           <div className="mt-2 grid grid-cols-2 gap-2">
-            <label className="min-w-0 text-xs">Убрать<select className="mt-1 h-11 w-full rounded border border-[#51444a] bg-[#29232a] px-1" value={from} onChange={(e) => setFrom(e.target.value as PropKey | '')}><option value="">Выбери</option>{it.props.map((key) => <option key={key} value={key}>{PROPS[key]}</option>)}</select></label>
-            <label className="min-w-0 text-xs">Добавить<select className="mt-1 h-11 w-full rounded border border-[#51444a] bg-[#29232a] px-1" value={to} onChange={(e) => setTo(e.target.value as PropKey | '')}><option value="">Выбери</option>{options.map((key) => <option key={key} value={key}>{PROPS[key]}</option>)}</select></label>
+            <label className="min-w-0 text-xs">Убрать<select className="mt-0.5 h-11 w-full rounded border border-[#51444a] bg-[#29232a] px-1" value={from} onChange={(e) => setFrom(e.target.value as PropKey | '')}><option value="">Выбери</option>{it.props.map((key) => <option key={key} value={key}>{PROPS[key]}</option>)}</select></label>
+            <label className="min-w-0 text-xs">Добавить<select className="mt-0.5 h-11 w-full rounded border border-[#51444a] bg-[#29232a] px-1" value={to} onChange={(e) => setTo(e.target.value as PropKey | '')}><option value="">Выбери</option>{options.map((key) => <option key={key} value={key}>{PROPS[key]}</option>)}</select></label>
           </div>
           <button className="btn-primary mt-2 min-h-11 w-full disabled:opacity-50" disabled={!from || !to} onClick={() => {
             if (from && to) act(() => { const err = reforgeItem(p, it.id, from, to); if (!err) { setFrom(''); setTo(''); } return err; }, 'Свойство заменено');
@@ -816,7 +816,7 @@ function SettingsPanel({ p, act }: { p: Profile; act: Act }) {
           const f = e.target.files?.[0]; if (!f) return;
           void f.text().then((t) => act(() => { const n = importProfile(t); if (!n) return 'Ошибочный импорт: профиль не изменён'; replaceProfile(p, n); return null; }, 'Импортировано'));
         }} /></label>
-      <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder="Сохранение для импорта" className="mt-1.5 h-14 w-full rounded-md bg-[#27232b] p-1.5 text-[10px]" />
+      <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder="Сохранение для импорта" className="mt-1 min-h-11 w-full rounded-md bg-[#27232b] px-1.5 py-1 text-base leading-tight" />
       <button className="mt-1 w-full py-1.5 text-[11.5px] text-[#d9543f]" onClick={() => { if (confirm('Начать заново? Прогресс будет удалён.')) act(() => { replaceProfile(p, newProfile()); setText(''); return null; }, 'Новый стрелок'); }}>Начать заново</button>
     </Card>
   </>);
