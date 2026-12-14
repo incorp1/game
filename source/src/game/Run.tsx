@@ -146,7 +146,14 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   useEffect(() => {
     if (!eng.current) return;
     eng.current.paused = ov.k !== 'none';
-    if (ov.k !== 'none') { pointer.current = null; eng.current.resetPointer(); if (stickUi.current) stickUi.current.hidden = true; }
+    if (ov.k !== 'none') {
+      const id = pointer.current?.id;
+      pointer.current = null;
+      if (id !== undefined && root.current?.hasPointerCapture(id)) root.current.releasePointerCapture(id);
+      eng.current.resetPointer();
+      if (stickUi.current) stickUi.current.hidden = true;
+    }
+    if (idleStick.current) idleStick.current.hidden = ov.k !== 'none' || pointer.current !== null;
   }, [ov]);
 
   const retryTraining = () => {

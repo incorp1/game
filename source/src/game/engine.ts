@@ -28,7 +28,16 @@ export let ROWS = 16, H = ROWS * CELL;
 export function setRows(r: number) { ROWS = Math.max(16, Math.min(22, Math.floor(r))); H = ROWS * CELL; }
 const isBoss = (t: string) => t === 'bull' || t === 'mother' || t === 'bell';
 const STEP = 1 / 30;
-const DRAW_INTERVAL = 1000 / 30;
+// Предыдущие координаты нужны только для отрисовки; коллизии используют текущие.
+type RenderPosition = { x: number; y: number; prevX?: number; prevY?: number };
+function snapshotPosition(p: RenderPosition) { p.prevX = p.x; p.prevY = p.y; }
+const drawX = (p: RenderPosition, alpha: number) => p.x + ((p.prevX ?? p.x) - p.x) * (1 - alpha);
+const drawY = (p: RenderPosition, alpha: number) => p.y + ((p.prevY ?? p.y) - p.y) * (1 - alpha);
+function retain<T>(items: T[], keep: (item: T) => boolean) {
+  let end = 0;
+  for (const item of items) if (keep(item)) items[end++] = item;
+  items.length = end;
+}
 
 import { skinOf, type Skin } from './model';
 /** Отрисовка стрелы по скину — общая для боя и превью в лагере. */
@@ -161,11 +170,21 @@ const HERO_RADIUS = 0.25;
 
 function segRect(x0: number, y0: number, dx: number, dy: number, r: Rect, pad: number): number {
   let t0 = 0, t1 = 1;
-  const ax = [r.x - pad, r.x + r.w + pad], ay = [r.y - pad, r.y + r.h + pad];
-  for (const [p, d, lo, hi] of [[x0, dx, ax[0], ax[1]], [y0, dy, ay[0], ay[1]]] as const) {
-    if (Math.abs(d) < 1e-9) { if (p < lo || p > hi) return Infinity; continue; }
-    let a = (lo - p) / d, b = (hi - p) / d; if (a > b) [a, b] = [b, a];
-    t0 = Math.max(t0, a); t1 = Math.min(t1, b); if (t0 > t1) return Infinity;
+  const left = r.x - pad, right = r.x + r.w + pad;
+  const top = r.y - pad, bottom = r.y + r.h + pad;
+  if (Math.abs(dx) < 1e-9) {
+    if (x0 < left || x0 > right) return Infinity;
+  } else {
+    const a = (left - x0) / dx, b = (right - x0) / dx;
+    t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b));
+    if (t0 > t1) return Infinity;
+  }
+  if (Math.abs(dy) < 1e-9) {
+    if (y0 < top || y0 > bottom) return Infinity;
+  } else {
+    const a = (top - y0) / dy, b = (bottom - y0) / dy;
+    t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b));
+    if (t0 > t1) return Infinity;
   }
   return t0;
 }
@@ -202,7 +221,6 @@ function rng(seed: number) {
 export class Engine {
   private ctx: CanvasRenderingContext2D; private hatch: CanvasPattern | null = null; private hatchV: CanvasPattern | null = null;
   private raf = 0; private last = 0; private acc = 0; private running = false;
-  private nextDraw = 0;
   private isPaused = false;
   set paused(value: boolean) {
     if (value === this.isPaused) return;
@@ -212,7 +230,7 @@ export class Engine {
   }
   private schedule() {
     if (!this.running || this.isPaused || this.raf) return;
-    this.last = performance.now(); this.nextDraw = this.last;
+    this.last = performance.now(); this.acc = 0; this.snapshotPositions();
     this.raf = requestAnimationFrame(this.loop);
   }
   private spec!: RoomSpec; private pillars: Rect[] = [];
@@ -247,9 +265,9 @@ export class Engine {
 
   constructor(private canvas: HTMLCanvasElement, private stats: HeroStats, private cb: EngineCb, public shake = true, build: HeroBuild = STARTER) {
     this.ability = new HeroAbility(build);
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-    canvas.width = W * dpr; canvas.height = H * dpr;
-    this.ctx = canvas.getContext('2d', { alpha: false })!; this.ctx.scale(dpr, dpr);
+    // Арена рисуется в логических пикселях: при DPR 2–3 не растёт площадь перерисовки.
+    canvas.width = W; canvas.height = H;
+    this.ctx = canvas.getContext('2d', { alpha: false })!;
     this.hatch = this.mkHatch('rgba(217,84,63,0.55)'); this.hatchV = this.mkHatch('rgba(178,122,217,0.6)');
     this.hero.max = stats.maxHp; this.hero.hp = stats.maxHp;
     document.addEventListener('visibilitychange', this.onVis);
@@ -259,7 +277,7 @@ export class Engine {
     g.strokeStyle = color; g.lineWidth = 2; g.beginPath(); g.moveTo(0, 8); g.lineTo(8, 0); g.moveTo(-2, 2); g.lineTo(2, -2); g.moveTo(6, 10); g.lineTo(10, 6); g.stroke();
     return this.ctx.createPattern(c, 'repeat');
   }
-  private onVis = () => { if (document.hidden) this.paused = true; };
+  private onVis = () => { if (document.hidden) { this.resetPointer(); this.paused = true; } };
   resetPointer() { this.pointerUp(this.stick.id); }
   destroy() { clearTimeout(this.deadTimer); this.running = false; cancelAnimationFrame(this.raf); document.removeEventListener('visibilitychange', this.onVis); }
 
@@ -292,6 +310,7 @@ export class Engine {
     this.biome = biomeOf(spec.horizon); this.drops = []; this.delayed = []; this.laws = lawsOf(spec.horizon); this.zaps = []; this.parts = []; this.safe = null; this.stopBuff = false;
     Object.assign(this.hero, { x: 6, y: ROWS - 1.8, vx: 0, vy: 0, still: 0, cd: 0, shield: 0, run: 0, target: -1 });
     if (this.perks.has('ward')) this.giveShield(16, 8);
+    this.acc = 0; this.hudT = 0; this.snapshotPositions();
     this.spawnWave(); this.emitHud();
     this.running = true; this.schedule();
   }
@@ -341,51 +360,59 @@ export class Engine {
   private loop = (ts: number) => {
     this.raf = 0;
     if (!this.running || this.isPaused) return;
-    // Следующий кадр планируется первым: ошибка в кадре больше не может остановить игру.
     this.raf = requestAnimationFrame(this.loop);
-    const dt = Math.min((ts - this.last) / 1000, 0.25); this.last = ts;
+    const dt = Math.max(0, (ts - this.last) / 1000); this.last = ts;
     try {
-      if (!this.isPaused) {
-        this.acc += dt; let n = 0;
-        while (this.acc >= STEP && n < 3) { this.update(STEP); this.acc -= STEP; n++; }
-        if (n === 3) this.acc = 0; // длинная задержка — мир замедляется, снаряды не телепортируются
-      }
-      if (ts + 1 >= this.nextDraw) {
-        this.nextDraw = Math.max(this.nextDraw + DRAW_INTERVAL, ts + DRAW_INTERVAL - 8);
+      const maxSteps = 3;
+      this.acc += Math.min(dt, STEP * maxSteps);
+      for (let steps = 0; steps < maxSteps && this.acc + 1e-9 >= STEP; steps++) {
+        this.acc = Math.max(0, this.acc - STEP);
+        this.snapshotPositions();
+        this.update(STEP);
         this.sanitize();
-        this.render();
+        if (this.isPaused || !this.running) break;
       }
+      if (this.running) this.render(Math.min(1, this.acc / STEP), ts);
       this.hudT -= dt; if (this.hudT <= 0) { this.hudT = 0.1; this.emitHud(); }
     } catch (err) {
       console.error('frame', err);
       const c = this.ctx;
       for (let i = 0; i < 16; i++) c.restore();
       c.globalAlpha = 1; c.setLineDash([]); c.lineWidth = 1; c.globalCompositeOperation = 'source-over';
-      this.ctx.setTransform(1, 0, 0, 1, 0, 0); const dpr = this.canvas.width / W; this.ctx.scale(dpr, dpr);
+      c.setTransform(1, 0, 0, 1, 0, 0);
       this.sanitize(true);
+      this.snapshotPositions();
     }
   };
+
+  private snapshotPositions() {
+    snapshotPosition(this.hero);
+    for (const e of this.enemies) snapshotPosition(e);
+    for (const a of this.arrows) snapshotPosition(a);
+    for (const s of this.shots) snapshotPosition(s);
+    for (const d of this.drops) snapshotPosition(d);
+  }
 
   /** Защита от NaN/выхода за поле: такие значения ломали отрисовку и «замораживали» экран. */
   private sanitize(hard = false) {
     const okN = (v: number) => Number.isFinite(v);
     const h = this.hero;
     if (!okN(h.x) || !okN(h.y) || hard) {
-      if (!okN(h.x) || !okN(h.y)) { h.x = COLS / 2; h.y = ROWS - 1.8; }
+      if (!okN(h.x) || !okN(h.y)) { h.x = COLS / 2; h.y = ROWS - 1.8; snapshotPosition(h); }
       h.vx = 0; h.vy = 0;
     }
     if (!okN(h.hp)) h.hp = h.max; if (!okN(h.aim)) h.aim = -Math.PI / 2;
-    h.x = Math.max(0.3, Math.min(COLS - 0.3, h.x)); h.y = Math.max(0.3, Math.min(ROWS - 0.3, h.y));
+    h.x = Math.max(HERO_RADIUS, Math.min(COLS - HERO_RADIUS, h.x)); h.y = Math.max(HERO_RADIUS, Math.min(ROWS - HERO_RADIUS, h.y));
     for (const e of this.enemies) {
-      if (!okN(e.x) || !okN(e.y)) { e.x = COLS / 2; e.y = 3; }
+      if (!okN(e.x) || !okN(e.y)) { e.x = COLS / 2; e.y = 3; snapshotPosition(e); }
       if (!okN(e.fx) || !okN(e.fy)) { e.fx = 0; e.fy = 1; }
       if (!okN(e.hp)) e.hp = e.max;
       e.x = Math.max(e.r, Math.min(COLS - e.r, e.x)); e.y = Math.max(e.r, Math.min(ROWS - e.r, e.y));
     }
-    this.arrows = this.arrows.filter((a) => okN(a.x) && okN(a.y) && okN(a.vx));
-    this.shots = this.shots.filter((s) => okN(s.x) && okN(s.y) && okN(s.vx));
-    this.drops = this.drops.filter((d) => okN(d.x) && okN(d.y));
-    this.hazards = this.hazards.filter((z) => okN(z.x) && okN(z.y));
+    retain(this.arrows, (a) => okN(a.x) && okN(a.y) && okN(a.vx));
+    retain(this.shots, (s) => okN(s.x) && okN(s.y) && okN(s.vx));
+    retain(this.drops, (d) => okN(d.x) && okN(d.y));
+    retain(this.hazards, (z) => okN(z.x) && okN(z.y));
     if (hard) { this.ctx.restore?.(); this.fx = []; this.parts = []; }
   }
 
@@ -455,14 +482,14 @@ export class Engine {
   private freeEnemy(e: Enemy) {
     if (!this.inPillar(e.x, e.y, e.r)) return;
     Object.assign(e, nearestOpenPoint(e, this.pillars, e.r + 0.002, COLS, ROWS));
-    e.nav = undefined;
+    snapshotPosition(e); e.nav = undefined;
   }
 
   private freeHero() {
     const h = this.hero;
     if (!this.inPillar(h.x, h.y, HERO_RADIUS)) return;
     Object.assign(h, nearestOpenPoint(h, this.pillars, HERO_RADIUS + 0.002, COLS, ROWS));
-    h.vx = h.vy = 0;
+    snapshotPosition(h); h.vx = h.vy = 0;
   }
   private los(ax: number, ay: number, bx: number, by: number) {
     return !this.pillars.some((p) => segRect(ax, ay, bx - ax, by - ay, p, 0) <= 1);
@@ -473,11 +500,11 @@ export class Engine {
     this.ability.tick(dt); this.tempoCd = Math.max(0, this.tempoCd - dt);
     h.inv = h.inv > dt + 1e-8 ? h.inv - dt : 0; h.cd = Math.max(0, h.cd - dt); h.flaskCd = Math.max(0, h.flaskCd - dt);
     h.soleCd -= dt; h.pierceCd -= dt; h.watchCd -= dt; h.echoCd -= dt; h.reloadCd -= dt; h.regenCd -= dt; h.stopCd -= dt;
-    this.impacts = this.impacts.filter((f) => (f.t -= dt) > 0);
-    this.nova = this.nova.filter((n) => (n.t -= dt) > 0);
-    this.zaps = this.zaps.filter((z) => (z.t -= dt) > 0);
+    retain(this.impacts, (f) => (f.t -= dt) > 0);
+    retain(this.nova, (n) => (n.t -= dt) > 0);
+    retain(this.zaps, (z) => (z.t -= dt) > 0);
     for (const q of this.parts) { q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= 0.9; q.vy *= 0.9; q.t -= dt; }
-    this.parts = this.parts.filter((q) => q.t > 0);
+    retain(this.parts, (q) => q.t > 0);
     if (this.safe && (this.safe.t -= dt) <= 0) this.safe = null; this.shakeT = Math.max(0, this.shakeT - dt);
     if (h.shieldT > 0) { h.shieldT -= dt; if (h.shieldT <= 0) h.shield = 0; }
 
@@ -522,6 +549,7 @@ export class Engine {
     }
 
     this.updateArrows(dt);
+    this.emitArrowTrails();
     this.updateEnemies(dt);
     this.updateShots(dt);
     this.updateHazards(dt);
@@ -554,7 +582,7 @@ export class Engine {
   private updateJunction(dt: number) {
     this.junctionClock += dt;
     if (this.waveIdx < this.spec.waves.length && (!this.enemies.length || this.junctionClock >= 9 ||
-      (this.junctionClock >= 4 && this.enemies.filter((e) => !e.elite).length === 0))) {
+      (this.junctionClock >= 4 && !this.enemies.some((e) => !e.elite)))) {
       this.spawnWave();
       this.addFx(this.hero.x, this.hero.y - 1.3, 'Вторая волна', '#ffd2a0');
     }
@@ -1177,7 +1205,19 @@ export class Engine {
     return this.lantern;
   }
 
-  private render() {
+  private emitArrowTrails() {
+    if (this.skin.trail === 'none') return;
+    for (const a of this.arrows) {
+      if (this.parts.length >= 22) break;
+      if (Math.random() < 0.4) {
+        const ang = Math.atan2(a.vy, a.vx);
+        const col = this.skin.trail === 'ember' ? (Math.random() < 0.5 ? '#ff8a3d' : '#ffd36b') : Math.random() < 0.5 ? this.skin.c : this.skin.c2;
+        this.parts.push({ x: a.x - Math.cos(ang) * 0.3, y: a.y - Math.sin(ang) * 0.3, vx: (Math.random() - 0.5) * 1.2, vy: (Math.random() - 0.5) * 1.2 + (this.skin.trail === 'ember' ? -1 : this.skin.trail === 'leaf' ? 0.8 : 0), t: 0.3, c: col });
+      }
+    }
+  }
+
+  private render(alpha: number, ts: number) {
     const g = this.ctx, C = CELL;
     g.save(); g.imageSmoothingEnabled = false;
     if (this.shakeT > 0) g.translate((Math.random() - 0.5) * 4, (Math.random() - 0.5) * 4);
@@ -1186,7 +1226,7 @@ export class Engine {
     if (this.laws.includes('draft')) {
       g.fillStyle = 'rgba(242,210,122,0.05)'; g.fillRect(0, ROWS * 0.4 * C, W, ROWS * 0.2 * C);
       g.fillStyle = 'rgba(242,210,122,0.25)'; g.font = '700 10px Rubik'; g.textAlign = 'left';
-      for (let i = 0; i < 4; i++) g.fillText('→', 12 + i * 90 + ((performance.now() / 40) % 90), ROWS * 0.5 * C);
+      for (let i = 0; i < 4; i++) g.fillText('→', 12 + i * 90 + ((ts / 40) % 90), ROWS * 0.5 * C);
     }
     if (this.safe) {
       const sx = this.safe.x * C;
@@ -1242,9 +1282,9 @@ export class Engine {
     }
     g.globalAlpha = 1;
     // враги
-    for (const e of this.enemies) this.drawEnemy(e);
+    for (const e of this.enemies) this.drawEnemy(e, alpha, ts);
     for (const p of this.drops) {
-      const X = p.x * C, Y = p.y * C + Math.sin(p.age * 7) * 1.5;
+      const X = drawX(p, alpha) * C, Y = drawY(p, alpha) * C + Math.sin(p.age * 7) * 1.5;
       if (p.kind === 'item') {
         const col = Q_COLORS[p.q ?? 0];
         g.fillStyle = col + '25'; g.fillRect(X - 4, Y - 29, 8, 29);
@@ -1261,14 +1301,14 @@ export class Engine {
     if (target && this.enemies.includes(target)) {
       g.strokeStyle = this.aimReady ? '#f2b544' : '#ece6da';
       g.lineWidth = 1.5; g.beginPath();
-      g.arc(target.x * C, target.y * C, target.r * C + 5, 0, Math.PI * 2); g.stroke();
+      g.arc(drawX(target, alpha) * C, drawY(target, alpha) * C, target.r * C + 5, 0, Math.PI * 2); g.stroke();
     }
-    const h = this.hero;
+    const h = this.hero, hx = drawX(h, alpha), hy = drawY(h, alpha);
     const facing = this.releaseT > 0 ? this.shotAngle : h.aim;
     if (!(h.inv > 0 && Math.floor(h.inv * 20) % 2)) {
-      g.drawImage(this.getLantern(), h.x * C - 70, h.y * C - 70, 140, 140);
+      g.drawImage(this.getLantern(), hx * C - 70, hy * C - 70, 140, 140);
       if (this.engr) {
-        const t = performance.now() / 1600; g.save(); g.translate(h.x * C, h.y * C + 2); g.scale(1, 0.55);
+        const t = ts / 1600; g.save(); g.translate(hx * C, hy * C + 2); g.scale(1, 0.55);
         g.strokeStyle = this.engr.c; g.globalAlpha = 0.55; g.lineWidth = 1.5; g.beginPath(); g.arc(0, 0, 20, 0, Math.PI * 2); g.stroke();
         g.fillStyle = this.engr.c; g.font = '700 8px Rubik, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
         for (let i = 0; i < 4; i++) { const a = t + (i * Math.PI) / 2; g.fillText(this.engr.rune, Math.cos(a) * 20, Math.sin(a) * 20); }
@@ -1276,26 +1316,26 @@ export class Engine {
       }
       const outfit = SPR[this.ability.build.id];
       if (ok(outfit)) {
-        const bob = h.still === 0 ? 1 + Math.sin(performance.now() / 70) * 0.05 : 1;
+        const bob = h.still === 0 ? 1 + Math.sin(ts / 70) * 0.05 : 1;
         const size = 41 * bob;
         g.save();
-        g.translate(h.x * C, h.y * C);
+        g.translate(hx * C, hy * C);
         g.rotate(facing);
         g.drawImage(outfit, -size / 2, -size / 2, size, size);
         g.restore();
       } else {
-        g.fillStyle = '#f2b544'; g.beginPath(); g.arc(h.x * C, h.y * C, 0.3 * C, 0, Math.PI * 2); g.fill();
-        g.strokeStyle = '#ece6da'; g.lineWidth = 2; g.beginPath(); g.arc(h.x * C, h.y * C, 0.42 * C, facing - 0.8, facing + 0.8); g.stroke();
+        g.fillStyle = '#f2b544'; g.beginPath(); g.arc(hx * C, hy * C, 0.3 * C, 0, Math.PI * 2); g.fill();
+        g.strokeStyle = '#ece6da'; g.lineWidth = 2; g.beginPath(); g.arc(hx * C, hy * C, 0.42 * C, facing - 0.8, facing + 0.8); g.stroke();
       }
-      if (h.shield > 0) { g.strokeStyle = '#7fb3d9'; g.lineWidth = 2; g.beginPath(); g.arc(h.x * C, h.y * C, 0.55 * C, 0, Math.PI * 2); g.stroke(); }
+      if (h.shield > 0) { g.strokeStyle = '#7fb3d9'; g.lineWidth = 2; g.beginPath(); g.arc(hx * C, hy * C, 0.55 * C, 0, Math.PI * 2); g.stroke(); }
     }
     if (this.releaseT > 0) {
-      const x = (h.x + 0.7 * Math.cos(facing)) * C, y = (h.y + 0.7 * Math.sin(facing)) * C;
+      const x = (hx + 0.7 * Math.cos(facing)) * C, y = (hy + 0.7 * Math.sin(facing)) * C;
       g.fillStyle = '#ffd48a'; g.beginPath(); g.arc(x, y, 2 + this.releaseT * 25, 0, Math.PI * 2); g.fill();
     }
     {
       // Полоска здоровья над героем (видна всегда, даже при мигании неуязвимости).
-      const bw = 32, bx = h.x * C - bw / 2, by = h.y * C - 27, f = Math.max(0, h.hp / h.max);
+      const bw = 32, bx = hx * C - bw / 2, by = hy * C - 27, f = Math.max(0, h.hp / h.max);
       g.fillStyle = 'rgba(12,10,14,0.85)'; g.fillRect(bx - 1, by - 1, bw + 2, 6);
       g.fillStyle = f > 0.5 ? '#6fbf73' : f > 0.25 ? '#f2b544' : '#d9543f'; g.fillRect(bx, by, bw * f, 4);
       if (h.shield > 0) { g.fillStyle = '#7fb3d9'; g.fillRect(bx, by - 3, Math.min(bw, (bw * h.shield) / 20), 2); }
@@ -1303,12 +1343,7 @@ export class Engine {
     for (const q of this.parts) { g.globalAlpha = Math.max(0, q.t / 0.35); g.fillStyle = q.c; g.fillRect(q.x * C - 1.5, q.y * C - 1.5, 3, 3); }
     g.globalAlpha = 1;
     for (const a of this.arrows) {
-      const ang = Math.atan2(a.vy, a.vx);
-      drawArrow(g, a.x * C, a.y * C, ang, this.skin, !!a.crit);
-      if (this.skin.trail !== 'none' && this.parts.length < 22 && Math.random() < 0.4) {
-        const col = this.skin.trail === 'ember' ? (Math.random() < 0.5 ? '#ff8a3d' : '#ffd36b') : Math.random() < 0.5 ? this.skin.c : this.skin.c2;
-        this.parts.push({ x: a.x - Math.cos(ang) * 0.3, y: a.y - Math.sin(ang) * 0.3, vx: (Math.random() - 0.5) * 1.2, vy: (Math.random() - 0.5) * 1.2 + (this.skin.trail === 'ember' ? -1 : this.skin.trail === 'leaf' ? 0.8 : 0), t: 0.3, c: col });
-      }
+      drawArrow(g, drawX(a, alpha) * C, drawY(a, alpha) * C, Math.atan2(a.vy, a.vx), this.skin, !!a.crit);
     }
     for (const n of this.nova) { g.globalAlpha = Math.max(0, n.t * 2); g.strokeStyle = n.c; g.lineWidth = 3; g.beginPath(); g.arc(n.x * C, n.y * C, (0.45 - n.t) * C * 3, 0, Math.PI * 2); g.stroke(); }
     g.globalAlpha = 1;
@@ -1317,7 +1352,7 @@ export class Engine {
       g.lineTo(((z.x1 + z.x2) / 2 + 0.2) * C, ((z.y1 + z.y2) / 2 - 0.2) * C); g.lineTo(z.x2 * C, z.y2 * C); g.stroke();
     }
     for (const s of this.shots) {
-      const x = s.x * C, y = s.y * C, speed = Math.hypot(s.vx, s.vy) || 1;
+      const x = drawX(s, alpha) * C, y = drawY(s, alpha) * C, speed = Math.hypot(s.vx, s.vy) || 1;
       const dx = s.vx / speed, dy = s.vy / speed;
       const copper = s.src === 'copper', ash = s.src === 'motherFan';
       const color = s.ribbon ? '#f2d27a' : copper ? '#ff9b62' : ash ? '#f9ab82' : '#d1a0ed';
@@ -1352,8 +1387,8 @@ export class Engine {
     g.restore();
   }
 
-  private drawEnemy(e: Enemy) {
-    const g = this.ctx, C = CELL, x = e.x * C, y = e.y * C, r = e.r * C;
+  private drawEnemy(e: Enemy, alpha: number, ts: number) {
+    const g = this.ctx, C = CELL, x = drawX(e, alpha) * C, y = drawY(e, alpha) * C, r = e.r * C;
     if (e.st === 'spawn') {
       const progress = 1 - Math.max(0, e.t) / (e.spawnTime ?? 1);
       g.strokeStyle = '#b96e50'; g.lineWidth = 1; g.setLineDash([4, 4]);
@@ -1396,14 +1431,14 @@ export class Engine {
     }
     if (e.st === 'sig' && e.type === 'binder' && e.link) {
       const a = this.enemies.find((o) => o.id === e.link);
-      if (a) { g.strokeStyle = '#f2d27a'; g.lineWidth = 2; g.setLineDash([5, 3]); g.beginPath(); g.moveTo(x, y); g.lineTo(a.x * C, a.y * C); g.stroke(); g.setLineDash([]); }
+      if (a) { g.strokeStyle = '#f2d27a'; g.lineWidth = 2; g.setLineDash([5, 3]); g.beginPath(); g.moveTo(x, y); g.lineTo(drawX(a, alpha) * C, drawY(a, alpha) * C); g.stroke(); g.setLineDash([]); }
     }
     const spr = SPR[e.type];
     const col = { salt: '#d9e2e6', moth: '#8a6fb0', watcher: '#7a8a96', root: '#6b8a4e', binder: '#c9a46a', bull: '#a8573f', mother: '#d8cfa8', copper: '#c87a48', bell: '#b08a4a' }[e.type];
     g.fillStyle = col;
     if (ok(spr)) {
       const sc = (e.type === 'moth' && e.st === 'sig' ? 1.3 : 1) * (e.st === 'sig' ? 1.08 : 1);
-      const sz = r * 2.9 * sc * (1 + Math.sin(performance.now() / 220 + e.id) * 0.04);
+      const sz = r * 2.9 * sc * (1 + Math.sin(ts / 220 + e.id) * 0.04);
       if (e.st === 'sig') { g.fillStyle = 'rgba(217,84,63,0.25)'; g.beginPath(); g.arc(x, y, r + 5, 0, Math.PI * 2); g.fill(); }
       g.drawImage(spr, x - sz / 2, y - sz / 2, sz, sz);
       if ((e.flash ?? 0) > 0) { g.globalAlpha = 0.55; g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1; }

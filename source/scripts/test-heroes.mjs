@@ -155,7 +155,7 @@ test('Розыгрыш не списывает монеты при отказе 
 });
 
 for (const hz of [60, 120]) {
-  test(`Canvas рисуется около 30 раз в секунду при RAF ${hz} Гц и останавливается на паузе`, (t) => {
+  test(`Canvas следует RAF ${hz} Гц, симуляция остаётся на 30 Гц и останавливается на паузе`, (t) => {
     const noop = () => {};
     const ctx = { scale: noop, createPattern: () => null, beginPath: noop, moveTo: noop, lineTo: noop, stroke: noop };
     const makeCanvas = () => ({ getContext: () => ctx });
@@ -178,17 +178,30 @@ for (const hz of [60, 120]) {
     });
     Object.assign(globalThis, globals);
     engine = new Engine(makeCanvas(), game.heroStats(newProfile()), {});
-    Object.assign(engine, { running: true, render() { renders++; }, update() { updates++; }, emitHud: noop, sanitize: noop });
+    const positions = [];
+    Object.assign(engine, { running: true, render(alpha) {
+      renders++;
+      const { x, prevX } = this.hero;
+      positions.push(prevX + (x - prevX) * alpha);
+      assert.ok(alpha >= 0 && alpha <= 1);
+    }, update() { updates++; this.hero.x++; }, emitHud: noop, sanitize: noop });
     engine.paused = true;
     engine.paused = false;
     const start = engine.last;
     for (let i = 1; i <= hz; i++) next(start + i * 1000 / hz);
-    assert.ok(renders >= 29 && renders <= 31, `Отрисовок: ${renders}`);
+    assert.equal(renders, hz);
     assert.ok(updates >= 29 && updates <= 30, `Шагов: ${updates}`);
+    assert.ok(positions.some((x) => x % 1 !== 0));
+    assert.ok(positions.every((x, i) => i === 0 || (x >= positions[i - 1] && x - positions[i - 1] <= 30 / hz + 1e-9)));
+    const beforeStall = updates;
+    next(start + 2000);
+    assert.equal(updates - beforeStall, 3);
     engine.paused = true;
     assert.equal(next, undefined);
     engine.paused = false;
-    assert.equal(typeof next, 'function');
+    next(engine.last + 1);
+    assert.equal(updates, beforeStall + 3);
+    assert.equal(positions.at(-1), engine.hero.x);
   });
 }
 
@@ -758,7 +771,7 @@ test('Цель не меняется от сближения другого вр
   const { eng } = arena(a, 6, 11);
   const p = newProfile();
   Object.assign(eng, { stats: game.heroStats(p), perks: new Set(), ability: { tick() {}, walk() {} }, nova: [], zaps: [], parts: [], hazards: [], delayed: [],
-    roomClock: 0, spec: { waves: [[]] }, waveIdx: 1, shakeT: 0, tempoCd: 0, dodgeCd: 0, releaseT: 0, sound: false,
+    roomClock: 0, spec: { waves: [[]] }, waveIdx: 1, shakeT: 0, tempoCd: 0, dodgeCd: 0, releaseT: 0, sound: false, skin: game.skinOf('#ece6da'),
     stick: { on: false, dx: 0, dy: 0 }, updateArrows() {}, updateEnemies() {}, updateShots() {}, updateHazards() {}, updateContact() {}, updateDrops() {} });
   Object.assign(eng.hero, { target: -1, still: 0.05, cd: 8, vx: 0, vy: 0, run: 0, flaskCd: 0 });
   eng.enemies.push(b);
