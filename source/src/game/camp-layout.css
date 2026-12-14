@@ -40,9 +40,7 @@
 .route-summary {display:grid; gap:2px; padding:7px 2px 0; color:#d9c6b9; font-size:11px}
 .route-summary strong {color:#ffcc86; font-weight:600}
 .atlas-jump {min-height:44px; color:#f2ce93; text-align:left; font-size:12px}
-.expedition-laws {margin-bottom:8px; padding:0 8px; border:1px solid #4f3d38; border-radius:7px; background:#282027; color:#e5c5a2; font-size:11px}
-.expedition-laws summary {min-height:44px; padding:13px 0; cursor:pointer}
-.expedition-laws p {padding-bottom:7px}
+.expedition-laws {margin-bottom:4px; padding:0 8px; border:1px solid #4f3d38; border-radius:7px; background:#282027; color:#e5c5a2; font-size:11px}
 .saved-expedition {display:flex; align-items:center; justify-content:space-between; gap:9px; padding:9px; border:1px solid #72543b; border-radius:10px; background:#30231f}
 .saved-expedition h2 {color:#f5d3aa; font-size:13px}
 .saved-expedition p {color:#dbc7b2; font-size:11px}

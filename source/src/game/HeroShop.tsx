@@ -40,21 +40,20 @@ export function HeroShop({ p, act, onHeroes }: { p: Profile; act: (fn: () => str
           </div>;
         })}
       </div>
-      <p>Больше осколков — меньше шанс. Награда охотницы сбрасывает счётчик.</p>
+      <p>Каждое открытие даёт осколки одного из четырёх героев. Больше осколков — меньше шанс. Награда охотницы сбрасывает счётчик.</p>
 </div>
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
       <div className="market-intro" style={{paddingRight: 46}}>
         <img src="./assets/ui/shop-chest.webp" width="104" height="104" alt="" />
-        <div><p className="market-kicker">ОСКОЛКИ ГЕРОЕВ</p><h2 className="font-display">Сундук маяков</h2><p>Каждое открытие даёт осколки одного из четырёх героев.</p></div>
+        <div><p className="market-kicker">ОСКОЛКИ ГЕРОЕВ</p><h2 className="font-display">Сундук маяков</h2></div>
       </div>
       <div className="market-guarantee">
         <div><b>Гарантия охотницы</b><span>{left === 1 ? 'Следующий сундук' : `Не позднее чем через ${left} откр.`}</span></div>
         <div className="market-track" style={{ gridTemplateColumns: `repeat(${LEGENDARY_GUARANTEE}, minmax(0, 1fr))` }} aria-hidden="true">{Array.from({ length: LEGENDARY_GUARANTEE }, (_, i) => <i key={i} className={i >= LEGENDARY_GUARANTEE - left ? '' : 'filled'} />)}</div>
       </div>
       {confirming ? <div className="grid grid-cols-2 gap-2"><button className="btn-sec" onClick={() => confirm(false)}>Отмена</button><button className="btn-primary" disabled={!affordable} onClick={open}>Открыть · {HERO_CHEST_PRICE}</button></div> : <button className="btn-primary w-full" disabled={!affordable} onClick={() => confirm(true)}>{affordable ? `Купить сундук · ${HERO_CHEST_PRICE} монет` : `Не хватает монет: ${HERO_CHEST_PRICE - p.coins}`}</button>}
-      {!affordable && <p className="market-note">Цена: {HERO_CHEST_PRICE} монет · заработай их в походах</p>}
     </article>
     <label className="market-motion"><input type="checkbox" checked={p.chestAnimation} onChange={(e) => { const checked = e.target.checked; act(() => { p.chestAnimation = checked; return null; }); }} /> Анимация сундука</label>
     <div aria-live="polite">{reward && <div key={reward.sequence} className={`market-reward ${p.chestAnimation ? 'market-reveal' : ''}`} style={{ '--rarity': RARITIES[HEROES[reward.id].rarity].color } as CSSProperties}>

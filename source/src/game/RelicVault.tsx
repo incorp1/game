@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Gem, Search, X } from 'lucide-react';
 import type { Profile } from './model';
 import { BONUS, focusRelic, RELICS, RELIC_BY_ID, RELIC_RARITIES, relicBonuses, relicCost, relicEffects, relicProgress, upgradeRelic, type Bonus, type Relic, type Tier } from './relics';
+import { GameTip } from './GameTip';
 import './relics.css';
 
 const PAGE_SIZE = 15;
@@ -26,15 +27,13 @@ export default function RelicVault({ profile: p, act }: { profile: Profile; act:
   const cost = relic && progress && relicCost(relic, progress);
   const rarity = relic && RELIC_RARITIES[relic.tier];
   return <section className="relic-vault">
-    <header className="relic-header"><div><Gem size={15} aria-hidden="true" /> <span>КОЛЛЕКЦИЯ МАЯКА</span></div><h2>Реликвии</h2><p>Все собранные реликвии дают бонусы автоматически.</p></header>
+    <header className="relic-header"><div><Gem size={15} aria-hidden="true" /> <span>КОЛЛЕКЦИЯ МАЯКА</span></div><h2>Реликвии</h2></header>
     <details className="relic-bonuses">
-      <summary>Бонусы коллекции <span>{owned} / {RELICS.length}</span></summary>
-      <p className="relic-hint">Одинаковые эффекты складываются с убывающей отдачей.</p>
+      <summary className="game-disclosure"><span>Бонусы коллекции <b>{owned} / {RELICS.length}</b></span></summary>
       {bonuses.length ? <dl>{bonuses.map(([key, value]) => <div key={key}><dt>{BONUS[key][0]}</dt><dd>{amountText(value, key)}</dd></div>)}</dl>
         : <p className="relic-hint">Соберите первую реликвию, чтобы получить бонус.</p>}
-      <p className="relic-hint">Осколки сохраняются после победы над боссом. На этажах более чем на 6 ниже открытого они не выпадают.</p>
     </details>
-    <p className="relic-hint">Поиск: <b>{planned.name}</b></p>
+    <div className="game-info-row"><p className="relic-hint">Поиск: <b>{planned.name}</b></p><GameTip label="Как работают реликвии"><p>Все собранные реликвии дают бонусы. Одинаковые эффекты складываются с убывающей отдачей.</p><p>Осколки сохраняются после победы над боссом. На этажах более чем на 6 ниже открытого они не выпадают.</p></GameTip></div>
     <div className="relic-toolbar"><label className="relic-search"><Search size={16} aria-hidden="true" /><input aria-label="Поиск реликвии" placeholder="Название, эффект" value={search} onChange={(e) => { setSearch(e.target.value); setLimit(PAGE_SIZE); }} /></label>
       <select aria-label="Фильтр реликвий" value={filter} onChange={(e) => {
       const value = e.target.value; setFilter(value === 'all' || value === 'owned' ? value : Number(value) as Tier); setLimit(PAGE_SIZE);
@@ -52,8 +51,7 @@ export default function RelicVault({ profile: p, act }: { profile: Profile; act:
         <button className="relic-close" autoFocus aria-label="Закрыть карточку" onClick={() => setSelected(null)}><X size={19} /></button>
         <header><RelicIcon relic={relic} size={48} /><div><span style={{ color: rarity.color }}>{rarity.name} · с этажа {rarity.floor}</span><h3>{relic.name}</h3><p>{progress.level < 0 ? 'Не собрана' : `Уровень ${progress.level}/30 · ${progress.stars}/8 ★`}</p></div></header>
         <dl>{relicEffects(relic, Math.max(0, progress.level), progress.stars).filter(({ value }) => value > 0).map(({ key, value, label }) => <div key={label}><dt><small>{label}</small>{BONUS[key][0]}</dt><dd>{amountText(value, key)}</dd></div>)}</dl>
-        <p className="relic-hint">Номинальные эффекты. Итог с учётом убывающей отдачи — в бонусах коллекции.</p>
-        <p className="relic-hint">Осколки: <b>{progress.shards}</b> · Пыль: <b>{p.dust}</b></p>
+        <div className="game-info-row"><p className="relic-hint">Осколки: <b>{progress.shards}</b> · Пыль: <b>{p.dust}</b></p><GameTip label="Как считаются эффекты">В карточке показаны номинальные эффекты. Фактические значения — в бонусах коллекции.</GameTip></div>
         {cost ? <button type="button" className="btn-primary w-full" disabled={progress.shards < cost.shards || p.dust < cost.dust} onClick={() => act(() => upgradeRelic(p, relic.id), 'Реликвия обновлена')}>
           {cost.kind === 'unlock' ? 'Собрать' : cost.kind === 'star' ? 'Добавить звезду' : 'Повысить уровень'} · {[cost.shards ? `${cost.shards} оск.` : '', cost.dust ? `${cost.dust} пыли` : ''].filter(Boolean).join(' + ')}
         </button> : <p className="relic-hint">Максимальный уровень и звёзды.</p>}

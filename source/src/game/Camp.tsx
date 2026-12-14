@@ -1,3 +1,4 @@
+import { GameTip } from './GameTip';
 import RelicVault from './RelicVault';
 import { Gem as RelicGem } from 'lucide-react';
 import * as Popover from '@radix-ui/react-popover';
@@ -264,11 +265,11 @@ function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
         </div>
         {!advanced && isAtlas(p.maxHorizon) && <button className="atlas-jump" onClick={() => selectFloor(13)}>К маршрутам · этаж 13 ›</button>}
       </div>
-      {laws.length > 0 && <details className="expedition-laws"><summary>{laws.map((id) => LAWS[id].name).join(' · ')}</summary>{laws.map((id) => <p key={id}>{LAWS[id].desc}</p>)}</details>}
+      {laws.length > 0 && <div className="expedition-laws game-info-row"><span>{laws.map((id) => LAWS[id].name).join(' · ')}</span><GameTip label="Как действуют законы этажа">{laws.map((id) => <p key={id}><b>{LAWS[id].name}:</b> {LAWS[id].desc}</p>)}</GameTip></div>}
       <button className={saved ? 'btn-sec w-full' : 'btn-primary w-full'} onClick={startNew}>{saved ? 'Начать новый поход' : 'В бой'}</button>
     </section>
-    <details className="rounded-lg border border-[#443941] bg-[#211d23] px-3"><summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">Цели похода</summary><div className="space-y-2 pb-3"><ContractCard p={p} act={act} /><TrophyGuide p={p} biome={area} /></div></details>
-    {p.lastLesson && LESSONS[p.lastLesson] && <Card><p className="text-xs text-[#e9beb1]"><b>Совет после боя:</b> {LESSONS[p.lastLesson]}</p></Card>}
+    <details className="rounded-lg border border-[#443941] bg-[#211d23] px-3"><summary className="game-disclosure text-sm font-semibold"><span>Цели похода</span></summary><div className="space-y-2 pb-3"><ContractCard p={p} act={act} /><TrophyGuide p={p} biome={area} /></div></details>
+    {p.lastLesson && LESSONS[p.lastLesson] && <Card><div className="game-info-row text-xs text-[#e9beb1]"><b>Совет после боя</b><GameTip label="Совет после боя">{LESSONS[p.lastLesson]}</GameTip></div></Card>}
   </>;
 }
 
@@ -683,19 +684,17 @@ function SchoolTab({ p, act }: { p: Profile; act: Act }) {
     <section className="skill-book" aria-label="Книга навыков">
       <header className="skill-book-heading">
         <div className="flex items-center justify-between gap-2"><h1 className="font-display text-lg text-[#f4ddb1]">Книга навыков</h1><Res n="page" v={p.pages} /></div>
-        <p className="mt-1 text-xs text-[#cabdb2]">Один активный навык на поход</p>
       </header>
-      {SCHOOL_IDS.map((k, icon) => (
-        <button key={k} className="skill-book-row" aria-pressed={s === k} onClick={() => setS(k)}>
+      <div className="skill-tiles" role="group" aria-label="Выбор навыка для просмотра">{SCHOOL_IDS.map((k, icon) => (
+        <button key={k} type="button" className="skill-tile" aria-pressed={s === k} onClick={() => setS(k)}>
           <AbilityIcon icon={icon} />
-          <span className="min-w-0 flex-1"><span className="block text-sm font-semibold">{SCHOOLS[k].name}<NoticeMark match={`book:${k}`} compact /></span><span className="block text-xs text-[#cbbdaf]">{SCHOOL_ROLE[k]}</span></span>
-          <span className="shrink-0 text-right text-xs text-[#f2ce93]">{p.books[k].rank ? `Ранг ${p.books[k].rank}/5` : 'Не изучен'}{p.school === k && p.books[k].rank > 0 && <span className="block text-[#a6d0a1]">Активен</span>}</span>
+          <strong>{SCHOOLS[k].name}<NoticeMark match={`book:${k}`} compact /></strong>
+          <span className="skill-tile-status" data-active={p.school === k && p.books[k].rank > 0}>{p.books[k].rank ? `Ранг ${p.books[k].rank}/5${p.school === k ? ' · ✓' : ''}` : 'Не изучен'}</span>
         </button>
-      ))}
-      <div className="p-3">
-        <h2 className="font-display text-[15px] text-[#f2ce93]">{S.name} <NoticeMark match={`book:${s}`} /></h2>
-        <p className="mt-1 text-sm text-[#ded0c4]">{S.desc(schoolPower(p, s))}</p>
-        <div className="my-3 flex gap-1.5" aria-hidden="true">{[1, 2, 3, 4, 5].map((r) => <span key={r} className={`h-1.5 flex-1 rounded ${r <= bk.rank ? 'bg-[#f2b544]' : 'bg-[#453840]'}`} />)}</div>
+      ))}</div>
+      <div className="px-2 pb-2">
+        <div className="game-info-row"><h2 className="font-display text-[15px] text-[#f2ce93]">{S.name} <NoticeMark match={`book:${s}`} /></h2><GameTip label={`Эффект навыка «${S.name}»`}><p>{SCHOOL_ROLE[s]} · один активный навык на поход.</p><p>{S.desc(schoolPower(p, s))}</p></GameTip></div>
+        <div className="my-1.5 flex gap-1" aria-hidden="true">{[1, 2, 3, 4, 5].map((r) => <span key={r} className={`h-1.5 flex-1 rounded ${r <= bk.rank ? 'bg-[#f2b544]' : 'bg-[#453840]'}`} />)}</div>
         {bk.rank > 0 && p.school !== s && <button className="btn-primary mb-2 w-full" onClick={() => act(() => { p.school = s; return null; }, `Активен навык «${S.name}»`)}>Выбрать для похода</button>}
         {bk.rank === 0 && <button className="btn-primary w-full" onClick={() => act(() => bookBind(p, s), 'Навык изучен')}>Изучить · <Cost c={[["page", BOOK_STUDY.pages], ["coin", BOOK_STUDY.coins]]} /></button>}
         {bk.rank > 0 && c && <button className="btn-sec w-full" disabled={p.maxHorizon < (c.floor ?? 1)} onClick={() => act(() => bookUpgrade(p, s), 'Ранг повышен')}>{p.maxHorizon < (c.floor ?? 1) ? `Ранг ${bk.rank + 1} · этаж ${c.floor}` : `Повысить до ${bk.rank + 1}`} · <Cost c={[["page", c.pages], ["coin", c.coins]]} /></button>}
@@ -973,7 +972,7 @@ function SupplyShop({ p, act }: { p: Profile; act: Act }) {
     { icon: 'seal', name: 'Печать сохранения', stock: p.seals, buy: buySeal, floor: SEAL_FLOOR, cost: SUPPLY_COST.seal, ore: SUPPLY_COST.seal.ore },
   ];
   return <details className="rounded-lg border border-[#443941] bg-[#211d23] px-3">
-    <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">Расходники для заточки</summary>
+    <summary className="game-disclosure text-sm font-semibold"><span>Расходники для заточки</span></summary>
     {goods.map(({ icon, name, stock, buy, floor, cost, ore }) => <section key={icon} className="mb-2 rounded bg-[#27232b] p-2 text-xs">
       <h3 className="flex items-center gap-1 font-semibold"><Ico n={icon} s={18} />{name} · {stock} шт.</h3>
       {icon === 'seal' && <p>Защищает +9 от отката при попытке получить +10.</p>}

@@ -1,3 +1,4 @@
+import { GameTip } from './GameTip';
 import './battle-layout.css';
 import { BookOpen, Pause, Skull, Sparkles, Swords } from 'lucide-react';
 import { AbilityIcon } from './AbilityIcon';
@@ -268,7 +269,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
           <div className={`w-full max-h-full overflow-y-auto text-[#ece6da] ${ov.k === 'perk' ? 'perk-panel' : 'max-w-[360px] rounded-lg border border-[#3a3440] bg-[#1d1a20] p-2.5'}`}>
             {ov.k === 'pause' && (<>
               <h2 className="font-display text-xl">Пауза</h2>
-              <div className="mt-2 rounded border border-[#3a3440] p-2 text-xs text-[#cbbdaf]"><b style={{ color: hero.color }}>{hero.name} · ранг {build.rank}</b><p className="mt-1">{heroEffect(build)}</p></div>
+              <div className="mt-2 rounded border border-[#3a3440] p-2 text-xs text-[#cbbdaf]"><div className="game-info-row"><b style={{ color: hero.color }}>{hero.name} · ранг {build.rank}</b><GameTip label="Эффект героя">{heroEffect(build)}</GameTip></div></div>
               <button className="btn-primary mt-2 w-full" onClick={() => setOv({ k: 'none' })}>Продолжить</button>
               <button className="btn-sec mt-2 w-full" onClick={() => {
                 if (!training) { p.run = null; saveProfile(p); }

@@ -57,7 +57,7 @@
 .hr-skill small { font-size: 9px; letter-spacing: .09em; color: var(--hr-muted); }
 .hr-skill p { margin: 1px 0 0; font-size: 12px; }
 .hr-disclosure { border-top: 1px solid var(--hr-edge); }
-.hr-disclosure summary { display: flex; align-items: center; padding: 7px 11px; gap: 6px; list-style: none; cursor: pointer; color: #f2ce93; }
+.hr-disclosure summary { display: flex; align-items: center; padding: 0 8px; gap: 6px; list-style: none; cursor: pointer; color: #f2ce93; }
 .hr-disclosure summary::-webkit-details-marker { display: none; }
 .hr-disclosure summary svg:last-child { margin-left: auto; }
 .hr-disclosure[open] summary svg:last-child { transform: rotate(180deg); }

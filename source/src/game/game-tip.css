@@ -1,0 +1,14 @@
+.game-tip-trigger{display:inline-grid;place-items:center;flex:none;width:36px;height:36px;padding:0;color:#f2ce93;border-radius:6px;vertical-align:middle}
+.game-tip-trigger:hover,.game-tip-trigger[data-state=open]{background:#f2ce931a}
+.game-tip-content{z-index:100;width:max-content;max-width:min(270px,calc(100vw - 20px));padding:7px 9px;border:1px solid #735b4e;border-radius:7px;background:#282128;color:#f5e6d8;font:400 13px/1.35 Rubik,sans-serif;box-shadow:0 4px 12px #0008;overflow-wrap:anywhere}
+.game-tip-content p+p{margin-top:5px}.game-tip-arrow{fill:#735b4e}
+.game-disclosure{min-height:44px;padding:0;cursor:pointer;list-style:none}
+.game-disclosure::-webkit-details-marker{display:none}
+.game-disclosure>span{display:flex;align-items:center;gap:6px;min-height:44px;line-height:1.2}
+.game-disclosure>span::before{content:'›';color:#f2ce93;font-size:17px;line-height:1}
+details[open]>.game-disclosure>span::before{transform:rotate(90deg)}
+.game-disclosure b{margin-inline-start:auto;color:#f2ce93;white-space:nowrap;font-variant-numeric:tabular-nums}
+.game-info-row{display:flex;align-items:center;justify-content:space-between;gap:4px;min-width:0}
+.skill-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:5px}
+.skill-tile{display:grid;grid-template-rows:auto 1fr auto;justify-items:center;align-items:center;gap:3px;min-width:0;padding:4px 2px;border:1px solid #54434b;border-radius:6px;background:#28212b;text-align:center;font-size:12px;line-height:1.15;overflow-wrap:anywhere}
+.skill-tile[aria-pressed=true]{border-color:#f2b544;background:#382b2b}.skill-tile-status{font-size:10px;color:#f2ce93}.skill-tile-status[data-active=true]{color:#a6d0a1}
