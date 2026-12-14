@@ -693,7 +693,12 @@ function SchoolTab({ p, act }: { p: Profile; act: Act }) {
         </button>
       ))}</div>
       <div className="px-2 pb-2">
-        <div className="game-info-row"><h2 className="font-display text-[15px] text-[#f2ce93]">{S.name} <NoticeMark match={`book:${s}`} /></h2><GameTip label={`Эффект навыка «${S.name}»`}><p>{SCHOOL_ROLE[s]} · один активный навык на поход.</p><p>{S.desc(schoolPower(p, s))}</p></GameTip></div>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+          <h2 className="font-display text-[15px] text-[#f2ce93]">{S.name} <NoticeMark match={`book:${s}`} /></h2>
+          <span className="text-xs text-[#cbbdaf]">{SCHOOL_ROLE[s]}</span>
+        </div>
+        <p className="mt-1 text-[13px] leading-snug text-[#ece6da]">{S.desc(schoolPower(p, s))}</p>
+        <p className="mt-1 text-xs text-[#cbbdaf]">Один активный навык на поход.</p>
         <div className="my-1.5 flex gap-1" aria-hidden="true">{[1, 2, 3, 4, 5].map((r) => <span key={r} className={`h-1.5 flex-1 rounded ${r <= bk.rank ? 'bg-[#f2b544]' : 'bg-[#453840]'}`} />)}</div>
         {bk.rank > 0 && p.school !== s && <button className="btn-primary mb-2 w-full" onClick={() => act(() => { p.school = s; return null; }, `Активен навык «${S.name}»`)}>Выбрать для похода</button>}
         {bk.rank === 0 && <button className="btn-primary w-full" onClick={() => act(() => bookBind(p, s), 'Навык изучен')}>Изучить · <Cost c={[["page", BOOK_STUDY.pages], ["coin", BOOK_STUDY.coins]]} /></button>}
