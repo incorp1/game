@@ -1,4 +1,5 @@
-import { weaponOf, weaponEffects, WEAPON_TIERS, type WeaponId } from './weapons';
+import { GEAR_LABEL, gearEffectText, type GearBonus } from './gear-catalog';
+import { weaponOf, weaponEffects, weaponRank, WEAPON_TIERS, type WeaponId } from './weapons';
 import { itemQualityRank, itemRarityChecklist, nextItemQuality } from './model';
 import { routeName } from './difficulty';
 import { GameTip } from './GameTip';
@@ -19,7 +20,7 @@ import './talents.css';
 import { ArrowDownWideNarrow, ChevronLeft, ChevronRight, Clock3, Wind, Zap, Crosshair, Gift, Grid2X2, Heart, Layers, Lock, Shield, Sparkles, Swords, TriangleAlert, X } from 'lucide-react';
 import { useState } from 'react';
 import {
-  ROUTES, routeUnlocked, GEAR_SETS, equippedSets, ROUTE_BOSS_BONUS, type Biome, type Route,  BASES, SLOTS, SLOT_NAMES, SLOT_PROPS, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
+  ROUTES, routeUnlocked, ROUTE_BOSS_BONUS, type Biome, type Route,  BASES, SLOTS, gearSlotFor, toggleEquipment, slotKind, type EquipSlot, SLOT_NAMES, SLOT_PROPS, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
   reforgeItem, REFORGE_COST, setInscription, NAMED_FX, SCHOOLS, SCHOOL_IDS, schoolPower, BOOK_STUDY, SUPPLY_COST, SEAL_FLOOR, lawsOf, LAWS, isAtlas, floorLoot, gearQualityWeights, type School, buyScroll, buySeal, temper, temperCost, fuseItem, previewFusion, fuseAllItems, fusionCopies, fusionRecipes, compareGearByRarity, disassemble, dustValue, DUST_CHANCE,
   sharpInfo, sharpen, bookUpgrade, bookUpgradeCost, bookBind, setBranch, notch, NOTCH, TALENTS, TALENT_IDS, TALENT_RARITIES, talentPrice, talentBonus, talentFloor, talentPool, trainTalent, type Talent,
   saveProfile, importProfile, newProfile, replaceProfile, biomeOf, BIOMES, MAX_OPEN_HORIZON, type Profile, type Item, type PropKey, type Err, type Slot,
@@ -37,8 +38,8 @@ type Tab = 'run' | 'gear' | 'forge' | 'school' | 'hero' | 'bestiary' | 'shop' | 
 const TABS: [Tab, string][] = [['run', 'Бой'], ['gear', 'Инвентарь'], ['school', 'Навыки'], ['bestiary', 'Монстры'], ['shop', 'Магазин']];
 const INVENTORY_TABS = [['gear', 'Снаряжение'], ['forge', 'Кузница'], ['hero', 'Герои'], ['relic', 'Реликвии']] as const;
 const mainTab = (tab: Tab) => tab === 'forge' || tab === 'hero' || tab === 'relic' ? 'gear' : tab;
-const SHARP_FX: Record<Slot, [string, number, string]> = { weapon: ['ATK', 2, '%'], armor: ['DEF', 1, ''], boots: ['DEF', 1, ''], ring: ['HP', 2, ''], amulet: ['HP', 2, ''] };
-const TEMPER_FX: Record<Slot, [string, number, string]> = { weapon: ['ATK', 3, '%'], armor: ['DEF', 2, ''], boots: ['DEF', 2, ''], ring: ['HP', 3, ''], amulet: ['HP', 3, ''] };
+const SHARP_FX: Record<Slot, [string, number, string]> = { weapon: ['ATK', 2, '%'], armor: ['DEF', 1, ''], bracelet: ['ATK', 2, '%'], ring: ['HP', 2, ''], amulet: ['HP', 2, ''] };
+const TEMPER_FX: Record<Slot, [string, number, string]> = { weapon: ['ATK', 3, '%'], armor: ['DEF', 2, ''], bracelet: ['ATK', 3, '%'], ring: ['HP', 3, ''], amulet: ['HP', 3, ''] };
 const RES_INFO: Record<string, [string, string, string]> = {
   coin: ['Монеты', 'Оплата талантов, заточки, крафта и навыков.', 'монстр 2, элита 15, босс 70.'],
   ore: ['Руда', 'Нужна для крафта и улучшения вещей.', 'Шансы и количество указаны в окне добычи этажа.'],
@@ -51,17 +52,9 @@ type Act = (fn: () => Err | string | null, ok?: string) => void;
 
 const Ico = ({ n, s = 16, className = '' }: { n: string; s?: number; className?: string }) =>
   <img src={`./assets/ui/${n}.png`} width={s} height={s} alt="" className={`inline-block shrink-0 [image-rendering:pixelated] ${className}`} />;
-const kitRows = { hunter: 0, guardian: 1, wanderer: 2, shade: 3, mirage: 4 };
-// Порядок ячеек атласа не зависит от порядка предметов в каталоге.
-const kitColumns: Partial<Record<string, number>> = { bow: 0, crossbow: 1, needler: 2, jacket: 3, boots: 4, ring: 5, amulet: 6 };
-const ItemImg = ({ base, set, s = 40 }: { base: string; set?: Item['set']; s?: number }) => {
-  if (weaponOf(base)) return <img src={`./assets/item/${base}.webp`} width={s} height={s} alt="" className="object-contain" />;
-  const row = set ? kitRows[set] : undefined;
-  const column = kitColumns[base];
-  if (typeof row === 'number' && typeof column === 'number') return <span aria-hidden="true" style={{ display: 'inline-block', flexShrink: 0, width: s, height: s,
-    background: `url(./assets/spr/mine-kit.webp) ${-column * s}px ${-row * s}px / ${7 * s}px ${6 * s}px no-repeat` }} />;
-  return <img src={`./assets/item/${base}.png`} width={s} height={s} alt="" className="[image-rendering:pixelated]" />;
-};
+const ItemImg = ({ base, s = 40 }: { base: string; s?: number }) => (
+  <img src={`./assets/item/${base}.webp`} width={s} height={s} alt="" className="object-contain" />
+);
 const TipCtx = createContext<(k: string) => void>(() => undefined);
 /** Иконка ресурса: тап показывает тот же тултип, что и в шапке. */
 const Res = ({ n, v, s = 16, className = '' }: { n: string; v?: React.ReactNode; s?: number; className?: string }) => {
@@ -346,7 +339,7 @@ function SlotCell({ it, label, onClick, sel }: { it?: Item; label?: string; onCl
   return (
     <button onClick={onClick} className={`relative aspect-square w-full rounded-md border-2 bg-[#27232b] ${sel ? 'ring-2 ring-[#ece6da]' : ''}`}
       style={{ borderColor: it ? Q_COLORS[it.q] : '#2f2a34', boxShadow: it && it.q >= 2 ? `inset 0 0 12px ${Q_COLORS[it.q]}55` : undefined }}>
-      {it ? <span className="flex h-full items-center justify-center"><ItemImg set={it.set} base={it.base} s={34} /></span>
+      {it ? <span className="flex h-full items-center justify-center"><ItemImg base={it.base} s={34} /></span>
         : <span className="text-[9px] text-[#4a4450]">{label}</span>}
       {it && it.sharp > 0 && <span className="absolute right-0.5 top-0 text-[10px] font-bold text-[#f2b544]">+{it.sharp}</span>}
       {it && it.temper > 0 && <span className="absolute bottom-0 left-0.5 text-[9px] text-[#7fb3d9]">◆{it.temper}</span>}
@@ -358,7 +351,7 @@ function ItemDetails({ it, p }: { it: Item; p: Profile }) {
   const b = baseOf(it.base);
   const weapon = weaponOf(it.base); const [, setTick] = useState(0);
   const name = `${itemName(it)}${it.sharp ? ` +${it.sharp}` : ''}`;
-  const icon = <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md border-2 bg-[#27232b]" style={{ borderColor: Q_COLORS[it.q] }}><ItemImg set={it.set} base={it.base} s={44} /></div>;
+  const icon = <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md border-2 bg-[#27232b]" style={{ borderColor: Q_COLORS[it.q] }}><ItemImg base={it.base} s={44} /></div>;
   const meta = <>{SLOT_NAMES[b.slot]}{it.temper ? ` · улучшение ${it.temper}/5` : ''}{isEquipped(p, it.id) ? ' · надето' : ''}</>;
   const properties = <>
     <p className="text-[#a59d92]">{b.desc}</p>
@@ -371,7 +364,6 @@ function ItemDetails({ it, p }: { it: Item; p: Profile }) {
     </>}
     {(it.sharp > 0 || it.temper > 0) && <div className="text-[#7fb3d9]">• {SHARP_FX[b.slot][0]} +{it.sharp * SHARP_FX[b.slot][1] + it.temper * TEMPER_FX[b.slot][1]}{SHARP_FX[b.slot][2]} (заточка/улучшение)</div>}
     {it.props.map((k) => <div key={k}>• {PROPS[k]}</div>)}
-    {it.set && <div className="mt-1 text-[#f2ce93]"><b>Комплект «{GEAR_SETS[it.set].name}»</b> · надето {equippedSets(p)[it.set] ?? 0}<br />2 вещи: {GEAR_SETS[it.set].two}<br />3 вещи: {GEAR_SETS[it.set].three}</div>}
     {it.cond && <div className="text-[#cf9ce9]">• «{EPICS[it.epic ?? 'pierce'][0]}»: {EPICS[it.epic ?? 'pierce'][1]}</div>}
     {it.named && NAMED_FX[it.named] && (it.alt ? NAMED_FX[it.named] : NAMED_FX[it.named].slice(0, 1)).map(([, n, d], i) => (
       <div key={n} className={`${!it.alt || (it.ins ?? 0) === i ? 'text-[#f2b544]' : 'text-[#bcb0a7]'}`}>• «{n}»: {d}</div>))}
@@ -402,17 +394,19 @@ function GearMarker({ kind = 'gem' }: { kind?: 'gem' | 'base' | 'lock' | 'action
 function GearCardBody({ it, p, act }: { it: Item; p: Profile; act: Act }) {
   const b = baseOf(it.base);
   const weapon = weaponOf(it.base);
-  const SlotIcon = { weapon: Swords, armor: Shield, boots: Wind, ring: Sparkles, amulet: RelicGem }[b.slot];
+  const SlotIcon = { weapon: Swords, armor: Shield, bracelet: Zap, ring: Sparkles, amulet: RelicGem }[b.slot];
   const inscription = it.named ? NAMED_FX[it.named] : undefined;
   const next = nextItemQuality(it);
   const bonuses: { key: string; q: number; text: React.ReactNode }[] = [];
   if (it.sharp || it.temper) bonuses.push({ key: 'smith', q: 2, text: <>{SHARP_FX[b.slot][0]} +{it.sharp * SHARP_FX[b.slot][1] + it.temper * TEMPER_FX[b.slot][1]}{SHARP_FX[b.slot][2]} · Заточка и закалка</> });
+  if (b.armor) bonuses.push({ key: 'base-armor', q: 0, text: `Броня +${b.armor}` });
+  if (b.hp) bonuses.push({ key: 'base-hp', q: 0, text: `Максимум здоровья +${b.hp}` });
+  (b.effects ?? []).forEach((effect, i) => {
+    if (weaponRank(effect[0]) <= weaponRank(it.q)) bonuses.push({ key: `catalog-${i}`, q: effect[0], text: gearEffectText(effect) });
+  });
+  for (const [i, trait] of (b.traits ?? []).entries()) if (it.q >= 3 || !trait.startsWith('С эпического:')) bonuses.push({ key: `trait-${i}`, q: trait.startsWith('С эпического:') ? 3 : 0, text: trait });
   it.props.forEach((k, i) => bonuses.push({ key: `prop-${i}`, q: i ? 2 : 1, text: PROPS[k] }));
   if (it.cond) { const [name, desc] = EPICS[it.epic ?? 'pierce']; bonuses.push({ key: 'epic', q: 3, text: <><strong>{name}:</strong> {desc}</> }); }
-  if (it.set) {
-    const set = GEAR_SETS[it.set];
-    bonuses.push({ key: 'set', q: 4, text: <><strong>Комплект «{set.name}»</strong> · надето {equippedSets(p)[it.set] ?? 0}<br />2 вещи: {set.two}<br />3 вещи: {set.three}</> });
-  }
   (it.alt ? inscription : inscription?.slice(0, 1))?.forEach(([, name, desc], index) => {
     bonuses.push({ key: `ins-${index}`, q: 5, text: <><strong>{name}:</strong> {desc}
       {it.alt && <button type="button" className="gear-inscription" aria-pressed={(it.ins ?? 0) === index}
@@ -421,7 +415,7 @@ function GearCardBody({ it, p, act }: { it: Item; p: Profile; act: Act }) {
   return <>
     <div className="gear-detail-hero">
       <div className="gear-detail-icon">
-        <ItemImg set={it.set} base={it.base} s={62} />
+        <ItemImg base={it.base} s={62} />
         {[0, 1].map((wing) => <svg key={wing} className="gear-detail-wing" viewBox="0 0 28 22" aria-hidden="true"><path className="gear-rarity-fold" strokeWidth="1.5" d="M27 5Q18 7 3 2l6 7-6 1 9 5-3 2q8 5 18 2z"/><path fill="none" stroke="var(--gear-rarity)" d="m8 5 17 5m-14 3 14 3"/></svg>)}
         <span className="gear-detail-seal"><SlotIcon size={13} aria-hidden="true" /></span>
         {it.sharp > 0 && <span className="gear-detail-sharp" aria-label={`Заточка +${it.sharp}`}>+{it.sharp}</span>}
@@ -434,12 +428,14 @@ function GearCardBody({ it, p, act }: { it: Item; p: Profile; act: Act }) {
       <ul>
         {weapon && <li className="gear-detail-row"><GearMarker kind="base" /><strong>Урон ×{weapon.atk.toLocaleString('ru-RU')} · темп ×{weapon.rate.toLocaleString('ru-RU')}</strong></li>}
         {bonuses.map(({ key, q, text }) => <li key={key} className="gear-detail-row" style={gemStyle(q)}><GearMarker /><div>{text}</div></li>)}
+      </ul>
+      <details className="gear-detail-extra"><summary>Ступени редкости</summary><ul>
         {itemRarityChecklist(it).map(({ q, effects, status }) => <li key={q} className="gear-detail-row" style={gemStyle(q)} data-status={status} aria-current={status === 'current' ? 'step' : undefined}>
           <GearMarker kind={status === 'locked' || status === 'next' ? 'lock' : 'gem'} />
           <div><div className="gear-rarity-label"><strong>{Q_NAMES[q]}</strong><small>{status === 'current' && next === undefined ? 'Максимум' : rarityStatus[status]}</small></div>
             <ul>{effects.map((text) => <li key={text}>{text}</li>)}</ul></div>
         </li>)}
-      </ul>
+      </ul></details>
     </section>
   </>;
 }
@@ -471,14 +467,16 @@ function GearTab({ p, act, initialItem = null }: { p: Profile; act: Act; initial
   if (sort === 'rarity') bag.sort(compareGearByRarity);
   const it = findItem(p, sel);
   const equipped = !!it && isEquipped(p, it.id);
-  const replacement = !!it && !!p.equip[baseOf(it.base).slot];
-  const openItem = (id: string) => { setConfirm(false); setFusion(false); setSel(id); };
+  const [ringTarget, setRingTarget] = useState<'ring' | 'ring2' | null>(null);
+  const target = it ? (baseOf(it.base).slot === 'ring' && !equipped ? ringTarget : null) ?? gearSlotFor(p, it) : null;
+  const replacement = !!target && !!p.equip[target];
+  const openItem = (id: string) => { setConfirm(false); setFusion(false); setRingTarget(null); setSel(id); };
   const closeItem = () => { setConfirm(false); setFusion(false); setSel(null); };
 
-  const slots = (group: readonly Slot[], label: string) => <div className="inv-slots" role="group" aria-label={label}>{group.map((slot) => {
+  const slots = (group: readonly EquipSlot[], label: string) => <div className="inv-slots" role="group" aria-label={label}>{group.map((slot) => {
     const item = findItem(p, p.equip[slot]);
-    return <button key={slot} type="button" aria-label={`${SLOT_NAMES[slot]}: ${item ? itemName(item) : 'пусто, показать предметы'}`} aria-pressed={!item ? filter === slot : undefined} onClick={() => item && !batch ? openItem(item.id) : setFilter(slot)} className={item ? 'inv-slot-equipped' : undefined} style={item ? rarityStyle(item.q) : undefined}>
-      <span className={item ? '' : 'inv-slot-ghost'}><ItemImg set={item?.set} s={32} base={item?.base ?? BASES.find((b) => b.slot === slot)!.id} /></span>
+    return <button key={slot} type="button" aria-label={`${SLOT_NAMES[slot]}: ${item ? itemName(item) : 'пусто, показать предметы'}`} aria-pressed={!item ? filter === slotKind(slot) : undefined} onClick={() => item && !batch ? openItem(item.id) : setFilter(slotKind(slot))} className={item ? 'inv-slot-equipped' : undefined} style={item ? rarityStyle(item.q) : undefined}>
+      <span className={item ? '' : 'inv-slot-ghost'}><ItemImg s={32} base={item?.base ?? BASES.find((b) => b.slot === slotKind(slot))!.id} /></span>
       {item && item.sharp > 0 && <em>+{item.sharp}</em>}<b>{SLOT_NAMES[slot]}</b>
     </button>;
   })}</div>;
@@ -487,9 +485,9 @@ function GearTab({ p, act, initialItem = null }: { p: Profile; act: Act; initial
     <div className="inv-loadout">
       <div className="inv-title"><span>АКТИВНЫЙ ГЕРОЙ</span><h2 className="font-display">{HEROES[p.activeHero].name}</h2></div>
       <div className="inv-paperdoll">
-        {slots(['weapon', 'armor', 'boots'], 'Оружие и доспехи')}
+        {slots(['weapon', 'armor', 'bracelet'], 'Оружие и доспехи')}
         <div className="inv-stage"><div className="inv-pedestal" /><img src={heroArt(p.activeHero)} alt="" /></div>
-        {slots(['ring', 'amulet'], 'Украшения')}
+        {slots(['ring', 'ring2', 'amulet'], 'Украшения')}
       </div>
       <dl className="inv-stats">{([
         ['Атака', st.dmg.toFixed(0), Crosshair], ['Здоровье', st.maxHp, Heart],
@@ -526,12 +524,12 @@ function GearTab({ p, act, initialItem = null }: { p: Profile; act: Act; initial
         </div>
       </div>}
       {outcome && <p className="inv-break" role="status">{outcome}</p>}
-      {bag.length ? <div className="inv-grid">{bag.map((item) => <button key={item.id} type="button" className="inv-item" style={{ borderColor: Q_COLORS[item.q], backgroundImage: `linear-gradient(155deg, ${Q_COLORS[item.q]}3d, transparent 80%)` }} aria-label={`${itemName(item)}${item.sharp ? ` +${item.sharp}` : ''}, ${Q_NAMES[item.q]}${item.set ? `, комплект ${GEAR_SETS[item.set].name}` : ''}`} aria-pressed={batch ? marked.includes(item.id) : undefined} onClick={() => {
+      {bag.length ? <div className="inv-grid">{bag.map((item) => <button key={item.id} type="button" className="inv-item" style={{ borderColor: Q_COLORS[item.q], backgroundImage: `linear-gradient(155deg, ${Q_COLORS[item.q]}3d, transparent 80%)` }} aria-label={`${itemName(item)}${item.sharp ? ` +${item.sharp}` : ''}, ${Q_NAMES[item.q]}`} aria-pressed={batch ? marked.includes(item.id) : undefined} onClick={() => {
         if (!batch) { openItem(item.id); return; }
         setMarked((prev) => prev.includes(item.id) ? prev.filter((id) => id !== item.id) : [...prev, item.id]);
       }}>
         {batch && <span className="inv-break-check" aria-hidden="true">{marked.includes(item.id) ? '✓' : '□'}</span>}
-        <ItemImg set={item.set} base={item.base} s={item.set ? 30 : 39} />{item.set && <small className="absolute inset-x-0 bottom-0 text-center text-[9px] leading-3 text-[#f2ce93]">{GEAR_SETS[item.set].name}</small>}{item.sharp > 0 && <em>+{item.sharp}</em>}
+        <ItemImg base={item.base} s={39} />{item.sharp > 0 && <em>+{item.sharp}</em>}
       </button>)}</div> : <p className="inv-empty">{filter === 'all' ? 'Новые предметы появятся здесь после боя или получения трофея.' : 'В этой категории пока пусто.'}</p>}
     </div>
     <section className="inv-bag inv-materials" aria-labelledby="inventory-materials"><h2 id="inventory-materials" className="font-display">Материалы и расходники</h2>
@@ -568,7 +566,7 @@ function GearTab({ p, act, initialItem = null }: { p: Profile; act: Act; initial
             <Dialog.Close className="gear-detail-close" aria-label="Закрыть карточку"><X size={19} aria-hidden="true" /></Dialog.Close>
           </header>
           <Dialog.Description className="sr-only">Свойства, ступени редкости, сравнение и действия с предметом</Dialog.Description>
-          <div className="inv-sheet-scroll" key={it.id}><GearCardBody it={it} p={p} act={act} /><Compare p={p} it={it} parchment /></div>
+          <div className="inv-sheet-scroll" key={it.id}><GearCardBody it={it} p={p} act={act} /><Compare p={p} it={it} slot={target ?? undefined} parchment /></div>
           {fusion ? <FusionPanel p={p} item={it} onCancel={() => setFusion(false)} onConfirm={(ids) => act(() => {
             const result = fuseItem(p, it.id, ids);
             if ('error' in result) return result.error;
@@ -576,8 +574,9 @@ function GearTab({ p, act, initialItem = null }: { p: Profile; act: Act; initial
             closeItem();
             return null;
           }, '')} /> : <div className="inv-actions">
+            {!equipped && baseOf(it.base).slot === 'ring' && <div className="basis-full grid grid-cols-2 gap-2" role="group" aria-label="Выбор слота кольца">{(['ring', 'ring2'] as const).map((slot) => <button type="button" key={slot} aria-pressed={target === slot} className={target === slot ? 'btn-primary' : 'btn-sec'} onClick={() => setRingTarget(slot)}>{SLOT_NAMES[slot]}</button>)}</div>}
             <button className={equipped ? 'btn-sec' : 'btn-primary'} onClick={() => {
-              act(() => { p.equip[baseOf(it.base).slot] = equipped ? null : it.id; return null; }, equipped ? 'Предмет снят' : 'Предмет экипирован');
+              act(() => toggleEquipment(p, it, target ?? undefined), equipped ? 'Предмет снят' : 'Предмет экипирован');
               closeItem();
             }}>{equipped ? 'Снять' : replacement ? 'Заменить' : 'Надеть'}</button>
             {!confirm && !equipped && nextItemQuality(it) !== undefined && <button type="button" className="btn-sec" onClick={() => setFusion(true)}>Объединить</button>}
@@ -611,7 +610,7 @@ function FusionDialog({ p, bag, act }: { p: Profile; bag: Item[]; act: Act }) {
       <Dialog.Overlay className="inv-overlay" />
       <Dialog.Content className="inv-sheet gear-detail-sheet fusion-sheet" style={rarityStyle(sample?.q ?? 0)}>
         <header className="fusion-header"><Dialog.Title className="font-display">Объединение</Dialog.Title><Dialog.Close className="gear-detail-close" aria-label="Закрыть объединение"><X size={18} /></Dialog.Close></header>
-        <Dialog.Description className="sr-only">Три одинаковых предмета одной редкости дают один предмет следующей ступени. Для доспехов и украшений должен совпадать комплект.</Dialog.Description>
+        <Dialog.Description className="sr-only">Три одинаковых предмета одной редкости дают один предмет следующей ступени.</Dialog.Description>
         <div className="inv-sheet-scroll">
           {result && <p className="inv-fusion-status" role="status">{result}</p>}
           {confirmAll && count > 0 ? <p className="inv-fusion-desc">Будет потрачено копий: <b>{count * 2}</b>. Основные предметы сохранят улучшения и получат следующую редкость.</p> : recipe ? <>
@@ -625,8 +624,8 @@ function FusionDialog({ p, bag, act }: { p: Profile; bag: Item[]; act: Act }) {
             }, '')} />
           </> : recipes.length ? <ul className="fusion-grid" aria-label="Доступные объединения">{recipes.map(({ key, item, count: uses }) => (
             <li key={key}><button type="button" className="fusion-option" style={rarityStyle(item.q)} onClick={() => { setResult(''); setSelected(key); }}>
-              <ItemImg set={item.set} base={item.base} s={32} />
-              <span><strong>{itemName(item)}{item.set ? ` · ${GEAR_SETS[item.set].name}` : ''}</strong><small><span style={{ color: Q_COLORS[item.q] }}>{Q_NAMES[item.q]}</span> → <span style={{ color: Q_COLORS[nextItemQuality(item) ?? item.q] }}>{Q_NAMES[nextItemQuality(item) ?? item.q]}</span></small></span>
+              <ItemImg base={item.base} s={32} />
+              <span><strong>{itemName(item)}</strong><small><span style={{ color: Q_COLORS[item.q] }}>{Q_NAMES[item.q]}</span> → <span style={{ color: Q_COLORS[nextItemQuality(item) ?? item.q] }}>{Q_NAMES[nextItemQuality(item) ?? item.q]}</span></small></span>
               <span className="inv-fusion-uses" aria-label={`Доступно: ${uses}`}>×{uses}</span>
             </button></li>
           ))}</ul> : <p className="inv-empty">Пока нет подходящих троек. Оставь в сумке основной предмет и две ненадетые копии без улучшений.</p>}
@@ -677,9 +676,9 @@ function FusionPanel({ p, item, onCancel, onConfirm }: { p: Profile; item: Item;
   const next = nextItemQuality(item) ?? item.q;
   return <div className="inv-fusion">
     <div className="fusion-board" aria-label="Три вещи в одну">
-      <div className="fusion-result" style={rarityStyle(next)}><span className="fusion-tile"><ItemImg set={item.set} base={item.base} s={42} /></span><strong>{Q_NAMES[next]}</strong></div>
+      <div className="fusion-result" style={rarityStyle(next)}><span className="fusion-tile"><ItemImg base={item.base} s={42} /></span><strong>{Q_NAMES[next]}</strong></div>
       <span className="fusion-arrow" aria-hidden="true">↑</span>
-      <div className="fusion-inputs" style={rarityStyle(item.q)}>{[item, copies[0], copies[1]].map((copy, i) => <span className="fusion-tile" data-empty={!copy} key={i} aria-label={copy ? itemName(copy) : 'Не хватает копии'}>{copy ? <ItemImg set={copy.set} base={copy.base} s={35} /> : '+'}</span>)}</div>
+      <div className="fusion-inputs" style={rarityStyle(item.q)}>{[item, copies[0], copies[1]].map((copy, i) => <span className="fusion-tile" data-empty={!copy} key={i} aria-label={copy ? itemName(copy) : 'Не хватает копии'}>{copy ? <ItemImg base={copy.base} s={35} /> : '+'}</span>)}</div>
     </div>
     <FusionChanges p={p} item={item} />
     <p className="fusion-caption">Две копии расходуются; улучшения основной вещи сохраняются.</p>
@@ -757,7 +756,7 @@ function ForgeTab({ p, act }: { p: Profile; act: Act }) {
               <div className="flex gap-1.5 overflow-x-auto">{donors.map((d) => (
                 <button key={d.id} onClick={() => act(() => transferTemper(p, d.id, it.id), `◆${d.temper} → ${itemName(it)}`)}
                   className="flex shrink-0 items-center gap-1 rounded-md bg-[#27232b] px-1.5 py-1 text-[12px]" style={{ boxShadow: `inset 0 0 0 1px ${Q_COLORS[d.q]}` }}>
-                  <ItemImg set={d.set} base={d.base} s={24} /><span className="text-[#7fb3d9]">◆{d.temper}</span><span className="text-[#6f675f]">→</span><span className="text-[#6fbf73]">◆{d.temper}</span>
+                  <ItemImg base={d.base} s={24} /><span className="text-[#7fb3d9]">◆{d.temper}</span><span className="text-[#6f675f]">→</span><span className="text-[#6fbf73]">◆{d.temper}</span>
                 </button>))}</div>
               <p className="mt-1 text-[10px] text-[#6f675f]">Старая вещь теряет закалку. Редкость и заточка не переносятся.</p>
             </div>);
@@ -986,11 +985,11 @@ function DropTable({ b, depth, route }: { b: Biome; depth: number; route: Route 
   </div>;
 }
 
-function statsOf(p: Profile, slot: Slot, id: string | null) {
+function statsOf(p: Profile, slot: EquipSlot, id: string | null) {
   const q = { ...p, equip: { ...p.equip, [slot]: id } } as Profile; return heroStats(q);
 }
-function Compare({ p, it, parchment = false }: { p: Profile; it: Item; parchment?: boolean }) {
-  const slot = baseOf(it.base).slot; const cur = p.equip[slot];
+function Compare({ p, it, slot = gearSlotFor(p, it), parchment = false }: { p: Profile; it: Item; slot?: EquipSlot; parchment?: boolean }) {
+  const cur = p.equip[slot];
   if (cur === it.id) return null;
   const a = statsOf(p, slot, cur), b = statsOf(p, slot, it.id);
   const rows: [string, number, number, number][] = [
@@ -1000,6 +999,9 @@ function Compare({ p, it, parchment = false }: { p: Profile; it: Item; parchment
     ['Сила крита %', a.critPower * 100, b.critPower * 100, 0],
     ['RANGE', a.range, b.range, 1], ['SPEED %', a.moveMul * 100, b.moveMul * 100, 0],
   ];
+  for (const key of Object.keys(GEAR_LABEL) as GearBonus[]) {
+    if (!['hp', 'attack', 'rate', 'crit', 'critPower', 'dodge', 'speed'].includes(key)) rows.push([`${GEAR_LABEL[key]} %`, (a.gear?.[key] ?? 0) * 100, (b.gear?.[key] ?? 0) * 100, 1]);
+  }
   const diff = rows.filter(([, x, y]) => Math.abs(x - y) > 0.001);
   const curIt = findItem(p, cur);
   const label = <>Сравнение с надетым: {curIt ? itemName(curIt) + (curIt.sharp ? ` +${curIt.sharp}` : '') : 'пусто'}</>;

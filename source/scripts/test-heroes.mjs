@@ -40,13 +40,13 @@ test('Карточка оружия: порядок редкостей, эффе
   assert.equal(legacy.find(({ status }) => status === 'next').q, 7);
 });
 
-test('Карточка брони и именного трофея: отдельная лестница и гарантированные свойства', () => {
-  const armor = game.itemRarityChecklist({ base: 'jacket', set: 'guardian', q: 2 });
-  assert.deepEqual(armor.map(({ q }) => q), [0, 1, 2, 3, 4, 5]);
+test('Карточка брони и старого именного трофея показывает правильную лестницу', () => {
+  const armor = game.itemRarityChecklist({ base: 'golden_chestplate', q: 2 });
+  assert.deepEqual(armor.map(({ q }) => q), weapons.WEAPON_TIERS);
   assert.match(armor[1].effects[0], /случайное свойство/);
   assert.equal(armor[3].status, 'next');
-  assert.ok(armor[3].effects[0].includes(game.EPICS.regen[1]));
-  assert.deepEqual(armor[5].effects, ['Нет новых гарантированных эффектов.']);
+  assert.ok(armor[3].effects.some((text) => text.includes('поджигает')));
+  assert.ok(armor.find(({ q }) => q === 11).effects.some((text) => text.includes('здоровья')));
   const trophy = game.itemRarityChecklist({ base: 'bow', named: 'Глухая медь', q: 4 });
   assert.deepEqual(trophy.map(({ q }) => q), [0, 1, 2, 3, 4, 5]);
   assert.match(trophy[4].effects[0], /перебежка/);
@@ -129,41 +129,41 @@ test('Подсказки показывают суммарный бонус с �
 
 test('Три редких сапога превращаются в одни эпические без потери улучшений основы', () => {
   const p = newProfile();
-  const make = (base = 'boots', q = 2) => ({ id: `i${p.nextId++}`, base, q, props: ['armor'], sharp: 0, temper: 0, dust: 0 });
-  const boots = { ...make(), sharp: 3, temper: 2 };
-  const copy = make(), other = make(), upgraded = { ...make(), temper: 1 }, different = make('jacket'), lower = make('boots', 1);
-  p.items.push(boots, copy, other, upgraded, different, lower);
+  const make = (base = 'golden_chestplate', q = 2) => ({ id: `i${p.nextId++}`, base, q, props: ['armor'], sharp: 0, temper: 0, dust: 0 });
+  const armor = { ...make(), sharp: 3, temper: 2 };
+  const copy = make(), other = make(), upgraded = { ...make(), temper: 1 }, different = make('vest_of_dexterity'), lower = make('golden_chestplate', 1);
+  p.items.push(armor, copy, other, upgraded, different, lower);
   const before = JSON.stringify(p);
   for (const ids of [[copy.id, copy.id], [copy.id, upgraded.id], [copy.id, different.id], [copy.id, lower.id], [copy.id, 'missing']]) {
-    assert.ok(game.fuseItem(p, boots.id, ids).error);
+    assert.ok(game.fuseItem(p, armor.id, ids).error);
     assert.equal(JSON.stringify(p), before);
   }
-  p.equip.boots = other.id;
-  assert.ok(game.fuseItem(p, boots.id, [copy.id, other.id]).error);
-  assert.ok(game.fuseItem(p, other.id, [copy.id, boots.id]).error);
-  p.equip.boots = null;
-  assert.deepEqual(game.fusionCopies(p, boots).map((it) => it.id), [copy.id, other.id]);
-  const { item } = game.fuseItem(p, boots.id, [copy.id, other.id]);
-  assert.equal(item.base, 'boots');
+  p.equip.armor = other.id;
+  assert.ok(game.fuseItem(p, armor.id, [copy.id, other.id]).error);
+  assert.ok(game.fuseItem(p, other.id, [copy.id, armor.id]).error);
+  p.equip.armor = null;
+  assert.deepEqual(game.fusionCopies(p, armor).map((it) => it.id), [copy.id, other.id]);
+  const { item } = game.fuseItem(p, armor.id, [copy.id, other.id]);
+  assert.equal(item.base, 'golden_chestplate');
   assert.equal(item.q, 3);
   assert.equal(item.sharp, 3);
   assert.equal(item.temper, 2);
   assert.equal(item.props[0], 'armor');
   assert.ok(item.cond && game.EPICS[item.epic]);
   assert.equal(p.items.length, 6);
-  assert.equal(importProfile(JSON.stringify(p)).items.find((it) => it.id === boots.id).q, 3);
-  assert.ok(game.fuseItem(p, boots.id, [copy.id, other.id]).error);
-  item.q = 5;
-  assert.match(game.fuseItem(p, boots.id, [copy.id, other.id]).error, /максимальная/);
+  assert.equal(importProfile(JSON.stringify(p)).items.find((it) => it.id === armor.id).q, 3);
+  assert.ok(game.fuseItem(p, armor.id, [copy.id, other.id]).error);
+  item.q = 15;
+  assert.match(game.fuseItem(p, armor.id, [copy.id, other.id]).error, /максимальная/);
 });
 
 test('Сумка группирует одинаковый тип внутри редкости до сортировки по заточке', () => {
   const items = [
-    { base: 'boots', q: 2, sharp: 0 }, { base: 'ring', q: 2, sharp: 2 },
-    { base: 'boots', q: 2, sharp: 4 }, { base: 'ring', q: 3, sharp: 0 },
+    { base: 'vest_of_dexterity', q: 2, sharp: 0 }, { base: 'bear_ring', q: 2, sharp: 2 },
+    { base: 'vest_of_dexterity', q: 2, sharp: 4 }, { base: 'bear_ring', q: 3, sharp: 0 },
   ];
   assert.deepEqual(items.sort(game.compareGearByRarity).map(({ base, q, sharp }) => [base, q, sharp]), [
-    ['ring', 3, 0], ['boots', 2, 4], ['boots', 2, 0], ['ring', 2, 2],
+    ['bear_ring', 3, 0], ['bear_ring', 2, 2], ['vest_of_dexterity', 2, 4], ['vest_of_dexterity', 2, 0],
   ]);
 });
 
@@ -174,20 +174,20 @@ test('Счётчик учитывает непересекающиеся тро�
     p.items.push(item);
     return item;
   };
-  const equipped = add('boots', 2);
-  p.equip.boots = equipped.id;
-  for (let i = 0; i < 4; i++) add('boots', 2);
-  add('boots', 2, 2);
-  const main = add('boots', 2, 3);
-  add('boots', 2, 0, true);
-  for (let i = 0; i < 3; i++) add('ring', 5);
-  for (let i = 0; i < 3; i++) add('ring', 2);
+  const equipped = add('vest_of_dexterity', 2);
+  p.equip.armor = equipped.id;
+  for (let i = 0; i < 4; i++) add('vest_of_dexterity', 2);
+  add('vest_of_dexterity', 2, 2);
+  const main = add('vest_of_dexterity', 2, 3);
+  add('vest_of_dexterity', 2, 0, true);
+  for (let i = 0; i < 3; i++) add('bear_ring', 15);
+  for (let i = 0; i < 3; i++) add('bear_ring', 2);
   const recipes = () => game.fusionRecipes(p.items.filter((item) => !game.isEquipped(p, item.id)));
-  assert.deepEqual(recipes().map(({ item, count }) => [item.base, count]), [['boots', 2], ['ring', 1]]);
-  assert.equal(recipes()[0].item.id, main.id);
+  assert.deepEqual(recipes().map(({ item, count }) => [item.base, count]), [['bear_ring', 1], ['vest_of_dexterity', 2]]);
+  assert.equal(recipes().find(({ item }) => item.base === 'vest_of_dexterity').item.id, main.id);
   const result = game.fuseItem(p, main.id, game.fusionCopies(p, main).slice(0, 2).map(({ id }) => id));
   assert.equal(result.item.q, 3);
-  assert.deepEqual(recipes().map(({ item, count }) => [item.base, count]), [['boots', 1], ['ring', 1]]);
+  assert.deepEqual(recipes().map(({ item, count }) => [item.base, count]), [['bear_ring', 1], ['vest_of_dexterity', 1]]);
 });
 
 test('Массовое объединение тратит только готовые тройки, сохраняет улучшения и не запускает цепочку', () => {
@@ -197,24 +197,24 @@ test('Массовое объединение тратит только гото
     p.items.push(item);
     return item;
   };
-  const equipped = add('boots', 2);
-  p.equip.boots = equipped.id;
-  const upgraded = add('boots', 2, 3);
-  for (let i = 0; i < 5; i++) add('boots', 2);
-  const next = add('boots', 3);
-  for (let i = 0; i < 3; i++) add('ring', 1);
-  for (let i = 0; i < 3; i++) add('amulet', 5);
+  const equipped = add('vest_of_dexterity', 2);
+  p.equip.armor = equipped.id;
+  const upgraded = add('vest_of_dexterity', 2, 3);
+  for (let i = 0; i < 5; i++) add('vest_of_dexterity', 2);
+  const next = add('vest_of_dexterity', 3);
+  for (let i = 0; i < 3; i++) add('bear_ring', 1);
+  for (let i = 0; i < 3; i++) add('iron_locket', 15);
   const count = game.fusionRecipes(p.items.filter((item) => !game.isEquipped(p, item.id))).reduce((sum, recipe) => sum + recipe.count, 0);
   assert.equal(count, 3);
   assert.equal(game.fuseAllItems(p), count);
   assert.equal(equipped.q, 2);
-  assert.equal(p.equip.boots, equipped.id);
+  assert.equal(p.equip.armor, equipped.id);
   assert.equal(upgraded.q, 3);
   assert.equal(upgraded.sharp, 3);
   assert.equal(next.q, 3);
-  assert.equal(p.items.filter(({ base, q }) => base === 'boots' && q === 3).length, 3);
-  assert.equal(p.items.filter(({ base, q }) => base === 'ring' && q === 2).length, 1);
-  assert.equal(p.items.filter(({ base, q }) => base === 'amulet' && q === 5).length, 3);
+  assert.equal(p.items.filter(({ base, q }) => base === 'vest_of_dexterity' && q === 3).length, 3);
+  assert.equal(p.items.filter(({ base, q }) => base === 'bear_ring' && q === 2).length, 1);
+  assert.equal(p.items.filter(({ base, q }) => base === 'iron_locket' && q === 15).length, 3);
   assert.equal(game.fuseAllItems(p), 1);
   assert.equal(game.fuseAllItems(p), 0);
 });
@@ -960,34 +960,15 @@ test('Старый поход теряет только невыданный т�
   assert.ok(reward.notes.every((note) => !note.startsWith('Именной трофей:')));
 });
 
-test('Комплекты дают пороговые бонусы и не смешиваются при объединении', () => {
+test('Добыча содержит пять типов снаряжения без комплектов', () => {
   const p = newProfile(); game.bindRng(p);
-  for (const [i, slot] of ['ring', 'amulet', 'armor'].entries()) {
-    const item = { ...p.items[0], id: `set-${i}`, base: game.BASES.find((base) => base.slot === slot).id, props: [] };
-    p.items.push(item); p.equip[slot] = item.id;
+  const slots = new Set();
+  for (let i = 0; i < 500; i++) {
+    const item = game.genItem(p, 'boss', 3, 'salt');
+    assert.equal(item.set, undefined);
+    slots.add(game.baseOf(item.base).slot);
   }
-  const pieces = p.items.slice(-3);
-  const st = game.heroStats(p);
-  pieces[0].set = pieces[1].set = 'guardian';
-  assert.equal(game.heroStats(p).maxHp, st.maxHp + 8);
-  pieces[2].set = 'guardian';
-  assert.equal(game.heroStats(p).armor, st.armor + 2);
-  pieces.forEach((i) => { i.set = 'hunter'; });
-  assert.ok(Math.abs(game.heroStats(p).dmg / st.dmg - 1.04) < 1e-9);
-  assert.equal(game.heroStats(p).range, st.range * 1.06);
-  pieces.forEach((i) => { i.set = 'wanderer'; });
-  assert.equal(game.heroStats(p).period, st.period / 1.04);
-  assert.ok(game.heroStats(p).moveMul > st.moveMul);
-  const copy = { ...pieces[0], id: 'a', q: 2, cond: false, epic: undefined };
-  p.items.push(copy, { ...copy, id: 'b' }, { ...copy, id: 'c', set: 'hunter' });
-  assert.deepEqual(game.fusionCopies(p, copy).map((i) => i.id), ['b']);
-  p.rng = 823591; game.bindRng(p);
-  for (const [biome, data] of Object.entries(game.BIOMES)) {
-    const items = Array.from({ length: 500 }, () => game.genItem(p, 'boss', 3, biome));
-    const gear = items.filter((i) => !weapons.weaponOf(i.base));
-    assert.ok(gear.filter((i) => i.set === data.set).length / gear.length > .55);
-    for (const i of gear) assert.equal(i.epic, { guardian: 'regen', hunter: 'toll', wanderer: 'pierce', shade: 'toll', mirage: 'regen' }[i.set]);
-  }
+  assert.deepEqual([...slots].sort(), [...game.SLOTS].sort());
 });
 
 test('Закалка и магазин тратят только заявленные ресурсы', () => {
@@ -1135,27 +1116,22 @@ test('Враг выходит из опоры и добирается до ге�
   }
 });
 
-test('Баланс на всех этажах: уклонение, точность, сила крита и комбинации сетов', () => {
+test('Два кольца дают независимые бонусы и не дублируют один предмет', () => {
   const p = newProfile();
-  const starter = game.heroStats(p);
-  assert.equal(starter.critPower, 1.5);
-  Object.assign(p.attr, { accuracy: 8, dodge: 10, impact: 10 });
-  game.SLOTS.forEach((slot, index) => {
-    const item = { ...p.items[0], base: game.BASES.find(b => b.slot === slot).id, id: 'set'+index, set: index < 4 ? 'mirage' : 'shade' };
-    p.items.push(item); p.equip[slot] = item.id;
-  });
-  const agile = game.heroStats(p);
-  assert.ok(Math.abs(agile.dodge - .19) < 1e-8);
-  for (let h = 1; h <= 100; h++) for (const boss of [false, true]) {
-    assert.ok(missRate(starter.accuracy, h, boss, false) <= .111);
-    assert.ok(missRate(agile.accuracy, h, boss, false) < 1e-8);
-    assert.ok(evadeRate(agile.dodge, h, boss) >= .159 && evadeRate(agile.dodge, h, boss) <= .191);
-  }
-  p.items.find(i => i.id === 'set1').set = 'shade';
-  p.items.find(i => i.id === 'set2').set = 'shade';
-  assert.equal(game.heroStats(p).critPower, 2.05);
+  const bear = { id: 'bear', base: 'bear_ring', q: 8, props: [], sharp: 0, temper: 0, dust: 0 };
+  const wolf = { ...bear, id: 'wolf', base: 'wolf_ring', q: 2 };
+  p.items.push(bear, wolf);
+  assert.equal(game.toggleEquipment(p, bear, 'ring'), null);
+  assert.equal(game.toggleEquipment(p, wolf, 'ring2'), null);
+  assert.equal(game.heroStats(p).gear.groundGuard, .07);
+  assert.equal(game.heroStats(p).gear.crit, .05);
+  assert.equal(game.toggleEquipment(p, bear, 'bracelet'), 'Предмет не подходит к слоту');
+  assert.equal(game.toggleEquipment(p, bear, 'ring2'), null);
+  assert.equal(p.equip.ring, null);
+  assert.equal(p.equip.ring2, bear.id);
+  p.equip.ring = bear.id;
+  assert.equal(game.heroStats(p).gear.ground, .04);
 });
-
 
 test('Этаж 10: победа на том же этаже открывает следующий режим, но не соседний этаж', () => {
   const p = newProfile();
@@ -1294,7 +1270,7 @@ test('Оружейный каталог: восемь баз, исходные �
   for (const id of Object.keys(WEAPONS)) {
     const p = newProfile();
     assert.equal(game.baseOf(id).period, .75 / WEAPONS[id].rate);
-    const item = { id: 'weapon', base: id, q: 3, props: ['crit', 'range'], temper: 2, sharp: 4, dust: 0, set: 'hunter' };
+    const item = { id: 'weapon', base: id, q: 3, props: ['crit', 'range'], temper: 2, sharp: 4, dust: 0 };
     p.items.push(item);
     p.maxHorizon = 40; p.dust = 1000;
     let serial = 0;
@@ -1321,7 +1297,7 @@ test('Оружейный каталог: восемь баз, исходные �
     assert.equal(game.heroStats(restored).weaponRank, 14);
     assert.deepEqual([item.sharp, item.temper, item.props, item.set], [4, 2, ['crit', 'range'], undefined]);
   }
-  assert.equal(game.nextItemQuality({ base: 'jacket', q: 3 }), 4);
+  assert.equal(game.nextItemQuality({ base: 'golden_chestplate', q: 3 }), 6);
   assert.equal(game.nextItemQuality({ base: 'bow', named: 'trophy', q: 4 }), 5);
 });
 
@@ -1347,33 +1323,24 @@ test('Арбалет расходует заряд, посох наводитс�
 });
 
 
-test('Оружие не входит в комплекты: добыча, экипировка, слияние и старый поход', () => {
+test('Сохранение переносит старые вещи, слоты и ожидающую награду без сброса прогресса', () => {
   const p = newProfile();
-  const bow = p.items[0], jacket = p.items[1];
-  Object.assign(bow, { set: 'hunter', q: 3, cond: true, epic: 'toll' });
-  jacket.set = 'hunter';
-  const copy = { ...bow, id: 'copy', set: 'guardian' };
-  p.items.push(copy);
-  assert.deepEqual(game.equippedSets(p), { hunter: 1 });
-  assert.deepEqual(game.fusionCopies(p, bow).map(({ id }) => id), ['copy']);
-  const reward = { ...emptyReward(), items: [{ ...bow, id: 'reward' }] };
-  p.run = { roll: { r: reward, vis: [] }, total: reward, pending: [{ roll: { r: reward } }] };
+  p.maxHorizon = 12;
+  p.equip = { weapon: p.items[0].id, armor: p.items[1].id, boots: 'boots-old', amulet: 'amulet-old', ring: 'ring-old' };
+  Object.assign(p.items[1], { base: 'jacket', set: 'hunter', q: 3, sharp: 3, temper: 1, cond: true, epic: 'toll' });
+  for (const base of ['boots', 'amulet', 'ring']) p.items.push({ ...p.items[1], id: `${base}-old`, base, sharp: 0 });
+  const reward = { ...emptyReward(), items: [{ ...p.items[2], id: 'reward' }] };
+  p.run = { h: 12, roll: { r: reward, vis: [] }, total: reward, pending: [{ roll: { r: reward } }] };
   const saved = importProfile(JSON.stringify(p));
-  for (const item of [saved.items[0], saved.items[2], saved.run.roll.r.items[0], saved.run.total.items[0], saved.run.pending[0].roll.r.items[0]]) {
-    assert.equal(item.set, undefined);
-    assert.equal(item.epic, 'toll');
-  }
-  assert.equal(saved.items[1].set, 'hunter');
-  importProfile(JSON.stringify(newProfile()));
-  let weaponDrops = 0, setDrops = 0;
-  for (let i = 0; i < 200; i++) {
-    const item = game.genItem(p, 'boss', 3, 'salt');
-    if (weapons.weaponOf(item.base)) { weaponDrops++; assert.equal(item.set, undefined); }
-    else { setDrops++; assert.ok(item.set); }
-  }
-  assert.ok(weaponDrops > 0 && setDrops > 0);
+  assert.equal(saved.maxHorizon, 12);
+  assert.equal(saved.equip.bracelet, 'boots-old');
+  assert.equal(saved.equip.ring2, null);
+  assert.equal(saved.equip.boots, undefined);
+  assert.deepEqual(saved.items.slice(1).map(({ base }) => base), ['golden_chestplate', 'shield_bracelet', 'iron_locket', 'bear_ring']);
+  assert.deepEqual([saved.items[1].sharp, saved.items[1].temper, saved.items[1].epic], [3, 1, 'toll']);
+  for (const item of [...saved.items, saved.run.roll.r.items[0], saved.run.total.items[0], saved.run.pending[0].roll.r.items[0]]) assert.equal(item.set, undefined);
+  assert.equal(saved.run.pending[0].roll.r.items[0].base, 'shield_bracelet');
 });
-
 
 test('Прогноз объединения не меняет сохранение и совпадает с гарантированным результатом', () => {
   const p = newProfile();
@@ -1392,17 +1359,17 @@ test('Прогноз объединения не меняет сохранени
   assert.equal(game.heroStats(p).dmg, preview.after.dmg);
 });
 
-test('Прогноз показывает возможные свойства, эффект комплекта и вторую надпись', () => {
+test('Прогноз показывает возможные свойства, эффект брони и вторую надпись', () => {
   const p = newProfile();
-  const item = { id: 'fusion-test', base: 'jacket', q: 0, props: [], sharp: 0, temper: 0, dust: 0 };
+  const item = { id: 'fusion-test', base: 'golden_chestplate', q: 0, props: [], sharp: 0, temper: 0, dust: 0 };
   const random = game.previewFusion(p, item);
   assert.equal(random.randomCount, 1);
   assert.deepEqual(random.pool, game.SLOT_PROPS.armor);
-  const set = game.previewFusion(p, { ...item, q: 2, props: ['hp', 'armor'], set: 'guardian' });
-  assert.ok(set.effects.some((effect) => effect.includes(game.EPICS.regen[0])));
+  const epic = game.previewFusion(p, { ...item, q: 2, props: ['hp', 'armor'] });
+  assert.ok(epic.effects.some((effect) => effect.includes('поджигает')));
   const trophy = game.previewFusion(p, { ...item, base: 'bow', q: 4, named: 'Глухая медь' });
   assert.ok(trophy.effects.some((effect) => effect.includes('Обратный звон')));
-  assert.equal(game.previewFusion(p, { ...item, q: 5 }), null);
+  assert.equal(game.previewFusion(p, { ...item, q: 15 }), null);
 });
 
 test('Добыча плавно растёт на этажах 1–99 на всех сложностях', () => {
@@ -1442,4 +1409,17 @@ test('Средняя добыча босса соответствует пред
       assert.ok(Math.abs(sum / n - mean) < .05, `Этаж ${depth}: ${sum / n} вместо ${mean}`);
     }
   }
+});
+
+
+test('Сопротивления кольца и брони учитывают именно источник атаки', () => {
+  const source = { ...enemy('watcher', 3, 6), hp: 50 };
+  const { eng } = arena({ ...enemy('moth', 6.1, 6), hp: 50 }, 6, 6);
+  const p = newProfile();
+  p.items.push({ id: 'r', base: 'bear_ring', q: 8, props: [], sharp: 0, temper: 0, dust: 0 });
+  p.equip.ring2 = 'r';
+  Object.assign(eng, { hurt: Engine.prototype.hurt, stats: { ...game.heroStats(p), dodge: 0, armor: 0 }, perks: new Set(), spec: { horizon: 1 }, ability: { defend: () => 0 }, dmgBy: {}, roomClock: 1 });
+  Object.assign(eng.hero, { hp: 120, max: 120, aim: 0, shield: 0 });
+  eng.hurt(100, 'watcher', source);
+  assert.equal(eng.hero.hp, 32); // нагрудник 5% + кольцо 7%
 });

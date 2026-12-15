@@ -1,5 +1,5 @@
 const $=s=>document.querySelector(s);
-const groups={home:['Обзор','BookOpen'],heroes:['Герои','UserRound'],talents:['Таланты','Network'],skills:['Навыки','Zap'],perks:['Усиления','Sparkles'],gear:['Экипировка','Swords'],sets:['Комплекты','Shield'],items:['Предметы','Backpack'],props:['Свойства','Gem'],forge:['Кузница','Hammer'],mobs:['Монстры','Skull'],bosses:['Боссы','Crown'],drops:['Добыча','PackageOpen'],world:['Мир','Map'],saved:['Избранное','Bookmark']};
+const groups={home:['Обзор','BookOpen'],heroes:['Герои','UserRound'],talents:['Таланты','Network'],skills:['Навыки','Zap'],perks:['Усиления','Sparkles'],gear:['Экипировка','Swords'],items:['Предметы','Backpack'],props:['Свойства','Gem'],forge:['Кузница','Hammer'],mobs:['Монстры','Skull'],bosses:['Боссы','Crown'],drops:['Добыча','PackageOpen'],world:['Мир','Map'],saved:['Избранное','Bookmark']};
 const sections={heroes:'Персонаж',gear:'Снаряжение',mobs:'Подземелье'};
 const icon=name=>icons[name];
 const all=Object.keys(groups).slice(1,-1), byId=id=>cards.find(c=>c.id===id);
@@ -21,7 +21,7 @@ function render(){
  const text=normal(q.value), home=page==='home'&&!text;
  document.querySelectorAll('nav a,#saved').forEach(a=>a.classList.toggle('active',!text&&a.hash==='#'+page));
  let output='';
- if(home){output=`<div class="banner"><picture><source type="image/webp" srcset="beacon.webp"><img src="https://mgx-backend-cdn.metadl.com/generate/images/1691690/2026-12-14/4jqkchicanga/beacon.png" alt=""></picture><div><small>Игровая энциклопедия</small><h1>Колодец погасших<br>маяков</h1><p>${all.length} разделов <b>◆</b> ${cards.length} статей</p></div></div>`+['heroes','bosses','gear','talents','items','skills','mobs','drops','sets','perks','props','forge','world'].map(g=>section(g,list(g).slice(0,g==='heroes'?4:3),true)).join('');}
+ if(home){output=`<div class="banner"><picture><source type="image/webp" srcset="beacon.webp"><img src="https://mgx-backend-cdn.metadl.com/generate/images/1691690/2026-12-14/4jqkchicanga/beacon.png" alt=""></picture><div><small>Игровая энциклопедия</small><h1>Колодец погасших<br>маяков</h1><p>${all.length} разделов <b>◆</b> ${cards.length} статей</p></div></div>`+['heroes','bosses','gear','talents','items','skills','mobs','drops','perks','props','forge','world'].map(g=>section(g,list(g).slice(0,g==='heroes'?4:3),true)).join('');}
  else {
  const rows=text?cards.filter((c,i)=>text.split(/\s+/).every(t=>index[i].includes(t))):page==='saved'?cards.filter(c=>saved.includes(c.id)):list(page);
  const tags=[...new Set(rows.map(c=>c.tag))];
