@@ -1131,14 +1131,24 @@ test('Оружейный каталог: восемь баз, исходные �
     const p = newProfile();
     assert.equal(game.baseOf(id).period, .75 / WEAPONS[id].rate);
     const item = { id: 'weapon', base: id, q: 3, props: ['crit', 'range'], temper: 2, sharp: 4, dust: 0, set: 'hunter' };
-    p.items.push(item); p.equip.weapon = item.id;
-    assert.ok(game.ascendWeapon(p, item.id)); assert.equal(item.q, 3);
+    p.items.push(item);
     p.maxHorizon = 40; p.dust = 1000;
+    let serial = 0;
     for (const q of WEAPON_TIERS.slice(4)) {
-      const cost = game.weaponAscension(item); const dust = p.dust;
-      assert.equal(game.ascendWeapon(p, item.id), null);
-      assert.equal(item.q, q); assert.equal(p.dust, dust - cost.dust);
+      const prior = item.q;
+      const copy = { ...item, id: `copy-${serial++}`, sharp: 0, temper: 0 };
+      p.items.push(copy);
+      assert.ok('error' in game.fuseItem(p, item.id, [copy.id]));
+      assert.ok('error' in game.fuseItem(p, item.id, [copy.id, copy.id]));
+      assert.equal(item.q, prior);
+      const other = { ...copy, id: `copy-${serial++}` };
+      p.items.push(other);
+      assert.equal(game.fuseItem(p, item.id, [copy.id, other.id]).item, item);
+      assert.equal(item.q, q);
+      assert.ok(!p.items.some(({ id }) => id === copy.id || id === other.id));
     }
+    assert.equal(p.dust, 1000);
+    p.equip.weapon = item.id;
     assert.equal(game.nextItemQuality(item), undefined);
     const expected = 1.05 ** 2 * (1 + WEAPONS[id].titan) * 1.10 ** 2 * (id === 'demon' ? 1.18 : 1);
     assert.ok(Math.abs(weaponPower(id, item.q) - expected) < 1e-12);

@@ -1,5 +1,5 @@
 import { weaponOf, weaponEffects, WEAPON_TIERS, type WeaponId } from './weapons';
-import { ascendWeapon, itemQualityRank, itemRarityChecklist, nextItemQuality, weaponAscension } from './model';
+import { itemQualityRank, itemRarityChecklist, nextItemQuality } from './model';
 import { routeName } from './difficulty';
 import { GameTip } from './GameTip';
 import RelicVault from './RelicVault';
@@ -20,7 +20,7 @@ import { ArrowDownWideNarrow, ChevronLeft, ChevronRight, Clock3, Wind, Zap, Cros
 import { useState } from 'react';
 import {
   ROUTES, routeUnlocked, TROPHY_DROP, TROPHY_GUARANTEE, trophyOwned, GEAR_SETS, equippedSets, ROUTE_BOSS_BONUS, type Biome, type Route,  BASES, SLOTS, SLOT_NAMES, SLOT_PROPS, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
-  reforgeItem, REFORGE_COST, unlockRelic, RELIC_UPGRADE, setInscription, NAMED_FX, SCHOOLS, SCHOOL_IDS, schoolPower, BOOK_STUDY, SUPPLY_COST, SEAL_FLOOR, CONTRACTS, lawsOf, LAWS, isAtlas, JUNCTION_REWARD, ORE_DROP, BOSS_DUST, ELITE_SCROLL_CHANCE, bossScrollChance, type School, buyScroll, buySeal, temper, temperCost, fuseItem, fuseAllItems, fusionCopies, fusionRecipes, compareGearByRarity, disassemble, dustValue, DUST_CHANCE,
+  reforgeItem, REFORGE_COST, setInscription, NAMED_FX, SCHOOLS, SCHOOL_IDS, schoolPower, BOOK_STUDY, SUPPLY_COST, SEAL_FLOOR, CONTRACTS, lawsOf, LAWS, isAtlas, JUNCTION_REWARD, ORE_DROP, BOSS_DUST, ELITE_SCROLL_CHANCE, bossScrollChance, type School, buyScroll, buySeal, temper, temperCost, fuseItem, fuseAllItems, fusionCopies, fusionRecipes, compareGearByRarity, disassemble, dustValue, DUST_CHANCE,
   sharpInfo, sharpen, bookUpgrade, bookUpgradeCost, bookBind, setBranch, notch, NOTCH, TALENTS, TALENT_IDS, TALENT_RARITIES, talentPrice, talentBonus, talentFloor, talentPool, trainTalent, type Talent,
   saveProfile, importProfile, newProfile, replaceProfile, biomeOf, BIOMES, MAX_OPEN_HORIZON, type Profile, type Item, type PropKey, type Err, type Slot,
 } from './model';
@@ -391,7 +391,8 @@ function ItemDetails({ it, p }: { it: Item; p: Profile }) {
 }
 
 const rarityStatus = { open: 'Открыто', current: 'Текущая', next: 'Следующая', locked: 'Закрыто' } as const;
-const gearInks = ['#55443d', '#365d34', '#234f78', '#663781', '#80500f', '#8c2d30'];
+const rarityStyle = (q: number) => ({ '--gear-rarity': Q_COLORS[q] }) as React.CSSProperties;
+const gemStyle = (q: number) => ({ '--gear-gem': Q_COLORS[q] }) as React.CSSProperties;
 
 function GearMarker({ kind = 'gem' }: { kind?: 'gem' | 'base' | 'lock' | 'action' }) {
   return <span className={`gear-detail-marker is-${kind}`} aria-hidden="true">
@@ -418,12 +419,11 @@ function GearCardBody({ it, p, act }: { it: Item; p: Profile; act: Act }) {
       {it.alt && <button type="button" className="gear-inscription" aria-pressed={(it.ins ?? 0) === index}
         onClick={() => act(() => setInscription(p, it.id, index), '')}>{(it.ins ?? 0) === index ? 'Активная надпись' : 'Выбрать надпись'}</button>}</> });
   });
-  const gemStyle = (q: number) => ({ '--gear-gem': Q_COLORS[q], '--gear-ink': gearInks[q] ?? '#793344' }) as React.CSSProperties;
   return <>
     <div className="gear-detail-hero">
       <div className="gear-detail-icon">
         <ItemImg set={it.set} base={it.base} s={62} />
-        {[0, 1].map((wing) => <svg key={wing} className="gear-detail-wing" viewBox="0 0 28 22" aria-hidden="true"><path fill="#af3340" stroke="#77212b" strokeWidth="1.5" d="M27 5Q18 7 3 2l6 7-6 1 9 5-3 2q8 5 18 2z"/><path fill="none" stroke="#eb775f" d="m8 5 17 5m-14 3 14 3"/></svg>)}
+        {[0, 1].map((wing) => <svg key={wing} className="gear-detail-wing" viewBox="0 0 28 22" aria-hidden="true"><path className="gear-rarity-fold" strokeWidth="1.5" d="M27 5Q18 7 3 2l6 7-6 1 9 5-3 2q8 5 18 2z"/><path fill="none" stroke="var(--gear-rarity)" d="m8 5 17 5m-14 3 14 3"/></svg>)}
         <span className="gear-detail-seal"><SlotIcon size={13} aria-hidden="true" /></span>
         {it.sharp > 0 && <span className="gear-detail-sharp" aria-label={`Заточка +${it.sharp}`}>+{it.sharp}</span>}
         {it.temper > 0 && <span className="gear-detail-temper" aria-label={`Закалка ${it.temper} из 5`}>◆ {it.temper}/5</span>}
@@ -478,7 +478,7 @@ function GearTab({ p, act, initialItem = null }: { p: Profile; act: Act; initial
 
   const slots = (group: readonly Slot[], label: string) => <div className="inv-slots" role="group" aria-label={label}>{group.map((slot) => {
     const item = findItem(p, p.equip[slot]);
-    return <button key={slot} type="button" aria-label={`${SLOT_NAMES[slot]}: ${item ? itemName(item) : 'пусто, показать предметы'}`} aria-pressed={!item ? filter === slot : undefined} onClick={() => item && !batch ? openItem(item.id) : setFilter(slot)} style={{ borderColor: item ? Q_COLORS[item.q] : undefined }}>
+    return <button key={slot} type="button" aria-label={`${SLOT_NAMES[slot]}: ${item ? itemName(item) : 'пусто, показать предметы'}`} aria-pressed={!item ? filter === slot : undefined} onClick={() => item && !batch ? openItem(item.id) : setFilter(slot)} className={item ? 'inv-slot-equipped' : undefined} style={item ? rarityStyle(item.q) : undefined}>
       <span className={item ? '' : 'inv-slot-ghost'}><ItemImg set={item?.set} s={32} base={item?.base ?? BASES.find((b) => b.slot === slot)!.id} /></span>
       {item && item.sharp > 0 && <em>+{item.sharp}</em>}<b>{SLOT_NAMES[slot]}</b>
     </button>;
@@ -555,13 +555,13 @@ function GearTab({ p, act, initialItem = null }: { p: Profile; act: Act; initial
     <Dialog.Root open={!!it} onOpenChange={(open) => { if (!open) closeItem(); }}>
       {it && <Dialog.Portal>
         <Dialog.Overlay className="inv-overlay" />
-        <Dialog.Content className="inv-sheet gear-detail-sheet" onCloseAutoFocus={(e) => e.preventDefault()}>
+        <Dialog.Content className="inv-sheet gear-detail-sheet" style={rarityStyle(it.q)} onCloseAutoFocus={(e) => e.preventDefault()}>
           <header className="gear-detail-heading">
             <div className="gear-detail-ribbon">
               <svg viewBox="0 0 320 60" preserveAspectRatio="none" aria-hidden="true">
-                <path d="M25 3H295l23 15-9 12 9 12-23 15H25L2 42l9-12L2 18z" fill="#9a2835" stroke="#73212e" strokeWidth="2" />
-                <path d="M25 7H295l19 12m0 22-19 12H25L6 41m0-22L25 7" fill="none" stroke="#ed7962" strokeWidth="2" />
-                <ellipse cx="13" cy="30" rx="5" ry="8" fill="#49263d" stroke="#d86a61" strokeWidth="2" /><ellipse cx="307" cy="30" rx="5" ry="8" fill="#49263d" stroke="#d86a61" strokeWidth="2" />
+                <path d="M25 3H295l23 15-9 12 9 12-23 15H25L2 42l9-12L2 18z" className="gear-rarity-fold" strokeWidth="2" />
+                <path d="M25 7H295l19 12m0 22-19 12H25L6 41m0-22L25 7" fill="none" stroke="var(--gear-rarity)" strokeWidth="2" />
+                <ellipse cx="13" cy="30" rx="5" ry="8" className="gear-rarity-pin" strokeWidth="2" /><ellipse cx="307" cy="30" rx="5" ry="8" className="gear-rarity-pin" strokeWidth="2" />
               </svg>
               <Dialog.Title className="font-display">{itemName(it)}</Dialog.Title>
             </div>
@@ -569,16 +569,7 @@ function GearTab({ p, act, initialItem = null }: { p: Profile; act: Act; initial
             <Dialog.Close className="gear-detail-close" aria-label="Закрыть карточку"><X size={19} aria-hidden="true" /></Dialog.Close>
           </header>
           <Dialog.Description className="sr-only">Свойства, ступени редкости, сравнение и действия с предметом</Dialog.Description>
-          <div className="inv-sheet-scroll" key={it.id}><GearCardBody it={it} p={p} act={act} /><Compare p={p} it={it} parchment />{(() => {
-            const cost = weaponAscension(it);
-            return cost && <section className="gear-detail-extra">
-              <p className="mb-1">Возвышение сохраняет заточку, закалку и свойства.</p>
-              <button type="button" className="btn-sec w-full" disabled={p.maxHorizon < cost.floor || p.dust < cost.dust}
-                onClick={() => act(() => ascendWeapon(p, it.id), 'Редкость повышена')}>
-                {p.maxHorizon < cost.floor ? `С этажа ${cost.floor}` : `До «${Q_NAMES[cost.next]}»`} · <Cost c={[["dust", cost.dust]]} />
-              </button>
-            </section>;
-          })()}</div>
+          <div className="inv-sheet-scroll" key={it.id}><GearCardBody it={it} p={p} act={act} /><Compare p={p} it={it} parchment /></div>
           {fusion ? <FusionPanel p={p} item={it} onCancel={() => setFusion(false)} onConfirm={(ids) => act(() => {
             const result = fuseItem(p, it.id, ids);
             if ('error' in result) return result.error;
@@ -620,7 +611,7 @@ function FusionDialog({ p, bag, act }: { p: Profile; bag: Item[]; act: Act }) {
       <Dialog.Overlay className="inv-overlay" />
       <Dialog.Content className="inv-sheet">
         <div className="inv-sheet-head"><Dialog.Title>Объединение</Dialog.Title><Dialog.Close className="btn-sec" aria-label="Закрыть объединение">×</Dialog.Close></div>
-        <Dialog.Description className="inv-fusion-desc">Три одинаковых предмета одной редкости и комплекта дают один предмет следующей редкости.</Dialog.Description>
+        <Dialog.Description className="inv-fusion-desc">Редкость повышается только объединением: три одинаковых предмета одной редкости дают один следующей ступени (например, 3 редких → 1 эпический). Для доспехов и украшений комплект тоже должен совпадать.</Dialog.Description>
         <div className="inv-sheet-scroll">
           {result && <p className="inv-fusion-status" role="status">{result}</p>}
           {confirmAll && count > 0 ? <p className="inv-fusion-desc">Будет потрачено копий: <b>{count * 2}</b>. Основные предметы сохранят улучшения и получат следующую редкость.</p> : recipe ? <>
@@ -771,9 +762,6 @@ function ForgeTab({ p, act }: { p: Profile; act: Act }) {
           }}>Заменить · <Cost c={[["coin", REFORGE_COST.coins], ["dust", REFORGE_COST.dust]]} /></button>
         </> : <p className="mt-2 text-xs text-[#cbbdb4]">{it ? 'У этого предмета нет свойства, которое можно заменить.' : 'Выбери предмет из сумки или экипировки.'}</p>}
       </Card>
-      {it?.q === 4 && it.named && <Card><Title>Реликтовая надпись</Title><p className="text-xs text-[#cbbdaf]">Открывает вторую надпись именного трофея. Заточка и закалка сохраняются.</p>
-        <button className="btn-sec mt-1.5 w-full" disabled={p.maxHorizon < RELIC_UPGRADE.floor} onClick={() => act(() => unlockRelic(p, it.id), 'Реликтовая надпись!')}>{p.maxHorizon < RELIC_UPGRADE.floor ? `Этаж ${RELIC_UPGRADE.floor}` : 'Открыть надпись'} · <Cost c={[["coin", RELIC_UPGRADE.coins], ["dust", RELIC_UPGRADE.dust], ["ore", RELIC_UPGRADE.ore]]} /></button>
-      </Card>}
     </>)}
   </>);
 }

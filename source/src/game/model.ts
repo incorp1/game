@@ -352,23 +352,6 @@ export function nextItemQuality(item: Item): number | undefined {
   if (!item.named && weaponOf(item.base)) return WEAPON_TIERS[weaponRank(item.q) + 1];
   return item.q < 5 ? item.q + 1 : undefined;
 }
-export function weaponAscension(item: Item) {
-  if (item.named || !weaponOf(item.base)) return null;
-  const rank = weaponRank(item.q);
-  if (rank < 3 || rank >= WEAPON_TIERS.length - 1) return null;
-  return { floor: 4 + (rank - 3) * 3, dust: 12 + (rank - 3) * 5, next: WEAPON_TIERS[rank + 1] };
-}
-export function ascendWeapon(p: Profile, id: string): string | null {
-  const item = findItem(p, id);
-  const cost = item && weaponAscension(item);
-  if (!item || !cost) return 'Это оружие нельзя возвысить';
-  if (p.maxHorizon < cost.floor) return `Откроется на этаже ${cost.floor}`;
-  if (p.dust < cost.dust) return 'Не хватает пыли';
-  p.dust -= cost.dust;
-  item.dust += cost.dust; item.crafted = true;
-  upgradeFusionItem(p, item);
-  return null;
-}
 export function itemQualityRank(item: Item) { return !item.named && weaponOf(item.base) ? weaponRank(item.q) : item.q; }
 
 /** Справочник ступеней: не меняет предмет и не разыгрывает случайные свойства. */
@@ -730,14 +713,6 @@ export function reforgeItem(p: Profile, id: string, from: PropKey, to: PropKey):
   if (err) return err;
   it.props = it.props.map((prop, i) => i === index ? to : prop);
   return null;
-}
-export const RELIC_UPGRADE = { floor: 24, coins: 1500, dust: 50, ore: 40 } as const;
-export function unlockRelic(p: Profile, id: string): Err {
-  const it = findItem(p, id); if (!it || it.q !== 4 || !it.named) return 'Нужен именной трофей';
-  const { floor, coins, dust, ore } = RELIC_UPGRADE;
-  if (p.maxHorizon < floor) return `Надпись доступна с этажа ${floor}`;
-  const e = pay(p, { coins, dust, ore }); if (e) return e;
-  it.q = 5; it.alt = true; it.ins = 0; it.dust += dust; it.crafted = true; return null;
 }
 export function setInscription(p: Profile, id: string, ins: number): Err {
   const it = findItem(p, id); if (!it?.alt) return 'Нет второй надписи'; it.ins = ins; return null;
