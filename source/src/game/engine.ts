@@ -1,3 +1,4 @@
+import { CROSSBOW_CHARGE_TIME } from './weapons';
 import { combatBalance, type RunRoute } from './difficulty';
 import { HeroAbility, HEROES, HERO_IDS, STARTER, type HeroBuild } from './heroes';
 // Боевой движок: один 2D-холст, мир 12×16 клеток, фиксированный шаг 1/30 с.
@@ -100,6 +101,7 @@ export interface RoomSpec {
 interface Enemy {
   aura?: boolean;
   exposedUntil?: number;
+  exposureStacks?: number;
   tacticAt?: number;
   id: number; type: EType; x: number; y: number; r: number; hp: number; max: number;
   windup?: number; dashEnd?: number; spawnTime?: number; st: 'spawn' | 'pos' | 'sig' | 'atk' | 'rec' | 'stun'; t: number; cd: number;
@@ -108,7 +110,7 @@ interface Enemy {
   shield: number; attacks: number; marks: number; dot: number; dotT: number;
   flash?: number; reverse?: boolean; charges: number; back: boolean; ax: number; ay: number; hitHero: boolean; slow: number; link: number;
 }
-interface Arrow { x: number; y: number; vx: number; vy: number; dist: number; dmg: number; crit: boolean; pierce: number; hit: Set<number>; target: number; ranged: number; heroBonus?: number; chargedShot?: boolean; melee?: boolean; bounce?: number; homing?: boolean }
+interface Arrow { x: number; y: number; vx: number; vy: number; dist: number; dmg: number; crit: boolean; pierce: number; hit: Set<number>; target: number; ranged: number; heroBonus?: number; chargedShot?: boolean; melee?: boolean; twoHand?: boolean; passesCover?: boolean; bounce?: number; homing?: boolean }
 interface Shot { x: number; y: number; vx: number; vy: number; dmg: number; src: string; bounce?: number; ribbon?: boolean }
 interface Hazard { warn?: number; w?: number; h?: number; label?: string; kind: 'arc' | 'circle' | 'ring' | 'rect'; x: number; y: number; r: number; dir: number; half: number; t: number; dmg: number; src: string; echo?: boolean; R?: number; gap?: number; fired?: boolean; threatened?: boolean }
 interface Fx { x: number; y: number; t: number; text: string; color: string; reward?: 'coin' | 'xp' }
@@ -312,7 +314,7 @@ export class Engine {
     this.spec = spec; this.contactCd = 0; this.hudLast = undefined; this.roomRandom = rng(spec.seed ?? 1); this.aimEnemy = null; this.aimReady = false; this.shakeT = 0; this.releaseT = 0; this.pillars = spec.pillars.map((p) => ({ ...p }));
     this.nova = []; this.impacts = []; this.enemies = []; this.arrows = []; this.weaponFollowup = []; this.shots = []; this.hazards = []; this.fx = [];
     this.tempoReady = false; this.tempoCd = 0;
-    Object.assign(this.arsenal, { shots: 0, charge: 0, stacks: 0, stackUntil: 0, hasteUntil: 0, powerUntil: 0, hurtUntil: 0, guardUntil: 0, kills: 0, same: 0, last: '' });
+    Object.assign(this.arsenal, { shots: 0, charge: 0, stacks: 0, stackUntil: 0, hasteUntil: 0, powerUntil: 0, hurtUntil: 0, guardUntil: 0, chain: 0, chainUntil: 0, shotStacks: 0, swordReady: false });
     this.roomClock = 0; this.junctionClock = 0; this.pulseClock = 4;
     this.waveIdx = 0; this.kills = 0; this.cleared = false; this.clearT = 0;
     this.biome = biomeOf(spec.horizon); this.drops = []; this.delayed = []; this.laws = lawsOf(spec.horizon); this.zaps = []; this.parts = []; this.safe = null; this.stopBuff = false;
@@ -544,6 +546,7 @@ export class Engine {
       const walked = dist(ox, oy, h.x, h.y);
       if (walked > 1e-6) h.target = -1;
       this.ability.walk(walked);
+      if (this.stats.weapon === 'crossbow' && walked > 1e-6) this.arsenal.charge = Math.min(CROSSBOW_CHARGE_TIME, this.arsenal.charge + dt);
       h.run += walked; h.still = 0; h.aim = Math.atan2(ty, tx);
       if (h.frag && h.shield > 0) { h.shield = 0; h.shieldT = 0; } h.frag = false;
     } else {
@@ -616,20 +619,27 @@ export class Engine {
   private pickTarget(list: Enemy[]): Enemy | null {
     const h = this.hero, range = this.stats.range * (this.perks.has('bowline') ? 1.08 : 1);
     const d2 = (e: Enemy) => (e.x - h.x) ** 2 + (e.y - h.y) ** 2;
+    const canAim = (e: Enemy) => this.stats.weapon === 'spear' && (this.stats.weaponRank ?? 0) < 5 || this.los(h.x, h.y, e.x, e.y);
     const current = list.find((e) => e.id === h.target && e.hp > 0 && e.st !== 'spawn');
-    if (current && d2(current) <= range * range && this.los(h.x, h.y, current.x, current.y)) return current;
+    if (current && d2(current) <= range * range && canAim(current)) return current;
     let best: Enemy | null = null, bestDistance = range * range;
     for (const e of list) {
       if (e.st === 'spawn' || e.hp <= 0 || e === current) continue;
       const d = d2(e);
-      if ((best ? d < bestDistance : d <= bestDistance) && this.los(h.x, h.y, e.x, e.y)) { best = e; bestDistance = d; }
+      if ((best ? d < bestDistance : d <= bestDistance) && canAim(e)) { best = e; bestDistance = d; }
     }
     h.target = best?.id ?? -1;
     return best;
   }
 
   private weaponFollowup: Arrow[] = [];
-  private arsenal = { shots: 0, charge: 0, stacks: 0, stackUntil: 0, hasteUntil: 0, powerUntil: 0, hurtUntil: 0, guardUntil: 0, kills: 0, same: 0, last: '' };
+  private arsenal = { shots: 0, charge: 0, stacks: 0, stackUntil: 0, hasteUntil: 0, powerUntil: 0, hurtUntil: 0, guardUntil: 0, chain: 0, chainUntil: 0, shotStacks: 0, swordHits: 0, swordReady: false, painCrit: 0 };
+
+  get weaponProgress() { return { swordHits: this.arsenal.swordHits, painCrit: this.arsenal.painCrit }; }
+  set weaponProgress(progress: { swordHits: number; painCrit: number } | undefined) {
+    this.arsenal.swordHits = Number.isFinite(progress?.swordHits) ? Math.min(10, Math.max(0, Math.floor(progress!.swordHits))) : 0;
+    this.arsenal.painCrit = Number.isFinite(progress?.painCrit) ? Math.min(.45, Math.max(0, progress!.painCrit)) : 0;
+  }
 
   private weaponRate() {
     const { weapon: w, weaponRank: r = 0 } = this.stats, a = this.arsenal;
@@ -637,32 +647,34 @@ export class Engine {
     const now = this.roomClock;
     return (w === 'needler' && r >= 3 && now < (r >= 9 ? 5 : 3) ? 1.25 : 1) *
       (a.hasteUntil > now ? (r >= 13 ? 1.22 : 1.14) : 1) *
+      (w === 'sword' && this.hero.still >= .9 ? .85 : 1) *
       (w === 'sword' && r >= 7 && a.hurtUntil > now ? (r >= 13 ? 1.20 : 1.12) : 1);
   }
 
   private fire(t: Enemy) {
     const h = this.hero, st = this.stats;
-    const w = st.weapon, r = st.weaponRank ?? 0, a = this.arsenal ??= { shots: 0, charge: 0, stacks: 0, stackUntil: 0, hasteUntil: 0, powerUntil: 0, hurtUntil: 0, guardUntil: 0, kills: 0, same: 0, last: '' };
+    const w = st.weapon, r = st.weaponRank ?? 0, a = this.arsenal ??= { shots: 0, charge: 0, stacks: 0, stackUntil: 0, hasteUntil: 0, powerUntil: 0, hurtUntil: 0, guardUntil: 0, chain: 0, chainUntil: 0, shotStacks: 0, swordHits: 0, swordReady: false, painCrit: 0 };
     const rank = this.roomClock, distance = dist(h.x, h.y, t.x, t.y);
     const twoHand = w === 'sword' && h.still >= .9;
     const melee = (w === 'demon' || w === 'sword') && distance <= (twoHand ? 2.85 : 2.2);
     a.shots++;
-    if (w === 'crossbow') a.charge++;
-    const chargedShot = w === 'crossbow' && a.charge >= 3;
+    const chargedShot = w === 'crossbow' && a.charge >= CROSSBOW_CHARGE_TIME;
     if (chargedShot) a.charge = 0;
     const extraCrit = w === 'staff' && r >= 3 ? (1 - t.hp / t.max) * (r >= 9 ? .20 : .12)
-      : w === 'crossbow' && r >= 3 && !chargedShot ? Math.min(1, distance / 8) * (r >= 9 ? .11 : .06)
+      : w === 'crossbow' && r >= 3 && (!chargedShot || r >= 14) ? Math.min(1, distance / 8) * (chargedShot ? .09 : r >= 14 ? .17 : r >= 9 ? .11 : .06)
       : a.hurtUntil > rank && r >= 7 && (w === 'demon' || w === 'sword') ? (r >= 13 ? .15 : .09) : 0;
     const crit = Math.random() < Math.min(extraCrit > 0 || r === 14 && w === 'bow' ? .45 : .30, st.crit + extraCrit + (this.perks.has('eye') ? .1 : 0));
-    if (w === 'crossbow' && !chargedShot && crit && r >= 5 && Math.random() < (r >= 6 ? .90 : .65)) a.charge = Math.min(2, a.charge + 1);
+    if (w === 'crossbow' && crit && r >= 5 && Math.random() < .65) a.charge = Math.min(CROSSBOW_CHARGE_TIME, a.charge + .30);
     if (w === 'demon' && melee) a.guardUntil = rank + .23;
     const damageMul = chargedShot ? (r >= 13 ? 2.35 : r >= 7 ? 2.16 : 2)
-      : w === 'sword' && twoHand ? (melee ? 2.02 / 1.5 : 1.12) : melee ? 1.85 / 1.5
+      : w === 'sword' && melee ? (twoHand ? 1.95 : 1.80) / 1.5 : melee ? 1.85 / 1.5
       : w === 'scythe' && r >= 7 ? 1 + Math.max(0, 1 - distance / 5) * (r >= 13 ? .27 : .18) : 1;
-    const critPower = st.critPower + (w === 'demon' && r >= 4 ? .45 * (1 - h.hp / h.max) : 0);
+    const critPower = st.critPower + (w === 'demon' && r >= 4 ? a.painCrit : 0);
     const bowStep = w === 'bow' && h.run >= 1.6 && h.still < .22;
     this.releaseT = 0.10;
-    const base = this.attackPower() * damageMul * (bowStep && r >= 7 ? (r >= 13 ? 1.25 : 1.16) : 1) * (crit ? critPower : 1) * (this.charged ? 1.2 : 1) * (this.stopBuff ? 1.25 : 1); this.charged = false; this.stopBuff = false;
+    const swordFinisher = w === 'sword' && twoHand && a.swordReady;
+    if (swordFinisher) a.swordReady = false;
+    const base = this.attackPower() * damageMul * (swordFinisher ? 1.25 : 1) * (bowStep && r >= 7 ? (r >= 13 ? 1.25 : 1.16) : 1) * (crit ? critPower : 1) * (this.charged ? 1.2 : 1) * (this.stopBuff ? 1.25 : 1); this.charged = false; this.stopBuff = false;
     const amp = this.tempoReady ? 1.3 : 1;
     if (this.tempoReady) { this.tempoReady = false; this.tempoCd = 3; }
     const ang = Math.atan2(t.y - h.y, t.x - h.x); h.aim = this.shotAngle = ang;
@@ -670,7 +682,7 @@ export class Engine {
     if (h.pierceCd === -99) h.pierceCd = 4;
     const mk = (a: number, mul: number): Arrow => ({
       x: h.x, y: h.y, vx: Math.cos(a) * st.arrowSpeed, vy: Math.sin(a) * st.arrowSpeed, dist: 0,
-      dmg: base * mul * amp, crit, pierce, hit: new Set(), target: t.id, ranged: 0, melee, chargedShot, homing: w === 'staff', bounce: w === 'spear' && r >= 5 ? 2 : 0,
+      dmg: base * mul * amp, crit, pierce, hit: new Set(), target: t.id, ranged: 0, melee, twoHand, chargedShot, homing: w === 'staff', passesCover: w === 'spear' && r < 5, bounce: w === 'spear' && r >= 5 ? 2 : 0,
     });
     const main = mk(ang, this.perks.has('split') ? 0.65 : 1);
     main.heroBonus = this.ability.volley();
@@ -679,11 +691,8 @@ export class Engine {
       const extra = mk(ang, 0.65); main.x += px; main.y += py; extra.x -= px; extra.y -= py; extra.ranged = 1;
       this.arrows.push(main, extra);
     } else this.arrows.push(main);
-    if (bowStep && r >= 5 && h.hp < h.max && Math.random() < .4) this.arrows.push({ ...mk(ang + .055, .55), ranged: 1 });
-    if (twoHand && r >= 14 && a.shots % 3 === 0) {
-      this.arrows.push({ ...mk(ang - .15, .42), ranged: 1 }, { ...mk(ang + .15, .42), ranged: 1 });
-    }
-    if (twoHand && melee && r >= 3 && a.shots % (r >= 5 && h.hp < h.max / 2 ? 3 : 4) === 0) {
+    if (bowStep && r >= 5 && h.hp < h.max * .45 && Math.random() < .4) this.arrows.push({ ...mk(ang + .055, .55), ranged: 1 });
+    if (twoHand && melee && r >= 3 && a.shots % (r >= 5 ? (h.hp < h.max / 2 ? 2 : 3) : 4) === 0) {
       this.nova.push({ x: h.x, y: h.y, t: .25, c: '#f4cf8f' });
       for (const e of this.enemies.slice()) if (e.st !== 'spawn' && dist(h.x, h.y, e.x, e.y) <= 3 && this.los(h.x, h.y, e.x, e.y)) this.damageEnemy(e, base * (r >= 9 ? .65 : .45));
     }
@@ -695,7 +704,7 @@ export class Engine {
     if (!a) return this.stats.dmg * (this.perks.has('force') ? 1 + BASIC_PERK_BONUS : 1);
     const stacks = a.stackUntil > this.roomClock ? a.stacks : 0;
     return this.stats.dmg * (this.perks.has('force') ? 1 + BASIC_PERK_BONUS : 1) *
-      (1 + stacks * (r >= 13 ? .023 : .016) + a.kills * .018 + (a.powerUntil > this.roomClock ? .14 : 0));
+      (1 + stacks * (r >= 13 ? .023 : .016) + (this.stats.weapon === 'sword' && r >= 4 ? Math.min(.20, a.swordHits * .02) : 0) + (this.stats.weapon === 'needler' && r >= 14 && a.powerUntil > this.roomClock ? a.shotStacks * .045 : 0) + (this.stats.weapon === 'scythe' && a.powerUntil > this.roomClock ? .14 : 0));
   }
 
   private updateArrows(dt: number) {
@@ -709,12 +718,11 @@ export class Engine {
           const turn = Math.sign(delta) * Math.min(Math.abs(delta), 4.5 * dt);
           const speed = Math.hypot(a.vx, a.vy);
           a.vx = Math.cos(from + turn) * speed; a.vy = Math.sin(from + turn) * speed;
-          if (this.stats.weaponRank === 14) a.dmg *= 1 + Math.abs(turn) * .17;
         }
       }
       const dx = a.vx * dt, dy = a.vy * dt;
       let tw = Infinity;
-      for (const p of this.pillars) tw = Math.min(tw, segRect(a.x, a.y, dx, dy, p, 0.07));
+      if (!a.passesCover) for (const p of this.pillars) tw = Math.min(tw, segRect(a.x, a.y, dx, dy, p, 0.07));
       const nx = a.x + dx, ny = a.y + dy;
       if (nx < 0 || nx > COLS || ny < 0 || ny > ROWS) tw = Math.min(tw, 1);
       let te = Infinity, hitE: Enemy | null = null;
@@ -741,7 +749,7 @@ export class Engine {
         }
         a.hit.add(hitE.id);
         this.hitEnemy(hitE, a);
-        if (a.pierce > 0) { a.pierce--; a.dmg *= a.chargedShot && (this.stats.weaponRank ?? 0) >= 3 ? (this.stats.weaponRank! >= 9 ? .82 : .675) : .65; return true; }
+        if (a.pierce > 0) { a.pierce--; a.dmg *= a.chargedShot && (this.stats.weaponRank ?? 0) >= 3 ? (this.stats.weaponRank! >= 9 ? .95 : .65 * 1.35) : .65; return true; }
         return false;
       }
       a.x = nx; a.y = ny; a.dist += Math.hypot(dx, dy);
@@ -778,24 +786,33 @@ export class Engine {
     const w = this.stats.weapon, r = this.stats.weaponRank ?? 0, state = this.arsenal, now = this.roomClock;
     const primary = a.ranged === 0 && a.hit.size === 1;
     if (w === 'demon' && r >= 3) dmg *= 1 + (r >= 9 ? .22 : .18) * Math.max(0, e.hp / e.max);
-    if (w === 'sword' && a.melee && this.hero.still >= .9 && (isBoss(e.type) || e.aura)) dmg *= 1.10;
+    const sizeBonus = Math.max(0, Math.min(.25, (e.r - .34) * .30));
+    if (w === 'sword' && a.melee || w === 'staff' && r >= 14) dmg *= 1 + sizeBonus;
     if (w === 'spear' && r >= 3 && primary) {
-      state.same = state.last === e.type ? Math.min(5, state.same + 1) : 0; state.last = e.type;
-      dmg *= 1 + state.same * (r >= 9 ? .055 : .035);
+      const chain = state.chainUntil > now ? state.chain : 0;
+      dmg *= 1 + chain * (r >= 9 ? .04 : .03);
+      state.chain = Math.min(10, chain + 1); state.chainUntil = now + 3;
+    }
+    if (w === 'sword' && primary && r >= 4) state.swordHits = Math.min(10, state.swordHits + 1);
+    if (w === 'sword' && r >= 14 && primary && a.twoHand && !a.melee) {
+      const chain = state.chainUntil > now ? state.chain : 0;
+      state.chain = (chain + 1) % 3; state.chainUntil = now + 3;
+      if (state.chain === 0) state.swordReady = true;
     }
     const execute = w === 'scythe' && r >= 3 && primary && !isBoss(e.type) && !e.elite && e.hp / e.max < (r >= 9 ? .35 : .30) && Math.random() < .50;
     if (execute) { e.shield = 0; dmg = Math.max(dmg, e.hp / this.enemyArmor(e) + 1); }
     if (w === 'crossbow' && a.chargedShot && r >= 7) e.slow = Math.max(e.slow, r >= 13 ? 1.6 : 1.1);
     if (primary && w === 'needler') {
-      if (r >= 5) e.exposedUntil = now + 3;
-      if (r >= 7) { state.stacks = Math.min(5, (state.stackUntil > now ? state.stacks : 0) + 1); state.stackUntil = now + 2; }
-      if (r >= 14 && Math.random() < .22) state.powerUntil = now + 2;
+      if (r >= 5) {
+        e.exposureStacks = Math.min(3, ((e.exposedUntil ?? 0) > now ? e.exposureStacks ?? 0 : 0) + 1);
+        e.exposedUntil = now + 3;
+      }
+      if (r >= 7 && Math.random() < .65) { state.stacks = Math.min(5, (state.stackUntil > now ? state.stacks : 0) + 1); state.stackUntil = now + 2; }
+      if (r >= 14 && Math.random() < .22) { state.shotStacks = Math.min(3, (state.powerUntil > now ? state.shotStacks : 0) + 1); state.powerUntil = now + 2; }
     }
     if (primary && (a.crit && ((w === 'bow' && r >= 14) || (w === 'spear' && r >= 7)) || w === 'sword' && r >= 3)) state.hasteUntil = now + (w === 'sword' && r >= 9 ? 2.5 : 1.8);
-    if (w === 'crossbow' && r >= 14 && a.chargedShot && a.crit) state.powerUntil = now + 2;
     this.damageEnemy(e, dmg, a.crit);
     if (e.hp <= 0 && primary) {
-      if (w === 'sword' && r >= 4) state.kills = Math.min(5, state.kills + 1);
       if (w === 'demon' && r >= 1 && a.melee && this.hero.hp < this.hero.max * .45) this.heal(.035);
       if (execute && r >= 5) state.hasteUntil = now + 2;
       if (execute && r >= 14) {
@@ -836,7 +853,7 @@ export class Engine {
       }
     }
   }
-  private elementalExposure(e: Enemy) { return (e.exposedUntil ?? 0) > this.roomClock ? 1.12 : 1; }
+  private elementalExposure(e: Enemy) { return (e.exposedUntil ?? 0) > this.roomClock ? 1 + .12 * (e.exposureStacks ?? 1) : 1; }
 
   private zap(from: Enemy, to: Enemy, dmg: number) {
     this.zaps.push({ x1: from.x, y1: from.y, x2: to.x, y2: to.y, t: 0.25 });
@@ -932,7 +949,7 @@ export class Engine {
     const h = this.hero; if (h.inv > 1e-8 || h.dead || this.cleared) return;
     const w = this.stats.weapon, r = this.stats.weaponRank ?? 0, a = this.arsenal;
     const dodge = this.stats.dodge + (w === 'needler' && a?.stackUntil > this.roomClock ? a.stacks * (r >= 13 ? .009 : .006) : 0) +
-      (w === 'demon' ? (r >= 5 && h.still === 0 ? .04 : 0) + (r === 14 ? .10 * (1 - h.hp / h.max) : 0) : 0);
+      (w === 'demon' ? (r >= 5 && h.still === 0 ? .10 : 0) + (r === 14 ? .10 * (1 - h.hp / h.max) : 0) : 0);
     if (src !== 'junctionPulse' && dodge && Math.random() < evadeRate(dodge, this.spec.horizon, this.spec.kind === 'boss')) {
       h.inv = .35;
       this.addFx(h.x, h.y - .8, 'Уворот', '#8fe1cc');
@@ -950,7 +967,10 @@ export class Engine {
     if (reduction) this.addFx(h.x + 0.25, h.y - 1.2, '⬡', HEROES.warden.color);
     if (h.shield > 0) { const ab = Math.min(h.shield, d); h.shield -= ab; d -= ab; this.addFx(h.x - 0.24, h.y - 0.95, `◇${ab}`, '#a8d7fb'); if (this.sound) sfx(h.shield ? 'block' : 'break'); }
     h.hp -= d;
-    if (d > 0) { if (a) a.hurtUntil = this.roomClock + 2.5; h.inv = 1.5; if (this.sound) sfx('hurt'); } this.dmgBy[src] = (this.dmgBy[src] ?? 0) + d;
+    if (d > 0) { if (a) {
+      a.hurtUntil = this.roomClock + 2.5;
+      if (w === 'demon' && r >= 4) a.painCrit = Math.min(.45, a.painCrit + .45 * Math.min(d, h.max) / h.max);
+    } h.inv = 1.5; if (this.sound) sfx('hurt'); } this.dmgBy[src] = (this.dmgBy[src] ?? 0) + d;
     if (d > 0) this.addFx(h.x, h.y - 0.7, `−${d}`, '#ff836c'); if (this.shake && d > 0) this.shakeT = 0.15;
     if (h.hp <= 0) { h.hp = 0; h.dead = true; this.emitHud(); this.deadTimer = window.setTimeout(() => this.cb.onDeath(src), 600); }
   }

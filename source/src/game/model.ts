@@ -1,4 +1,4 @@
-import { WEAPONS, WEAPON_TIERS, weaponEffects, weaponOf, weaponPower, weaponRank, type WeaponId } from './weapons';
+import { WEAPONS, WEAPON_TIERS, weaponEffects, weaponOf, weaponPower, weaponRank, weaponTempo, type WeaponId } from './weapons';
 import { awardHeroMastery, addChestShards, chestMisses, chestReward, HERO_CHEST_PRICE, heroBuild, HERO_BASE, migrateHeroes, STARTER, type HeroArchive, type HeroBuild, type HeroId, type HeroProgress } from './heroes';
 
 // Модель профиля, предметов, экономики и добычи по кодексу «Колодец погасших маяков» (ред. 1.0).
@@ -30,7 +30,7 @@ export interface Base {
 }
 export const BASES: Base[] = [
   ...Object.entries(WEAPONS).map(([id, w]): Base => ({ id, slot: 'weapon', name: w.name,
-    dmg: 30 * w.atk, period: .75 * 1.73 / w.rate, speed: w.speed, desc: w.trait })),
+    dmg: 30 * w.atk, period: .75 / w.rate, speed: w.speed, desc: w.trait })),
   { id: 'jacket', slot: 'armor', name: 'Кожаная броня', armor: 6, desc: 'DEF 6' },
   { id: 'boots', slot: 'boots', name: 'Сапоги', armor: 2, desc: 'DEF 2' },
   { id: 'ring', slot: 'ring', name: 'Медное кольцо', hp: 6, desc: 'HP +6' },
@@ -105,7 +105,7 @@ function recordRouteClear(p: Profile, route: RunRoute, depth: number) {
     if (p.horizon === depth) p.horizon = p.maxHorizon;
   }
 }
-export interface RunSave { combatVersion?: 2; pending?: PendingRoom[]; inv?: number; flaskUsed?: boolean; wallKills?: number; schoolBuild?: { id: School; power: number; branch: string | null }; hero?: HeroBuild; heroFocus?: HeroId; junction?: 'elite' | 'rest'; route?: RunRoute; seed?: number; h: number; node: number; cleared: boolean; perks: string[]; hp: number; max: number; flask: number; roll: Roll | null; total: Reward }
+export interface RunSave { weaponProgress?: { swordHits: number; painCrit: number }; combatVersion?: 2; pending?: PendingRoom[]; inv?: number; flaskUsed?: boolean; wallKills?: number; schoolBuild?: { id: School; power: number; branch: string | null }; hero?: HeroBuild; heroFocus?: HeroId; junction?: 'elite' | 'rest'; route?: RunRoute; seed?: number; h: number; node: number; cleared: boolean; perks: string[]; hp: number; max: number; flask: number; roll: Roll | null; total: Reward }
 
 export type School = 'mark' | 'echo' | 'watch';
 export const SCHOOL_IDS: School[] = ['mark', 'echo', 'watch'];
@@ -233,6 +233,10 @@ export function loadProfile(): Profile {
 }
 function migrate(p: Profile): Profile {
   normalizeRelics(p);
+  // Убираем только принадлежность к комплекту, уже выпавший эпический эффект сохраняем.
+  for (const item of [...p.items, ...(p.run?.roll?.r.items ?? []), ...(p.run?.total?.items ?? []), ...(p.run?.pending ?? []).flatMap(({ roll }) => roll.r.items)]) {
+    if (weaponOf(item.base)) delete item.set;
+  }
   const obsolete = p as Profile & LegacyMaterials & { blueprints?: unknown; legendTarget?: unknown };
   const compensation = legacyMaterialCount(obsolete);
   if (compensation) { p.ore += compensation * 4; p.dust += compensation * 2; }
@@ -381,7 +385,7 @@ export function itemRarityChecklist(item: Item) {
     if (q === 1) effects.push('Одно случайное свойство для этого слота.');
     if (q === 2) effects.push('Второе случайное свойство для этого слота.');
     if (q === 3) {
-      if (item.set) {
+      if (!weapon && item.set) {
         const [name, desc] = EPICS[setEpic(item.set)];
         effects.push(`Эффект комплекта «${name}»: ${desc}`);
       } else effects.push('Случайный условный эпический эффект.');
@@ -412,7 +416,8 @@ export interface HeroStats {
 export function equippedSets(p: Profile) {
   const counts: Partial<Record<GearSet, number>> = {};
   for (const slot of SLOTS) {
-    const set = findItem(p, p.equip[slot])?.set;
+    const item = findItem(p, p.equip[slot]);
+    const set = slot !== 'weapon' && item && !weaponOf(item.base) ? item.set : undefined;
     if (set && GEAR_SETS[set]) counts[set] = (counts[set] ?? 0) + 1;
   }
   return counts;
@@ -450,8 +455,8 @@ export function heroStats(p: Profile, build = heroBuild(p, p.activeHero)): HeroS
     accuracy: .96 + p.attr.accuracy * .01 + ((sets.mirage ?? 0) >= 2 ? .03 : 0),
     relic, dodge: .04 + bonus('dodge') + p.attr.dodge * .008 + ((sets.shade ?? 0) >= 2 ? .04 : 0) + ((sets.mirage ?? 0) >= 3 ? .07 : 0),
     critPower: 1.5 + (w.id === 'bow' && weaponRank(wq) >= 3 ? (weaponRank(wq) >= 9 ? .75 : .50) : 0) + bonus('critPower') + p.attr.impact * .04 + ((sets.shade ?? 0) >= 3 ? .15 : 0),
-    maxHp: Math.round((hp + collectionHp(p) + hero.hp + (w.id === 'sword' && weaponRank(wq) >= 5 ? 12 : 0)) * (1 + bonus('hp'))), armor: armor + hero.armor + (relic.armor ?? 0), dmg: w.dmg! * weaponPower(w.id as WeaponId, wq) * (1 + dmgBonus) * hero.damage * (1 + bonus('attack')), period: w.period! * (1 - p.attr.dex * 0.01) / (hero.rate * setRate * (1 + bonus('rate'))),
-    arrowSpeed: w.speed! * (1 + as * 0.02 + bonus('arrow')), range, crit: Math.min(0.3, crit + bonus('crit') + (w.id === 'bow' && weaponRank(wq) === 14 ? .05 : 0)), moveMul: Math.min(1.15, 1 + ms * 0.02 + bonus('speed')) * hero.move,
+    maxHp: Math.round((hp + collectionHp(p) + hero.hp) * (1 + bonus('hp'))), armor: armor + hero.armor + (relic.armor ?? 0), dmg: w.dmg! * weaponPower(w.id as WeaponId, wq) * (1 + dmgBonus) * hero.damage * (1 + bonus('attack')), period: w.period! * (1 - p.attr.dex * 0.01) / (hero.rate * setRate * (1 + bonus('rate')) * weaponTempo(w.id as WeaponId, wq)),
+    arrowSpeed: w.speed! * (1 + as * 0.02 + bonus('arrow')), range, crit: Math.max(0, Math.min(0.3, crit + bonus('crit') + (w.id === 'bow' && weaponRank(wq) === 14 || w.id === 'sword' && weaponRank(wq) >= 3 ? .05 : w.id === 'demon' && weaponRank(wq) >= 3 ? -.05 : 0))), moveMul: Math.min(1.15, 1 + ms * 0.02 + bonus('speed')) * hero.move,
     pierceMove, named, epics, weapon: w.id, weaponRank: weaponRank(wq),
   };
 }
@@ -467,16 +472,19 @@ export const TALENT_RARITIES = {
   rare: { label: 'Редкий', weight: 10 },
   epic: { label: 'Эпический', weight: 4 },
 } as const;
+// Редкость отражает отдачу одного ранга: +4 HP на старте ≈ +3,3% запаса,
+// атака даёт до +2% урона, темп/защита/точность/уворот — около +1%,
+// крит зависит от второй критической характеристики, дальность — от позиции.
 export const TALENTS = {
-  str: { name: 'Атака', step: 2, unit: '% базового урона', rarity: 'common', max: 15, floor: 1 },
-  vit: { name: 'Здоровье', step: 4, unit: ' здоровья', rarity: 'common', max: 15, floor: 1 },
-  dex: { name: 'Темп стрельбы', step: -1, unit: '% к паузе между выстрелами', rarity: 'common', max: 15, floor: 1 },
+  str: { name: 'Атака', step: 2, unit: '% базового урона', rarity: 'rare', max: 15, floor: 1 },
+  vit: { name: 'Здоровье', step: 4, unit: ' здоровья', rarity: 'epic', max: 15, floor: 1 },
+  dex: { name: 'Темп стрельбы', step: -1, unit: '% к паузе между выстрелами', rarity: 'uncommon', max: 15, floor: 1 },
   guard: { name: 'Защита', step: 1, unit: ' брони', rarity: 'uncommon', max: 10, floor: 3 },
-  aim: { name: 'Шанс крита', step: 0.5, unit: ' п. п. шанса крита', rarity: 'rare', max: 10, floor: 5 },
-  reach: { name: 'Дальность', step: 0.08, unit: ' клетки дальности', rarity: 'epic', max: 10, floor: 7 },
+  aim: { name: 'Шанс крита', step: 0.5, unit: ' п. п. шанса крита', rarity: 'common', max: 10, floor: 5 },
+  reach: { name: 'Дальность', step: 0.08, unit: ' клетки дальности', rarity: 'common', max: 10, floor: 7 },
   accuracy: { name: 'Точность', step: 1, unit: ' п. п. точности', rarity: 'uncommon', max: 8, floor: 3 },
-  dodge: { name: 'Уворот', step: 0.8, unit: ' п. п. уворота', rarity: 'rare', max: 10, floor: 5 },
-  impact: { name: 'Сила крита', step: 4, unit: ' п. п. урона крита', rarity: 'rare', max: 10, floor: 7 },
+  dodge: { name: 'Уворот', step: 0.8, unit: ' п. п. уворота', rarity: 'uncommon', max: 10, floor: 5 },
+  impact: { name: 'Сила крита', step: 4, unit: ' п. п. урона крита', rarity: 'common', max: 10, floor: 7 },
 } as const;
 export type Talent = keyof typeof TALENTS;
 export const TALENT_IDS = Object.keys(TALENTS) as Talent[];
@@ -530,7 +538,7 @@ function rollProps(slot: Slot, n: number, have: PropKey[] = []) {
 export function genItem(p: Profile, row: keyof typeof QROWS, quality = rollQ(row), biome?: Biome): Item {
   const q = quality; const slot = pick(SLOTS); const base = pick(BASES.filter((b) => b.slot === slot));
   const item = mkItem(p, base.id, q, rollProps(slot, q === 0 ? 0 : q === 1 ? 1 : 2));
-  if (q >= 2) {
+  if (q >= 2 && slot !== 'weapon') {
     const focus = biome && BIOMES[biome].set;
     item.set = focus && rnd() < 0.55 ? focus : pick(SET_IDS);
     if (item.cond) item.epic = setEpic(item.set);
@@ -784,7 +792,7 @@ export function compareGearByRarity(a: Item, b: Item): number {
 }
 
 const canSpendFusionCopy = (item: Item) => !item.sharp && !item.temper && !item.crafted;
-const fusionKey = (item: Item) => JSON.stringify([item.base, item.q, item.named, item.set]);
+const fusionKey = (item: Item) => JSON.stringify([item.base, item.q, item.named, weaponOf(item.base) ? undefined : item.set]);
 
 export function fusionCopies(p: Profile, item: Item): Item[] {
   const key = fusionKey(item);
@@ -829,6 +837,7 @@ export function fuseItem(p: Profile, id: string, copyIds: readonly string[]): { 
 function upgradeFusionItem(p: Profile, item: Item) {
   bindRng(p);
   item.q = nextItemQuality(item)!;
+  if (weaponOf(item.base)) delete item.set;
   item.props = rollProps(baseOf(item.base).slot, item.q === 1 ? 1 : 2, item.props);
   if (item.q >= 3) {
     item.cond = true;

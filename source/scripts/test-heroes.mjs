@@ -31,7 +31,7 @@ test('Карточка оружия: порядок редкостей, эффе
   ]);
   assert.deepEqual(rows[2].effects, ['Второе случайное свойство для этого слота.', 'Заряженная стрела пробивает цель.']);
   assert.match(rows[3].effects[0], /Случайный условный/);
-  assert.match(rows.at(-1).effects[0], /Крит заряженной стрелы повышает атаку/);
+  assert.match(rows.at(-1).effects[0], /Шанс крита растёт с расстоянием/);
   const max = game.itemRarityChecklist({ ...item, q: 15 });
   assert.equal(max.at(-1).status, 'current');
   assert.ok(max.slice(0, -1).every(({ status }) => status === 'open'));
@@ -227,16 +227,21 @@ test('Розыгрыш талантов учитывает редкость, п�
   assert.deepEqual(game.talentPool(p).map(({ id }) => id), ['str', 'vit', 'dex']);
   p.maxHorizon = 7;
   const pool = game.talentPool(p);
-  assert.deepEqual(pool.map(({ weight }) => weight), [50, 50, 50, 25, 10, 4, 25, 10, 10]);
-  for (const [ticket, expected] of [[49, 'str'], [50, 'vit'], [149, 'dex'], [150, 'guard'], [175, 'aim'], [185, 'reach'], [189, 'accuracy'], [214, 'dodge'], [224, 'impact']]) {
+  assert.deepEqual(pool.map(({ weight }) => weight), [10, 4, 25, 25, 50, 50, 25, 25, 50]);
+  const total = pool.reduce((sum, { weight }) => sum + weight, 0);
+  const rollFor = (id) => {
+    const i = pool.findIndex((entry) => entry.id === id);
+    return (pool.slice(0, i).reduce((sum, { weight }) => sum + weight, 0) + .5) / total;
+  };
+  for (const { id: expected } of pool) {
     const copy = importProfile(JSON.stringify(p));
-    assert.deepEqual(game.trainTalent(copy, () => (ticket + 0.5) / 234), { id: expected });
+    assert.deepEqual(game.trainTalent(copy, () => rollFor(expected)), { id: expected });
     assert.equal(copy.coins, 815);
     assert.deepEqual(copy.attr, { ...p.attr, [expected]: p.attr[expected] + 1 });
     assert.ok(game.talentPrice(copy) > 185);
   }
   const before = game.heroStats(p);
-  for (const [id, roll] of [['guard', 160 / 234], ['aim', 180 / 234], ['reach', 187 / 234]]) assert.deepEqual(game.trainTalent(p, () => roll), { id });
+  for (const id of ['guard', 'aim', 'reach']) assert.deepEqual(game.trainTalent(p, () => rollFor(id)), { id });
   const after = game.heroStats(p);
   assert.equal(after.armor, before.armor + 1);
   assert.equal(after.crit, before.crit + 0.005);
@@ -816,8 +821,9 @@ test('Комплекты дают пороговые бонусы и не сме
   p.rng = 823591; game.bindRng(p);
   for (const [biome, data] of Object.entries(game.BIOMES)) {
     const items = Array.from({ length: 500 }, () => game.genItem(p, 'boss', 3, biome));
-    assert.ok(items.filter((i) => i.set === data.set).length > 280);
-    for (const i of items) assert.equal(i.epic, { guardian: 'regen', hunter: 'toll', wanderer: 'pierce', shade: 'toll', mirage: 'regen' }[i.set]);
+    const gear = items.filter((i) => !weapons.weaponOf(i.base));
+    assert.ok(gear.filter((i) => i.set === data.set).length / gear.length > .55);
+    for (const i of gear) assert.equal(i.epic, { guardian: 'regen', hunter: 'toll', wanderer: 'pierce', shade: 'toll', mirage: 'regen' }[i.set]);
   }
 });
 
@@ -972,16 +978,17 @@ test('Баланс на всех этажах: уклонение, точнос�
   assert.equal(starter.critPower, 1.5);
   Object.assign(p.attr, { accuracy: 8, dodge: 10, impact: 10 });
   game.SLOTS.forEach((slot, index) => {
-    const item = { ...p.items[0], base: game.BASES.find(b => b.slot === slot).id, id: 'set'+index, set: index < 3 ? 'mirage' : 'shade' };
+    const item = { ...p.items[0], base: game.BASES.find(b => b.slot === slot).id, id: 'set'+index, set: index < 4 ? 'mirage' : 'shade' };
     p.items.push(item); p.equip[slot] = item.id;
   });
   const agile = game.heroStats(p);
-  assert.ok(Math.abs(agile.dodge - .23) < 1e-8);
+  assert.ok(Math.abs(agile.dodge - .19) < 1e-8);
   for (let h = 1; h <= 100; h++) for (const boss of [false, true]) {
     assert.ok(missRate(starter.accuracy, h, boss, false) <= .111);
     assert.ok(missRate(agile.accuracy, h, boss, false) < 1e-8);
-    assert.ok(evadeRate(agile.dodge, h, boss) >= .199 && evadeRate(agile.dodge, h, boss) <= .231);
+    assert.ok(evadeRate(agile.dodge, h, boss) >= .159 && evadeRate(agile.dodge, h, boss) <= .191);
   }
+  p.items.find(i => i.id === 'set1').set = 'shade';
   p.items.find(i => i.id === 'set2').set = 'shade';
   assert.equal(game.heroStats(p).critPower, 2.05);
 });
@@ -1119,8 +1126,10 @@ test('Оружейный каталог: восемь баз, исходные �
   const { WEAPONS, WEAPON_TIERS, weaponPower } = weapons;
   assert.equal(Object.keys(WEAPONS).length, 8);
   assert.deepEqual(Object.values(WEAPONS).map((w) => w.atk), [1, 1.55, .8, 1, 1.2, 1.45, 1.5, 1.5]);
+  assert.deepEqual(Object.values(WEAPONS).map((w) => w.rate), [1, .75, 1.5, 1.15, .95, .85, .67, .75]);
   for (const id of Object.keys(WEAPONS)) {
     const p = newProfile();
+    assert.equal(game.baseOf(id).period, .75 / WEAPONS[id].rate);
     const item = { id: 'weapon', base: id, q: 3, props: ['crit', 'range'], temper: 2, sharp: 4, dust: 0, set: 'hunter' };
     p.items.push(item); p.equip.weapon = item.id;
     assert.ok(game.ascendWeapon(p, item.id)); assert.equal(item.q, 3);
@@ -1131,28 +1140,62 @@ test('Оружейный каталог: восемь баз, исходные �
       assert.equal(item.q, q); assert.equal(p.dust, dust - cost.dust);
     }
     assert.equal(game.nextItemQuality(item), undefined);
-    assert.ok(weaponPower(id, item.q) > 1.36 && weaponPower(id, item.q) < 1.51);
+    const expected = 1.05 ** 2 * (1 + WEAPONS[id].titan) * 1.10 ** 2 * (id === 'demon' ? 1.18 : 1);
+    assert.ok(Math.abs(weaponPower(id, item.q) - expected) < 1e-12);
     const restored = importProfile(JSON.stringify(p));
     assert.equal(game.heroStats(restored).weapon, id);
     assert.equal(game.heroStats(restored).weaponRank, 14);
-    assert.deepEqual([item.sharp, item.temper, item.props, item.set], [4, 2, ['crit', 'range'], 'hunter']);
+    assert.deepEqual([item.sharp, item.temper, item.props, item.set], [4, 2, ['crit', 'range'], undefined]);
   }
   assert.equal(game.nextItemQuality({ base: 'jacket', q: 3 }), 4);
   assert.equal(game.nextItemQuality({ base: 'bow', named: 'trophy', q: 4 }), 5);
 });
 
-test('Сила бури заряжает каждый третий выстрел, посох наводится, меч меняет стойку', () => {
+test('Арбалет расходует заряд, посох наводится, копьё и меч меняют поведение с редкостью', () => {
   function fire(weapon, weaponRank = 0, still = 0) {
     const t = { ...enemy('salt', 7.8, 6), id: 1, hp: 50, max: 50 };
     const { eng } = arena(t, 6, 6);
     eng.hero.still = still; eng.hero.hp = eng.hero.max = 100;
     Object.assign(eng, { stats: { weapon, weaponRank, dmg: 30, crit: 0, arrowSpeed: 12 }, arrows: [], perks: new Set(), ability: { volley: () => 0 }, roomClock: 2 });
-    for (let i = 0; i < 3; i++) eng.fire(t);
+    eng.fire(t);
+    if (weapon === 'crossbow') eng.arsenal.charge = weapons.CROSSBOW_CHARGE_TIME;
+    eng.fire(t); eng.fire(t);
     return eng.arrows;
   }
   const bolts = fire('crossbow', 2);
-  assert.deepEqual(bolts.map((a) => [a.dmg, a.pierce]), [[30, 0], [30, 0], [60, 1]]);
+  assert.deepEqual(bolts.map((a) => [a.dmg, a.pierce]), [[30, 0], [60, 1], [30, 0]]);
   assert.ok(fire('staff').every((a) => a.homing));
-  assert.ok(fire('spear', 5).every((a) => a.bounce === 2));
+  assert.ok(fire('spear').every((a) => a.passesCover));
+  assert.ok(fire('spear', 5).every((a) => a.bounce === 2 && !a.passesCover));
+  assert.ok(fire('sword', 0).every((a) => a.dmg === 36));
+  assert.ok(fire('sword', 0, 1).every((a) => a.dmg === 39));
   assert.ok(fire('sword', 1, 1).every((a) => a.melee && a.pierce === 1));
+});
+
+
+test('Оружие не входит в комплекты: добыча, экипировка, слияние и старый поход', () => {
+  const p = newProfile();
+  const bow = p.items[0], jacket = p.items[1];
+  Object.assign(bow, { set: 'hunter', q: 3, cond: true, epic: 'toll' });
+  jacket.set = 'hunter';
+  const copy = { ...bow, id: 'copy', set: 'guardian' };
+  p.items.push(copy);
+  assert.deepEqual(game.equippedSets(p), { hunter: 1 });
+  assert.deepEqual(game.fusionCopies(p, bow).map(({ id }) => id), ['copy']);
+  const reward = { ...emptyReward(), items: [{ ...bow, id: 'reward' }] };
+  p.run = { roll: { r: reward, vis: [] }, total: reward, pending: [{ roll: { r: reward } }] };
+  const saved = importProfile(JSON.stringify(p));
+  for (const item of [saved.items[0], saved.items[2], saved.run.roll.r.items[0], saved.run.total.items[0], saved.run.pending[0].roll.r.items[0]]) {
+    assert.equal(item.set, undefined);
+    assert.equal(item.epic, 'toll');
+  }
+  assert.equal(saved.items[1].set, 'hunter');
+  importProfile(JSON.stringify(newProfile()));
+  let weaponDrops = 0, setDrops = 0;
+  for (let i = 0; i < 200; i++) {
+    const item = game.genItem(p, 'boss', 3, 'salt');
+    if (weapons.weaponOf(item.base)) { weaponDrops++; assert.equal(item.set, undefined); }
+    else { setDrops++; assert.ok(item.set); }
+  }
+  assert.ok(weaponDrops > 0 && setDrops > 0);
 });

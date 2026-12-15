@@ -63,7 +63,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   /** Снимок на границе комнаты: приёмы, здоровье и предопределённый дроп. */
   const snap = (n: number, cleared: boolean) => {
     if (training) return; const e = eng.current!;
-    p.run = { combatVersion: legacyCombat ? undefined : 2, schoolBuild, hero: build, h: horizon, route, seed, junction: junction.current, pending: pending.current, inv: e.hero.inv, flaskUsed: e.flaskUsed, wallKills: e.wallKills, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, flask: e.flask, roll: cleared || (n === 6 && junction.current !== 'elite') ? null : roll.current, total: resume?.total ?? emptyReward() };
+    p.run = { combatVersion: legacyCombat ? undefined : 2, schoolBuild, hero: build, h: horizon, route, seed, junction: junction.current, pending: pending.current, inv: e.hero.inv, flaskUsed: e.flaskUsed, wallKills: e.wallKills, weaponProgress: e.weaponProgress, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, flask: e.flask, roll: cleared || (n === 6 && junction.current !== 'elite') ? null : roll.current, total: resume?.total ?? emptyReward() };
     saveProfile(p);
   };
   const startRoom = (spec: RoomSpec, saved?: Roll | null) => {
@@ -132,6 +132,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
     e.markDmg = schoolBuild.id === 'mark' ? e.schoolPow : 0;
     e.trail = p.trail; e.skin = skinOf(p.trail); { const en = ENGRAVINGS.find((x) => x.id === p.engraving); e.engr = en ? { c: en.c, rune: en.rune } : null; } eng.current = e;
     if (resume && !training) {
+      e.weaponProgress = resume.weaponProgress;
       for (const id of resume.perks) e.addPerk(id);
       e.hero.max = resume.max; e.hero.hp = resume.hp; e.flask = resume.flask;
       e.hero.inv = resume.inv ?? 0; e.flaskUsed = resume.flaskUsed ?? false; e.wallKills = resume.wallKills ?? 0;
@@ -164,6 +165,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
 
   const retryTraining = () => {
     const e = eng.current!;
+    e.weaponProgress = undefined;
     e.hero.hp = e.hero.max; e.hero.dead = false; e.hero.inv = 0; e.hero.flaskCd = 0; e.flask = 1; e.dmgBy = {};
     setOv({ k: 'none' }); startRoom(room(9));
   };
