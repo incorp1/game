@@ -9,7 +9,7 @@ import { HEROES, heroBuild, heroEffect, readHeroBuild } from './heroes';
 import { useEffect, useRef, useState } from 'react';
 import { Engine, H, W, ROWS, setRows, PERKS, PERK_RARITY, ATTACK_NAMES, LESSONS, makeRoom, NODE_KINDS, perkOptions, type Hud, type RoomSpec } from './engine';
 import { sfx, unlockAudio } from './sfx';
-import { rollRoom, finishFloor, biomeOf, BIOMES, lawsOf, LAWS, contractEvent, schoolPower, SCHOOLS, type Roll, heroStats, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward, type RunSave, type PendingRoom, routeUnlocked, floorLoot, type Biome } from './model';
+import { rollRoom, finishFloor, biomeOf, BIOMES, lawsOf, LAWS, schoolPower, SCHOOLS, type Roll, heroStats, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward, type RunSave, type PendingRoom, routeUnlocked, floorLoot } from './model';
 import { skinOf, ENGRAVINGS } from './model';
 import { milestones, collectNotices } from './notices';
 
@@ -20,7 +20,7 @@ type Overlay =
 
 const NODE_LABEL: Record<string, string> = { fight: 'Бой', elite: 'Элита', rest: 'Отдых', boss: 'Босс' };
 
-export default function Run({ profile, training, trainingHorizon, resume, onExit, onTrain, onHunt }: { profile: Profile; training: boolean; trainingHorizon?: number; resume?: RunSave | null; onExit: (p: Profile) => void; onTrain: (h: number) => void; onHunt: (p: Profile, b: Biome) => void }) {
+export default function Run({ profile, training, trainingHorizon, resume, onExit, onTrain }: { profile: Profile; training: boolean; trainingHorizon?: number; resume?: RunSave | null; onExit: (p: Profile) => void; onTrain: (h: number) => void }) {
   const cv = useRef<HTMLCanvasElement>(null);
   const eng = useRef<Engine | null>(null);
   const [node, setNode] = useState(training ? 9 : resume?.node ?? 1);
@@ -64,7 +64,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   /** Снимок на границе комнаты: приёмы, здоровье и предопределённый дроп. */
   const snap = (n: number, cleared: boolean) => {
     if (training) return; const e = eng.current!;
-    p.run = { combatVersion: legacyCombat ? undefined : 2, schoolBuild, hero: build, h: horizon, route, seed, junction: junction.current, pending: pending.current, inv: e.hero.inv, flaskUsed: e.flaskUsed, wallKills: e.wallKills, weaponProgress: e.weaponProgress, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, potionRegen: e.potionRegen.map((effect) => ({ ...effect })), roll: cleared || (n === 6 && junction.current !== 'elite') ? null : roll.current, total: resume?.total ?? emptyReward() };
+    p.run = { combatVersion: legacyCombat ? undefined : 2, schoolBuild, hero: build, h: horizon, route, seed, junction: junction.current, pending: pending.current, inv: e.hero.inv, weaponProgress: e.weaponProgress, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, potionRegen: e.potionRegen.map((effect) => ({ ...effect })), roll: cleared || (n === 6 && junction.current !== 'elite') ? null : roll.current, total: resume?.total ?? emptyReward() };
     saveProfile(p);
   };
   const startRoom = (spec: RoomSpec, saved?: Roll | null) => {
@@ -113,9 +113,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
         const reward = finishFloor(p, encounter, kills, build.id, horizon);
         if (!reward) return;
         p.stats.wins++; if (p.sound) sfx('win');
-        const seenBefore = !!p.flags[B.seen]; p.flags[B.seen] = true;
-        const cn = contractEvent(p, { wallKills: e.wallKills, boss: biome, seenBefore, flaskUsed: e.flaskUsed });
-        if (cn) reward.notes.push(cn);
+        p.flags[B.seen] = true;
         collectNotices(p, previous); saveProfile(p);
         setTotal(reward); setOv({ k: 'end', win: true });
       },
@@ -136,7 +134,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
       e.weaponProgress = resume.weaponProgress;
       for (const id of taken.current) e.addPerk(id);
       e.hero.max = resume.max; e.hero.hp = resume.hp; e.potionRegen = resume.potionRegen?.map((effect) => ({ ...effect })) ?? [];
-      e.hero.inv = resume.inv ?? 0; e.flaskUsed = resume.flaskUsed ?? false; e.wallKills = resume.wallKills ?? 0;
+      e.hero.inv = resume.inv ?? 0;
       e.heal(0);
       if (resume.cleared) { nextOverlay(resume.node); }
       else if (resume.node === 6 && junction.current !== 'elite') setOv({ k: junction.current === 'rest' ? 'rest' : 'junction' });
@@ -335,7 +333,6 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
               <details className="battle-result-details">
                 <summary>Подробнее о бое</summary>
                 <p>Больше всего урона: {worst()}</p>
-                <button className="btn-sec w-full" onClick={() => onHunt(p, biome)}>Охота за трофеем</button>
               </details>
             </section>}
             {ov.k === 'end' && (training || !ov.win) && (<>
@@ -351,7 +348,6 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
               <details className="mt-3 border-t border-[#3a3440] text-xs text-[#cbbdaf]">
                 <summary className="flex min-h-11 cursor-pointer items-center gap-2 font-semibold"><span aria-hidden="true">＋</span> Подробнее о бое</summary>
                 <p className="mt-1">Больше всего урона: {worst()}</p>
-                {!training && <button className="btn-sec mt-2 w-full" onClick={() => onHunt(p, biome)}>Охота за трофеем</button>}
               </details>
             </>)}
           </div>

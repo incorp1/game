@@ -19,8 +19,8 @@ import './talents.css';
 import { ArrowDownWideNarrow, ChevronLeft, ChevronRight, Clock3, Wind, Zap, Crosshair, Gift, Grid2X2, Heart, Layers, Lock, Shield, Sparkles, Swords, TriangleAlert, X } from 'lucide-react';
 import { useState } from 'react';
 import {
-  ROUTES, routeUnlocked, TROPHY_DROP, TROPHY_GUARANTEE, trophyOwned, GEAR_SETS, equippedSets, ROUTE_BOSS_BONUS, type Biome, type Route,  BASES, SLOTS, SLOT_NAMES, SLOT_PROPS, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
-  reforgeItem, REFORGE_COST, setInscription, NAMED_FX, SCHOOLS, SCHOOL_IDS, schoolPower, BOOK_STUDY, SUPPLY_COST, SEAL_FLOOR, CONTRACTS, lawsOf, LAWS, isAtlas, floorLoot, gearQualityWeights, type School, buyScroll, buySeal, temper, temperCost, fuseItem, previewFusion, fuseAllItems, fusionCopies, fusionRecipes, compareGearByRarity, disassemble, dustValue, DUST_CHANCE,
+  ROUTES, routeUnlocked, GEAR_SETS, equippedSets, ROUTE_BOSS_BONUS, type Biome, type Route,  BASES, SLOTS, SLOT_NAMES, SLOT_PROPS, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
+  reforgeItem, REFORGE_COST, setInscription, NAMED_FX, SCHOOLS, SCHOOL_IDS, schoolPower, BOOK_STUDY, SUPPLY_COST, SEAL_FLOOR, lawsOf, LAWS, isAtlas, floorLoot, gearQualityWeights, type School, buyScroll, buySeal, temper, temperCost, fuseItem, previewFusion, fuseAllItems, fusionCopies, fusionRecipes, compareGearByRarity, disassemble, dustValue, DUST_CHANCE,
   sharpInfo, sharpen, bookUpgrade, bookUpgradeCost, bookBind, setBranch, notch, NOTCH, TALENTS, TALENT_IDS, TALENT_RARITIES, talentPrice, talentBonus, talentFloor, talentPool, trainTalent, type Talent,
   saveProfile, importProfile, newProfile, replaceProfile, biomeOf, BIOMES, MAX_OPEN_HORIZON, type Profile, type Item, type PropKey, type Err, type Slot,
 } from './model';
@@ -77,12 +77,12 @@ const Title = ({ children, right }: { children: React.ReactNode; right?: React.R
   <div className="mb-1.5 flex items-center justify-between"><h2 className="font-display text-[15px]">{children}</h2>{right && <span className="text-[11px] text-[#a59d92]">{right}</span>}</div>;
 
 type Start = (training: boolean, resume?: boolean, horizon?: number) => void;
-export default function Camp({ profile, onStart, hunt }: { profile: Profile; onStart: Start; hunt?: Biome }) {
+export default function Camp({ profile, onStart }: { profile: Profile; onStart: Start }) {
   const [pwa, setPwa] = useState<PwaState>({ offline: false, update: false });
   useEffect(() => subscribePwa(setPwa), []);
   const [shopPage, setShopPage] = useState<'chest' | 'skins'>('chest');
   const [gearPreview] = useState(() => window.location.hash === '#gear-card');
-  const [tab, setTab] = useState<Tab>(hunt ? 'bestiary' : gearPreview ? 'gear' : 'run');
+  const [tab, setTab] = useState<Tab>(gearPreview ? 'gear' : 'run');
   const [avatarPage, setAvatarPage] = useState<'training' | 'settings' | 'notices' | null>(null);
   const [, force] = useState(0);
   const [msg, setMsg] = useState('');
@@ -208,7 +208,7 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
           <SupplyShop p={p} act={act} />
           {shopPage === 'chest' ? <HeroShop p={p} act={act} onHeroes={() => { openTab('hero'); }} /> : <SkinShop p={p} act={act} />}
         </>}
-        {tab === 'bestiary' && <BestiaryTab p={p} onStart={onStart} hunt={hunt} />}
+        {tab === 'bestiary' && <BestiaryTab p={p} onStart={onStart} />}
       </main>
       {msg && <div className="pointer-events-none absolute left-1/2 top-12 z-50 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#27232b]/95 px-3 py-1 text-[11.5px] font-semibold shadow ring-1 ring-[#3a3440]">{msg}</div>}
       <nav className="camp-nav grid grid-cols-5 border-t border-[#2a2530] bg-[#17141a] px-1">
@@ -285,7 +285,6 @@ function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
       {laws.length > 0 && <div className="expedition-laws game-info-row"><span>{laws.map((id) => LAWS[id].name).join(' · ')}</span><GameTip label="Как действуют законы этажа">{laws.map((id) => <p key={id}><b>{LAWS[id].name}:</b> {LAWS[id].desc}</p>)}</GameTip></div>}
       <button className={saved ? 'btn-sec w-full' : 'btn-primary w-full'} onClick={startNew}>{saved ? 'Начать новый поход' : 'В бой'}</button>
     </section>
-    <details className="rounded-lg border border-[#443941] bg-[#211d23] px-3"><summary className="game-disclosure text-sm font-semibold"><span>Цели похода</span></summary><div className="space-y-2 pb-3"><ContractCard p={p} act={act} /><TrophyGuide p={p} biome={area} /></div></details>
     {p.lastLesson && LESSONS[p.lastLesson] && <Card><div className="game-info-row text-xs text-[#e9beb1]"><b>Совет после боя</b><GameTip label="Совет после боя">{LESSONS[p.lastLesson]}</GameTip></div></Card>}
   </>;
 }
@@ -842,24 +841,6 @@ function SchoolTab({ p, act }: { p: Profile; act: Act }) {
   </>);
 }
 
-function ContractCard({ p, act }: { p: Profile; act: Act }) {
-  return (
-    <Card>
-      <Title right={`выполнено: ${p.records}`}>Задания</Title>
-      <div className="space-y-1">
-        {CONTRACTS.map((k) => (
-          <button key={k.id} onClick={() => act(() => { p.contract = p.contract === k.id ? null : k.id; p.cProg = { biomes: [], school: p.school }; return null; }, p.contract === k.id ? 'Задание отменено' : 'Задание взято')}
-            className={`w-full rounded-md p-1.5 text-left ${p.contract === k.id ? 'bg-[#f2b544]/15 ring-1 ring-[#f2b544]' : 'bg-[#27232b]'}`}>
-            <div className="flex items-center gap-1.5 text-[12px] font-semibold"><Ico n={{ noPotion: 'potion', wall: 'tab-bestiary', twoBiomes: 'tab-school' }[k.id as string] ?? 'tab-run'} s={18} />{k.name}{p.contract === k.id && k.id === 'twoBiomes' ? ` · ${p.cProg.biomes.length}/2` : ''}</div>
-            {p.contract === k.id && <div className="pl-6 text-[10.5px] leading-tight text-[#a59d92]">{k.desc}</div>}
-          </button>
-        ))}
-      </div>
-      {p.patterns.length > 0 && <p className="mt-1.5 text-[11px] text-[#e0b070]">Значки: {p.patterns.join(', ')}</p>}
-    </Card>
-  );
-}
-
 function TrainingPanel({ p, act }: { p: Profile; act: Act }) {
   const [result, setResult] = useState<Talent | null>(null);
   const pool = talentPool(p);
@@ -943,20 +924,7 @@ function SettingsPanel({ p, act }: { p: Profile; act: Act }) {
   </>);
 }
 
-function TrophyGuide({ p, biome }: { p: Profile; biome: Biome }) {
-  const b = BIOMES[biome];
-  return <div className="mt-2 space-y-1 rounded border border-[#3a3440] p-2 text-xs text-[#cbbdaf]">
-    <h3 className="font-semibold text-[#f2b544]">Охота: {b.legend}</h3>
-    <p>{b.boss} · {b.name}</p>
-    <p className="text-[#ece6da]">{NAMED_FX[b.named][0][2]}</p>
-    {trophyOwned(p, biome) ? <p className="text-[#a5e4ad]">Трофей получен.</p> : <>
-      <p>Базовый шанс: {TROPHY_DROP.standard * 100}% / {TROPHY_DROP.heroic * 100}% / {TROPHY_DROP.epic * 100}% по сложностям. Растёт с этажом.</p>
-      <p>Гарантия: {Math.min(p[b.pity], TROPHY_GUARANTEE)}/{TROPHY_GUARANTEE} побед над этим боссом.</p>
-    </>}
-  </div>;
-}
-
-function BestiaryTab({ p, onStart, hunt }: { p: Profile; onStart: Start; hunt?: Biome }) {
+function BestiaryTab({ p, onStart }: { p: Profile; onStart: Start }) {
   const [open, setOpen] = useState<string | null>(null);
   const bosses = [
     { k: 'bull', hp: 960, seen: p.flags.seenBull, h: 1, text: [LESSONS.bullCharge, LESSONS.bullStomp] },
@@ -965,10 +933,7 @@ function BestiaryTab({ p, onStart, hunt }: { p: Profile; onStart: Start; hunt?: 
   ];
   const list: [string, number][] = [['salt', 60], ['moth', 45], ['watcher', 90], ['root', 75], ['binder', 60], ['copper', 80]];
   const tip = open && (bosses.find((b) => b.k === open)?.text ?? [LESSONS[open]]);
-  const selected = bosses.find((b) => b.k === open);
   return (<>
-    {hunt && !selected && <TrophyGuide p={p} biome={hunt} />}
-    {selected && <TrophyGuide p={p} biome={biomeOf(selected.h)} />}
     <div className="grid grid-cols-3 gap-1.5">
       {bosses.map((b) => (
         <Card key={b.k} className={`!p-1.5 text-center ${open === b.k ? 'ring-1 ring-[#f2b544]' : ''}`}>
@@ -1003,7 +968,7 @@ function DropTable({ b, depth, route }: { b: Biome; depth: number; route: Route 
     { name: 'Враг', art: 'salt', entries: [['coin', amount(enemy.coins), `До ${pct(enemy.coinChance)} за врага`], ['ore', `≤${pct(enemy.oreChance)}`], ['tab-gear', `≤${pct(enemy.gearChance)}`]], quality: 'enemy' },
     { name: 'Элита', art: { salt: 'watcher', archive: 'root', bronze: 'copper' }[b], entries: [['coin', amount(elite.coins), `${pct(elite.coinChance)} за врага`], ['ore', amount(elite.ore)], ['scroll', pct(elite.scrollChance)], ['page', pct(elite.pageChance)], ['tab-gear', pct(elite.gearChance)]], quality: 'elite' },
     { name: 'Развилка', art: '', entries: [['coin', amount(junction.coins)], ['ore', amount(junction.ore)], ['scroll', pct(junction.scrollChance)], ['tab-gear', pct(junction.gearChance), `${pct(junction.gearChance - junction.epicChance)} редкая · ${pct(junction.epicChance)} эпическая`]] },
-    { name: 'Босс', art: { salt: 'bull', archive: 'mother', bronze: 'bell' }[b], entries: [['coin', amount(boss.coins)], ['ore', amount(boss.ore)], ['dust', amount(boss.dust)], ['page', amount(boss.pages)], ['scroll', pct(boss.scrollChance)], ['tab-gear', boss.extraGearChance > 0 ? '1–2' : '1', `Дополнительная вещь: ${pct(boss.extraGearChance)}`], ['tab-gear', `★ ${pct(boss.trophyChance)}`, `Именной трофей · гарантия на ${TROPHY_GUARANTEE}-ю победу`], ['tab-school', pct(boss.bookChance)]], quality: 'boss' },
+    { name: 'Босс', art: { salt: 'bull', archive: 'mother', bronze: 'bell' }[b], entries: [['coin', amount(boss.coins)], ['ore', amount(boss.ore)], ['dust', amount(boss.dust)], ['page', amount(boss.pages)], ['scroll', pct(boss.scrollChance)], ['tab-gear', boss.extraGearChance > 0 ? '1–2' : '1', `Дополнительная вещь: ${pct(boss.extraGearChance)}`], ['tab-school', pct(boss.bookChance)]], quality: 'boss' },
   ] as const;
   return <div className="floor-loot">
     {rows.map((row) => <section className="floor-loot-row" key={row.name}>

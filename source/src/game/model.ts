@@ -85,8 +85,8 @@ export const skinOwned = (p: Profile, id: string) => id === SKINS[0].id || p.cos
 export const skinFeatOk = (p: Profile, s: Skin) => !s.feat || s.feat.cur(p) >= s.feat.need;
 export const trailOpen = skinOwned;
 export const collectionHp = (p: Profile) => SKINS.reduce((a, s) => a + (s.rar && skinOwned(p, s.id) ? s.rar * 2 : 0), 0);
-import { ROUTE_BOSS_BONUS, TROPHY_DROP, relicDifficulty, type Route, type RunRoute } from './difficulty';
-export { ROUTES, ROUTE_BOSS_BONUS, TROPHY_DROP } from './difficulty';
+import { ROUTE_BOSS_BONUS, relicDifficulty, type Route, type RunRoute } from './difficulty';
+export { ROUTES, ROUTE_BOSS_BONUS } from './difficulty';
 export type { Route } from './difficulty';
 
 export function routeUnlocked(p: Profile, route: Route, depth: number) {
@@ -105,7 +105,7 @@ function recordRouteClear(p: Profile, route: RunRoute, depth: number) {
     if (p.horizon === depth) p.horizon = p.maxHorizon;
   }
 }
-export interface RunSave { weaponProgress?: { swordHits: number; painCrit: number }; combatVersion?: 2; pending?: PendingRoom[]; inv?: number; flaskUsed?: boolean; wallKills?: number; schoolBuild?: { id: School; power: number; branch: string | null }; hero?: HeroBuild; heroFocus?: HeroId; junction?: 'elite' | 'rest'; route?: RunRoute; seed?: number; h: number; node: number; cleared: boolean; perks: string[]; hp: number; max: number; flask?: number; potionRegen?: { left: number; rate: number }[]; roll: Roll | null; total: Reward }
+export interface RunSave { weaponProgress?: { swordHits: number; painCrit: number }; combatVersion?: 2; pending?: PendingRoom[]; inv?: number; schoolBuild?: { id: School; power: number; branch: string | null }; hero?: HeroBuild; heroFocus?: HeroId; junction?: 'elite' | 'rest'; route?: RunRoute; seed?: number; h: number; node: number; cleared: boolean; perks: string[]; hp: number; max: number; flask?: number; potionRegen?: { left: number; rate: number }[]; roll: Roll | null; total: Reward }
 
 export type School = 'mark' | 'echo' | 'watch';
 export const SCHOOL_IDS: School[] = ['mark', 'echo', 'watch'];
@@ -129,13 +129,6 @@ export function schoolPower(p: Profile, s: School) {
   return s === 'mark' ? 48 + 5 * r + 4 * b.notches : s === 'echo' ? 82 + 8 * r + 5 * b.notches : 15 + 3 * r + 2 * b.notches;
 }
 
-export const CONTRACTS = [
-  { id: 'noFlask', name: 'Без зелья', desc: 'Победи знакомого босса, не подбирая зелья за поход.' },
-  { id: 'wall', name: 'Об стену', desc: 'Убей Щитоносца, пока он оглушён после удара о стену.' },
-  { id: 'twoBiomes', name: 'Один навык', desc: 'Победи боссов двух разных глав с одним активным навыком.' },
-];
-const PATTERNS = ['Соляная насечка', 'Корневой узор', 'Бронзовая гравировка', 'Знак мастера', 'Звёздная резьба', 'Печать маяка'];
-
 import { grantRelicDrop, normalizeRelics, relicBonuses, relicFraction, rollRelicDrop, type RelicBonuses, type RelicDrop, type RelicState } from './relics';
 
 export interface Profile extends RelicState {
@@ -146,16 +139,15 @@ export interface Profile extends RelicState {
   legendaryChestMisses?: number;
   heroChestMisses?: Partial<Record<HeroId, number>>;
   coins: number; ore: number; dust: number; scrolls: number; seals: number; pages: number;
-  maxHorizon: number; pityArchive: number;
+  maxHorizon: number;
   items: Item[]; equip: Record<Slot, string | null>; nextId: number;
   horizon: number; bookRank?: number; branch?: string | null; notches?: number;
-  pity: number; sharpFails: Record<string, number>;
+  sharpFails: Record<string, number>;
   route: Route;
   routeClears: Record<Route, number[]>;
   shake: boolean; sound: boolean; chestAnimation: boolean;
   run?: RunSave | null; lastEnc?: string; trail: string; cosmetics: string[];
-  pityBronze: number; books: Record<School, Book>; school: School;
-  contract: string | null; cProg: { biomes: string[]; school: string }; records: number; patterns: string[];
+  books: Record<School, Book>; school: School;
   flags: { gift: boolean; forge: boolean; firstBook: boolean; seenBull: boolean; seenMother?: boolean; seenBell?: boolean };
   stats: { runs: number; wins: number; bossKills: number; kills?: number };
   lastLesson: string;
@@ -201,13 +193,13 @@ function mkItem(p: Profile, base: string, q: number, props: PropKey[] = []): Ite
 export function newProfile(): Profile {
   const p: Profile = {
     v: 1, activeHero: STARTER.id, level: 1, xp: 0, mastery: 0, attr: { str: 0, vit: 0, dex: 0, guard: 0, aim: 0, reach: 0, accuracy: 0, dodge: 0, impact: 0 },
-    coins: 0, ore: 0, dust: 0, scrolls: 0, seals: 0, pages: 0, maxHorizon: 1, pityArchive: 0,
+    coins: 0, ore: 0, dust: 0, scrolls: 0, seals: 0, pages: 0, maxHorizon: 1,
     items: [], equip: { weapon: null, armor: null, boots: null, ring: null, amulet: null }, nextId: 1,
-    horizon: 1, pity: 0, sharpFails: {},
+    horizon: 1, sharpFails: {},
     route: 'standard', routeClears: { standard: [], heroic: [], epic: [] },
-    shake: true, sound: true, chestAnimation: true, trail: '#ece6da', cosmetics: [], run: null, pityBronze: 0,
+    shake: true, sound: true, chestAnimation: true, trail: '#ece6da', cosmetics: [], run: null,
     books: { mark: { rank: 0, branch: null, notches: 0 }, echo: { rank: 0, branch: null, notches: 0 }, watch: { rank: 0, branch: null, notches: 0 } },
-    school: 'mark', contract: null, cProg: { biomes: [], school: 'mark' }, records: 0, patterns: [],
+    school: 'mark',
     flags: { gift: false, forge: false, firstBook: false, seenBull: false },
     stats: { runs: 0, wins: 0, bossKills: 0 }, lastLesson: '',
   };
@@ -233,6 +225,16 @@ export function loadProfile(): Profile {
 }
 function migrate(p: Profile): Profile {
   normalizeRelics(p);
+  for (const key of ['pity', 'pityArchive', 'pityBronze', 'contract', 'cProg', 'records', 'patterns']) {
+    delete (p as unknown as Record<string, unknown>)[key];
+  }
+  for (const roll of [p.run?.roll, ...(p.run?.pending ?? []).map((room) => room.roll)]) {
+    if (!roll || roll.kind !== 'boss') continue;
+    roll.r = withoutBossTrophies(roll.r);
+    const top = roll.r.items.reduce<number | undefined>((max, item) => max === undefined ? item.q : Math.max(max, item.q), undefined);
+    roll.vis = roll.vis.map((drop) => (drop.item ?? 0) >= 4 ? { ...drop, item: top } : drop);
+    delete (roll.eff as Roll['eff'] & { pity?: unknown }).pity;
+  }
   // Убираем только принадлежность к комплекту, уже выпавший эпический эффект сохраняем.
   for (const item of [...p.items, ...(p.run?.roll?.r.items ?? []), ...(p.run?.total?.items ?? []), ...(p.run?.pending ?? []).flatMap(({ roll }) => roll.r.items)]) {
     if (weaponOf(item.base)) delete item.set;
@@ -257,7 +259,8 @@ function migrate(p: Profile): Profile {
   const legacy = p as Profile & { bowStyle?: unknown; takePotion?: unknown; potions?: unknown; respecs?: unknown };
   delete legacy.bowStyle; delete legacy.takePotion; delete legacy.potions; delete legacy.respecs;
   if (p.run) {
-    delete p.run.flask;
+    const oldRun = p.run as RunSave & { flaskUsed?: unknown; wallKills?: unknown };
+    delete oldRun.flask; delete oldRun.flaskUsed; delete oldRun.wallKills;
     if (p.run.potionRegen !== undefined) p.run.potionRegen = Array.isArray(p.run.potionRegen)
       ? p.run.potionRegen.filter((effect) => effect && Number.isFinite(effect.left) && effect.left > 0 && effect.left <= 5 && Number.isFinite(effect.rate) && effect.rate > 0)
       : [];
@@ -323,13 +326,13 @@ const BIOME_ORDER: Biome[] = ['salt', 'archive', 'bronze'];
 export const biomeOf = (h: number): Biome => BIOME_ORDER[Math.floor((h - 1) / 4) % 3];
 export const isAtlas = (h: number) => h > 12;
 export interface BiomeInfo {
-  name: string; boss: string; legend: string; legendSlot: Slot; named: string;
-  set: GearSet; pity: 'pity' | 'pityArchive' | 'pityBronze'; seen: 'seenBull' | 'seenMother' | 'seenBell'; train: number;
+  name: string; boss: string;
+  set: GearSet; seen: 'seenBull' | 'seenMother' | 'seenBell'; train: number;
 }
 export const BIOMES: Record<Biome, BiomeInfo> = {
-  salt: { name: 'Глава 1 · Шахты', boss: 'Варкан, Владыка Солёных Недр', legend: 'Рог-оберег', legendSlot: 'amulet', named: 'Соляной заряд', set: 'guardian', pity: 'pity', seen: 'seenBull', train: 1 },
-  archive: { name: 'Глава 2 · Архив', boss: 'Морвейна, Королева Пепла', legend: 'Кольцо переплёта', legendSlot: 'ring', named: 'Живой переплёт', set: 'hunter', pity: 'pityArchive', seen: 'seenMother', train: 5 },
-  bronze: { name: 'Глава 3 · Колокольня', boss: 'Бронтар, Вестник Раскола', legend: 'Глухая медь', legendSlot: 'weapon', named: 'Глухая медь', set: 'wanderer', pity: 'pityBronze', seen: 'seenBell', train: 9 },
+  salt: { name: 'Глава 1 · Шахты', boss: 'Варкан, Владыка Солёных Недр', set: 'guardian', seen: 'seenBull', train: 1 },
+  archive: { name: 'Глава 2 · Архив', boss: 'Морвейна, Королева Пепла', set: 'hunter', seen: 'seenMother', train: 5 },
+  bronze: { name: 'Глава 3 · Колокольня', boss: 'Бронтар, Вестник Раскола', set: 'wanderer', seen: 'seenBell', train: 9 },
 };
 export const MAX_OPEN_HORIZON = 99;
 
@@ -538,7 +541,6 @@ export function genItem(p: Profile, row: keyof typeof QROWS, quality = rollQ(row
 }
 
 const setEpic = (set: GearSet) => ({ hunter: 'toll', guardian: 'regen', wanderer: 'pierce', shade: 'toll', mirage: 'regen' })[set];
-export const TROPHY_GUARANTEE = 24;
 export interface Reward {
   coins: number; ore: number; scrolls: number; pages: number; dust?: number;
   relicDrops?: RelicDrop[];
@@ -560,7 +562,7 @@ export function mergeReward(a: Reward, b: Reward): Reward {
 export interface DropVis { relic?: RelicDrop; coins: number; ore: number; xp: number; item?: number; extra?: 'scroll' | 'page' | 'dust' | 'mat' | 'potion' }
 export interface Roll {
   enc: string; r: Reward; vis: DropVis[]; biome: Biome; kind: 'fight' | 'elite' | 'boss'; shardRoll?: number; challenge?: true; challengeVersion?: 2;
-  eff: { gift?: boolean; forge?: boolean; firstBook?: boolean; learn?: School; pity?: 'hit' | 'miss' };
+  eff: { gift?: boolean; forge?: boolean; firstBook?: boolean; learn?: School };
 }
 
 /** Предопределяет добычу комнаты на её границе (повторная попытка не перебрасывает). */
@@ -576,7 +578,7 @@ export function floorLoot(depth: number, route: RunRoute = 'standard') {
     elite: { coins: 15 + 31 * t, coinChance: MOB_COIN_CHANCE, ore: 1 + 3 * t, scrollChance: .42 + .32 * t, gearChance: .25 + .35 * t, pageChance: .25 + .36 * t },
     junction: { coins: 20 + 55 * t, ore: 2 + 5 * t, scrollChance: .55 + .33 * t, gearChance: .30 + .47 * t, epicChance: .03 + .27 * t },
     boss: { coins: 70 + 230 * t + bonus.coins, ore: 4 + 13 * t + bonus.ore, dust: 2 + 7 * t + bonus.dust,
-      pages: 1 + 6 * t + bonus.pages, scrollChance: bossScrollChance(depth, route), extraGearChance: .80 * t, trophyChance: TROPHY_DROP[route] + .05 * t, bookChance: .10 + .10 * t },
+      pages: 1 + 6 * t + bonus.pages, scrollChance: bossScrollChance(depth, route), extraGearChance: .80 * t, bookChance: .10 + .10 * t },
   };
 }
 
@@ -621,7 +623,6 @@ export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: nu
     }
     if (!p.flags.forge && !p.run?.pending?.some(({ roll }) => roll.eff.forge)) { eff.forge = true; r.notes.push('Открыты кузница и разбор'); }
   } else {
-    const B = BIOMES[biome];
     r.coins = lootAmount(boss.coins); r.ore = lootAmount(boss.ore);
     r.pages = lootAmount(boss.pages); r.dust = lootAmount(boss.dust);
     r.scrolls += Number(rnd() < boss.scrollChance);
@@ -631,10 +632,6 @@ export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: nu
       const extra = genItem(p, 'boss', rollQ('boss', depth), biome);
       r.items.push(extra); top = Math.max(top, extra.q);
     }
-    if (p[B.pity] >= TROPHY_GUARANTEE - 1 || rnd() < boss.trophyChance) {
-      const lg = mkItem(p, B.legendSlot === 'weapon' ? 'bow' : B.legendSlot, 4, rollProps(B.legendSlot, 2));
-      lg.named = B.named; r.items.push(lg); eff.pity = 'hit'; top = 4; r.notes.push(`Именной трофей: ${B.legend}!`);
-    } else eff.pity = 'miss';
     let learn: School | null = null;
     if (!p.flags.firstBook) { eff.firstBook = true; learn = p.school; }
     else if (rnd() < boss.bookChance) learn = pick(SCHOOL_IDS);
@@ -677,20 +674,20 @@ export function finishFloor(p: Profile, boss: Roll, kills: number, hero: HeroId,
   return total;
 }
 
+function withoutBossTrophies(reward: Reward): Reward {
+  return { ...reward, items: reward.items.filter((item) => item.q < 4), notes: reward.notes.filter((note) => !note.startsWith('Именной трофей:')) };
+}
+
 /** Одной операцией фиксирует награду комнаты в профиле. */
 export function commitRoom(p: Profile, roll: Roll, hero: HeroId, depth = p.horizon): Reward {
   const { eff } = roll;
   // Уникальный номер встречи: повторная загрузка не выдаёт награду ещё раз.
   if (p.lastEnc === roll.enc) return emptyReward(); p.lastEnc = roll.enc;
-  const r = { ...roll.r, notes: [...roll.r.notes] };
+  const r = roll.kind === 'boss' ? withoutBossTrophies(roll.r) : { ...roll.r, notes: [...roll.r.notes] };
   r.heroXp = awardHeroMastery(p, hero, roll.kind, depth);
   delete r.heroShards; delete r.shardHero;
   if (eff.gift) p.flags.gift = true; if (eff.forge) p.flags.forge = true;
   if (eff.firstBook) p.flags.firstBook = true; if (eff.learn && p.books[eff.learn].rank === 0) p.books[eff.learn].rank = 1;
-  if (eff.pity) {
-    const k = BIOMES[roll.biome].pity;
-    p[k] = eff.pity === 'hit' ? 0 : p[k] + 1;
-  }
   if (roll.kind === 'boss') p.stats.bossKills++;
   p.coins += r.coins; p.ore += r.ore; p.scrolls += r.scrolls; p.pages += r.pages; p.dust += r.dust ?? 0;
   if (Array.isArray(r.relicDrops)) for (const drop of r.relicDrops) grantRelicDrop(p, drop);
@@ -720,8 +717,6 @@ export function openHeroChest(p: Profile): { error: string } | { amount: number;
   delete p.heroChestMisses;
   return { id, amount: addChestShards(p, id, amount) };
 }
-
-export function trophyOwned(p: Profile, biome: Biome) { return p.items.some((i) => i.named === BIOMES[biome].named); }
 
 export const REFORGE_COST = { coins: 100, dust: 8 } as const;
 
@@ -976,23 +971,4 @@ export function notch(p: Profile, s: School): Err {
   const cost = NOTCH[b.notches];
   if (p.maxHorizon < cost.floor) return `Мастерство ${b.notches + 1} доступно с этажа ${cost.floor}`;
   const e = pay(p, cost); if (e) return e; b.notches++; return null;
-}
-
-// ——— Задания ———
-export function contractEvent(p: Profile, ev: { boss?: Biome; seenBefore?: boolean; flaskUsed?: boolean; wallKills?: number }): string | null {
-  const c = p.contract; if (!c) return null;
-  let done = false;
-  if (c === 'noFlask' && ev.boss && ev.seenBefore && !ev.flaskUsed) done = true;
-  if (c === 'wall' && (ev.wallKills ?? 0) > 0) done = true;
-  if (c === 'twoBiomes' && ev.boss) {
-    if (p.cProg.school !== p.school) p.cProg = { biomes: [], school: p.school };
-    if (!p.cProg.biomes.includes(ev.boss)) p.cProg.biomes.push(ev.boss);
-    done = p.cProg.biomes.length >= 2;
-  }
-  if (!done) return null;
-  const name = CONTRACTS.find((x) => x.id === c)!.name;
-  p.records++; const pat = PATTERNS[(p.records - 1) % PATTERNS.length];
-  if (!p.patterns.includes(pat)) p.patterns.push(pat);
-  p.contract = null; p.cProg = { biomes: [], school: p.school };
-  return `Задание «${name}» выполнен: выполнено №${p.records}, значок «${pat}»`;
 }

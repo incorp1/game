@@ -249,7 +249,7 @@ export class Engine {
   private waveIdx = 0; private kills = 0; private nextId = 1; private cleared = false; private clearT = 0;
   hero = { regenCd: 0, stopCd: 0, watchCd: 0, echoCd: 0, reloadCd: 0, shotN: 0, frag: false, x: 6, y: 13, vx: 0, vy: 0, hp: 120, max: 120, inv: 0, still: 0, cd: 0, shield: 0, shieldT: 0, run: 0, soleCd: 0, pierceCd: 0, aim: -Math.PI / 2, target: -1, dead: false };
   perks = new Set<string>(); dmgBy: Record<string, number> = {};
-  school: string = 'mark'; schoolPow = 0; laws: Law[] = []; sound = true; flaskUsed = false; wallKills = 0;
+  school: string = 'mark'; schoolPow = 0; laws: Law[] = []; sound = true;
   private tempoReady = false; private tempoCd = 0;
   private charged = false; private zaps: Zap[] = [];
   private parts: { x: number; y: number; vx: number; vy: number; t: number; c: string }[] = [];
@@ -325,7 +325,6 @@ export class Engine {
       if (p.left <= 1e-8) this.potion = null;
       else if (dist(h.x, h.y, p.x, p.y) <= HERO_RADIUS + .35) {
         this.potion = null;
-        this.flaskUsed = true;
         this.potionRegen.push({ left: 5, rate: h.max * .02 });
         this.addFx(h.x, h.y - .8, 'Лечение', '#a5e4ad');
       }
@@ -936,7 +935,6 @@ export class Engine {
     }
     if (e.hp <= 0) {
       this.kills++; if (this.sound) sfx('kill'); this.killFx(e.x, e.y);
-      if (e.type === 'watcher' && e.st === 'stun') this.wallKills++;
       if (this.stats.named.includes('killShield')) this.giveShield(6, 1.5);
       if (this.branch === 'trail' && e.marks > 0) {
         const n = this.enemies.filter((o) => o !== e && o.st !== 'spawn').sort((p, q) => dist(p.x, p.y, e.x, e.y) - dist(q.x, q.y, e.x, e.y))[0];

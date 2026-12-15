@@ -361,7 +361,6 @@ test('Подбор зелья автоматически восстанавли�
   eng.updatePotion(.1);
   assert.equal(eng.hero.hp, 60);
   assert.equal(eng.potion, null);
-  assert.equal(eng.flaskUsed, true);
   eng.updatePotion(2.5);
   assert.equal(eng.hero.hp, 66);
   eng.cleared = true;
@@ -827,23 +826,42 @@ test('Миграция один раз компенсирует материал
   assert.deepEqual([q.ore, q.dust, q.pages], [38, 17, 9]);
 });
 
-test('Маршруты дают заявленные шансы, а гарантия трофея считается по боссу', () => {
-  for (const route of Object.keys(game.TROPHY_DROP)) {
-    const expected = game.floorLoot(16, route).boss;
-    const p = newProfile(); p.rng = 6651; game.bindRng(p);
-    let hits = 0;
-    for (let i = 0; i < 5000; i++) {
-      const r = rollRoom(p, 'boss', 1, 9, 'archive', false, 16, route);
-      for (const key of ['ore', 'dust']) assert.ok(Math.abs(r.r[key] - expected[key]) < 1);
-      hits += Number(r.eff.pity === 'hit');
+test('Боссы не выдают легендарные вещи на любом этаже и сложности', () => {
+  const p = newProfile(); p.rng = 6651; game.bindRng(p);
+  for (const route of ['standard', 'heroic', 'epic', 'ricochet', 'siege']) {
+    for (const [depth, biome] of [[1, 'salt'], [16, 'archive'], [99, 'bronze']]) {
+      const expected = game.floorLoot(depth, route).boss;
+      for (let i = 0; i < 150; i++) {
+        const { r, vis } = rollRoom(p, 'boss', 1, 9, biome, false, depth, route);
+        for (const key of ['ore', 'dust']) assert.ok(Math.abs(r[key] - expected[key]) < 1);
+        assert.ok(r.items.length >= 1 && r.items.length <= 2);
+        assert.ok(r.items.every((item) => item.q <= 3));
+        assert.ok(vis[0].item <= 3);
+      }
     }
-    assert.ok(Math.abs(hits / 5000 - expected.trophyChance) < 0.01);
-    p.pityArchive = 23; p.pity = 9;
-    const r = rollRoom(p, 'boss', 1, 9, 'archive', false, 16, route);
-    assert.ok(r.r.items.some((i) => i.named === game.BIOMES.archive.named));
-    commitRoom(p, r, p.activeHero, 16);
-    assert.deepEqual([p.pityArchive, p.pity], [0, 9]);
   }
+});
+
+test('Старый поход теряет только невыданный трофей, полученная экипировка сохраняется', () => {
+  const p = newProfile(); game.bindRng(p);
+  const boss = rollRoom(p, 'boss', 1, 9, 'salt');
+  const retained = JSON.parse(JSON.stringify(boss.r.items[0]));
+  const owned = { ...JSON.parse(JSON.stringify(p.items[0])), id: 'owned-trophy', q: 4, named: 'Соляной заряд' };
+  p.items.push(owned);
+  boss.r.items.push({ ...owned, id: 'pending-trophy' });
+  boss.r.notes.push('Именной трофей: Рог-оберег!');
+  boss.vis[0].item = 4; boss.eff.pity = 'hit';
+  Object.assign(p, { pity: 23, contract: 'wall', cProg: {}, records: 1, patterns: [], run: { h: 1, node: 9, roll: boss, total: emptyReward() } });
+  const q = restore(p);
+  assert.ok(['pity', 'contract', 'cProg', 'records', 'patterns'].every((key) => !(key in q)));
+  assert.deepEqual(q.items.at(-1), owned);
+  assert.deepEqual(q.run.roll.r.items, [retained]);
+  assert.equal(q.run.roll.vis[0].item, retained.q);
+  assert.ok(!('pity' in q.run.roll.eff));
+  const reward = game.finishFloor(q, q.run.roll, 1, q.activeHero, 1);
+  assert.deepEqual(reward.items, [retained]);
+  assert.deepEqual(q.items.filter((item) => item.q >= 4), [owned]);
+  assert.ok(reward.notes.every((note) => !note.startsWith('Именной трофей:')));
 });
 
 test('Комплекты дают пороговые бонусы и не смешиваются при объединении', () => {
@@ -1094,7 +1112,6 @@ test('Награды босса возрастают, шансы свитка и
     assert.ok(game.bossScrollChance(depth, 'epic') > game.bossScrollChance(depth, 'heroic'));
     assert.ok(game.bossScrollChance(depth, 'heroic') > game.bossScrollChance(depth));
   }
-  assert.deepEqual(routes.map((route) => game.TROPHY_DROP[route]), [.04, .06, .09]);
 });
 
 test('Аура ровно у одного врага, переживает повторный вход, а у босса усиливает здоровье и защиту', () => {
