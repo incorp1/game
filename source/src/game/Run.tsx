@@ -1,7 +1,7 @@
 import { routeName } from './difficulty';
 import { GameTip } from './GameTip';
 import './battle-layout.css';
-import { Award, BookOpen, Coins, Gem, Package, Pause, Pickaxe, ScrollText, Skull, Sparkles, Swords, Trophy } from 'lucide-react';
+import { Award, ArrowDown, ArrowLeftRight, ArrowUpRight, CornerUpRight, Droplet, Flame, Moon, Repeat, Snowflake, Zap, BookOpen, Coins, Gem, Package, Pause, Pickaxe, ScrollText, Skull, Sparkles, Swords, Trophy } from 'lucide-react';
 import * as Popover from '@radix-ui/react-popover';
 import { AbilityIcon } from './AbilityIcon';
 import { RELIC_BY_ID, RELIC_RARITIES, relicFraction } from './relics';
@@ -12,6 +12,8 @@ import { sfx, unlockAudio } from './sfx';
 import { rollRoom, finishFloor, biomeOf, BIOMES, lawsOf, LAWS, schoolPower, SCHOOLS, type Roll, heroStats, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward, type RunSave, type PendingRoom, routeUnlocked, floorLoot } from './model';
 import { skinOf, ENGRAVINGS } from './model';
 import { milestones, collectNotices } from './notices';
+
+const perkGlyphs = { multi: Repeat, ricochet: CornerUpRight, bounce: Repeat, diagonal: ArrowUpRight, side: ArrowLeftRight, rear: ArrowDown, flame: Flame, frost: Snowflake, poison: Droplet, bolt: Zap, dark: Moon, holy: Sparkles };
 
 type Overlay =
   | { k: 'none' } | { k: 'perk'; opts: typeof PERKS } | { k: 'rest' }
@@ -303,12 +305,12 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
               <header className="perk-banner"><Sparkles size={18} aria-hidden="true" /><h2 id="perk-heading" className="font-display">Усиление забега</h2><Sparkles size={18} aria-hidden="true" /></header>
               <p className="perk-instruction">Выбери одно · действует до конца похода</p>
               <div className="perk-cards" style={{ gridTemplateColumns: `repeat(${ov.opts.length || 1}, minmax(0, 1fr))` }}>
-                {ov.opts.map((o) => { const rarity = PERK_RARITY[o.rarity]; return (
+                {ov.opts.map((o) => { const rarity = PERK_RARITY[o.rarity]; const Glyph = o.glyph ? perkGlyphs[o.glyph as keyof typeof perkGlyphs] : undefined; return (
                   <button key={o.id} className="perk-card" data-rarity={o.rarity} onClick={() => {
                     taken.current.add(o.id); eng.current!.addPerk(o.id); setOv({ k: 'none' }); advance(nodeRef.current);
                   }}>
                     <small>{rarity.name}</small><b>{o.name}</b>
-                    <span className="perk-card-emblem" data-emblem={o.role}><AbilityIcon icon={o.icon} /></span>
+                    <span className="perk-card-emblem" data-emblem={o.role}>{Glyph ? <Glyph size={27} color={o.tint ?? rarity.color} aria-hidden="true" /> : <AbilityIcon icon={o.icon} />}</span>
                     <span className="perk-card-desc">{o.desc}</span>
                   </button>
                 ); })}

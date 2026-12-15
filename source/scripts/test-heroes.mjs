@@ -430,6 +430,67 @@ test('Выбор усилений детерминирован, предлага
   assert.deepEqual(perkOptions(new Set(PERKS.map((p) => p.id)), 1), []);
 });
 
+const arrowTarget = (id, x, y, type = 'salt') => ({ id, x, y, type, hp: 1000, max: 1000, st: 'pos', r: .3 });
+const arrowEngine = (perks, enemies = []) => Object.assign(Object.create(Engine.prototype), {
+  perks: new Set(perks), enemies, pillars: [], arrows: [], weaponFollowup: [], darkMarks: [], zaps: [], nova: [],
+  roomClock: 5, stats: { range: 10, arrowSpeed: 20 }, balance: { speed: 1 },
+  attackPower: () => 100, addFx() {}, hitEnemy(e, a) { e.hp -= a.dmg; }, damageEnemy(e, dmg) { e.hp -= dmg; },
+});
+const testArrow = (x, y, vx, vy) => ({ x, y, vx, vy, dmg: 100, dist: 0, hit: new Set(), ranged: 0, pierce: 0 });
+
+test('Рикошет поражает другого врага, не зацикливается и уступает укрытию', () => {
+  const a = arrowTarget(1, 3, 3), b = arrowTarget(2, 3, 5), c = arrowTarget(3, 4, 5);
+  const eng = arrowEngine(['ricochetArrow'], [a, b, c]);
+  eng.arrows.push(testArrow(1, 3, 20, 0));
+  eng.updateArrows(.1); eng.updateArrows(.15); eng.updateArrows(.2);
+  assert.deepEqual([a.hp, b.hp, c.hp, eng.arrows.length], [900, 945, 1000, 0]);
+  a.hp = 1000; b.hp = 1000;
+  eng.enemies = [a, b]; eng.pillars = [{ x: 2, y: 4, w: 2, h: .2 }];
+  eng.arrows.push(testArrow(1, 3, 20, 0)); eng.updateArrows(.1);
+  assert.deepEqual([a.hp, b.hp, eng.arrows.length], [900, 1000, 0]);
+});
+
+test('Отскок отражает стрелу один раз и снижает урон', () => {
+  const eng = arrowEngine([]);
+  eng.arrows.push({ ...testArrow(2, 3, -20, 0), perkBounce: true });
+  eng.updateArrows(.12);
+  assert.ok(eng.arrows[0].vx > 0);
+  assert.equal(eng.arrows[0].dmg, 72);
+  assert.equal(eng.arrows[0].perkBounce, false);
+  eng.pillars = [{ x: 2, y: 2, w: 1, h: 2 }]; eng.updateArrows(.15);
+  assert.equal(eng.arrows.length, 0);
+});
+
+test('Огонь и яд не складываются сами с собой, мороз на боссе не прерывает атаку', () => {
+  const boss = arrowTarget(1, 3, 3, 'bull'); boss.st = 'atk';
+  const eng = arrowEngine(['ember', 'poisonArrow', 'frostArrow'], [boss]);
+  const arrow = { ...testArrow(3, 3, 20, 0), hit: new Set([1]) };
+  eng.applyArrowElements(boss, arrow); eng.applyArrowElements(boss, arrow);
+  assert.equal(boss.hp, 990);
+  assert.deepEqual(boss.burns.map((dot) => dot.remaining), [3, 3]);
+  assert.ok(Math.abs(boss.burns.reduce((dmg, dot) => dmg + dot.damage * dot.remaining, 0) - 92) < 1e-9);
+  assert.equal(eng.movementMultiplier(boss), .88);
+  assert.equal(boss.st, 'atk');
+  eng.roomClock += .46;
+  assert.equal(eng.movementMultiplier(boss), 1);
+});
+
+test('Гроза ограничивает число целей, тьма срабатывает с задержкой, свет не запускает стихии повторно', () => {
+  const [a, b, c, d] = [arrowTarget(1, 3, 3), arrowTarget(2, 3, 4), arrowTarget(3, 3, 2), arrowTarget(4, 5, 3)];
+  const eng = arrowEngine(['boltArrow', 'darkArrow', 'holyArrow'], [a, b, c, d]);
+  const arrow = { ...testArrow(3, 3, 20, 0), hit: new Set([1]) };
+  eng.applyArrowElements(a, arrow); eng.applyArrowElements(a, arrow);
+  assert.deepEqual([a.hp, b.hp, c.hp, d.hp], [981, 977, 977, 1000]);
+  eng.updateDarkMarks(); assert.equal(a.hp, 981);
+  eng.roomClock += 1; eng.updateDarkMarks();
+  assert.deepEqual([a.hp, b.hp, c.hp, d.hp], [937, 933, 933, 1000]);
+  assert.equal(eng.weaponFollowup.length, 2);
+  assert.ok(eng.weaponFollowup.every((ray) => ray.elementalOnly));
+  eng.arrows.push(...eng.weaponFollowup.splice(0)); eng.updateArrows(.1);
+  assert.deepEqual([b.hp, c.hp], [903, 903]);
+  assert.equal(eng.darkMarks.length, 0);
+});
+
 test('Миграция сохраняет героя, ветку, ранг и незаконченный забег', () => {
   const p = newProfile();
   delete p.heroArchive;

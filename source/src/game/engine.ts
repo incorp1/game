@@ -1,3 +1,4 @@
+import { ARROW_TUNING, ELEMENTS, ELEMENT_IDS, ELEMENT_BOOST, ELEMENT_CRIT_CHANCE, ELEMENT_CRIT_POWER, extraArrowPattern, type Element } from './run-arrows';
 import { CROSSBOW_CHARGE_TIME } from './weapons';
 import { combatBalance, type RunRoute } from './difficulty';
 import { HeroAbility, HEROES, HERO_IDS, STARTER, type HeroBuild } from './heroes';
@@ -100,6 +101,10 @@ export interface RoomSpec {
 
 interface Enemy {
   aura?: boolean;
+  elemental?: Partial<Record<Element, number>>;
+  burns?: { id: 'ember' | 'poisonArrow'; next: number; remaining: number; damage: number }[];
+  frostUntil?: number;
+  darkUntil?: number;
   exposedUntil?: number;
   exposureStacks?: number;
   tacticAt?: number;
@@ -110,7 +115,7 @@ interface Enemy {
   shield: number; attacks: number; marks: number; dot: number; dotT: number;
   flash?: number; reverse?: boolean; charges: number; back: boolean; ax: number; ay: number; hitHero: boolean; slow: number; link: number;
 }
-interface Arrow { x: number; y: number; vx: number; vy: number; dist: number; dmg: number; crit: boolean; pierce: number; hit: Set<number>; target: number; ranged: number; heroBonus?: number; chargedShot?: boolean; melee?: boolean; twoHand?: boolean; passesCover?: boolean; bounce?: number; homing?: boolean }
+interface Arrow { x: number; y: number; vx: number; vy: number; dist: number; dmg: number; crit: boolean; pierce: number; hit: Set<number>; target: number; ranged: number; heroBonus?: number; chargedShot?: boolean; melee?: boolean; twoHand?: boolean; passesCover?: boolean; bounce?: number; homing?: boolean; perkBounce?: boolean; ricochet?: boolean; banked?: boolean; elementalOnly?: boolean; maxRange?: number }
 interface Shot { x: number; y: number; vx: number; vy: number; dmg: number; src: string; bounce?: number; ribbon?: boolean }
 interface Hazard { warn?: number; w?: number; h?: number; label?: string; kind: 'arc' | 'circle' | 'ring' | 'rect'; x: number; y: number; r: number; dir: number; half: number; t: number; dmg: number; src: string; echo?: boolean; R?: number; gap?: number; fired?: boolean; threatened?: boolean }
 interface Fx { x: number; y: number; t: number; text: string; color: string; reward?: 'coin' | 'xp' }
@@ -119,7 +124,7 @@ export const PERK_RARITY = {
   common: { name: 'Обычное', color: '#d0c1af' }, rare: { name: 'Редкое', color: '#8fc5f6' }, epic: { name: 'Эпическое', color: '#dcb2f1' },
 };
 type PerkRole = 'attack' | 'defense' | 'utility';
-type Perk = { id: string; name: string; desc: string; rarity: keyof typeof PERK_RARITY; role: PerkRole; icon: number };
+type Perk = { id: string; name: string; desc: string; rarity: keyof typeof PERK_RARITY; role: PerkRole; icon: number; glyph?: string; tint?: string };
 const BASIC_PERK_BONUS = 0.05;
 export const PERKS: Perk[] = [
   { id: 'force', name: 'Сила', desc: `+${BASIC_PERK_BONUS * 100}% к атаке.`, rarity: 'common', role: 'attack', icon: 0 },
@@ -134,18 +139,32 @@ export const PERKS: Perk[] = [
   { id: 'pierce', name: 'Просвет', desc: 'Стрела пробивает врага: следующая цель получает 65% урона.', rarity: 'rare', role: 'attack', icon: 5 },
   { id: 'eye', name: 'Зоркий глаз', desc: '+10 п. п. к шансу крита, общий предел 30%.', rarity: 'rare', role: 'attack', icon: 6 },
   { id: 'hide', name: 'Дублёная кожа', desc: '+24 к максимуму здоровья и +24 HP сразу.', rarity: 'rare', role: 'defense', icon: 7 },
-  { id: 'ember', name: 'Уголь', desc: 'Поджог наносит 36% ATK за 3 с. Повтор не складывается.', rarity: 'rare', role: 'attack', icon: 8 },
+  { id: 'ember', name: 'Огненная стрела', desc: 'Поджог: 38% атаки за 1,5 с.', rarity: 'rare', role: 'attack', icon: 8, glyph: 'flame', tint: ELEMENTS.ember.color },
   { id: 'sole', name: 'Мягкая подошва', desc: 'После 2 клеток пути остановка даёт щит 8 на 1 с. Раз в 4 с.', rarity: 'rare', role: 'defense', icon: 9 },
   { id: 'split', name: 'Раздвоение', desc: 'Две параллельные стрелы по 65% урона. Доп. стрела не запускает навык.', rarity: 'epic', role: 'attack', icon: 10 },
   { id: 'respite', name: 'Передышка', desc: 'После зачистки боевой комнаты восстанавливает 5% от максимума HP.', rarity: 'epic', role: 'defense', icon: 12 },
   { id: 'tempo', name: 'Ответный выстрел', desc: 'После 2 клеток пути первый выстрел сильнее на 30%. Раз в 3 с.', rarity: 'rare', role: 'attack', icon: 14 },
   { id: 'finisher', name: 'Последняя стрела', desc: '+40% к урону стрел по обычным врагам и элите ниже 30% HP. На боссов не действует.', rarity: 'rare', role: 'attack', icon: 15 },
+  { id: 'multishot', name: 'Мультивыстрел', desc: 'Следом в цель летит стрела на 38% урона.', rarity: 'epic', role: 'attack', icon: 10, glyph: 'multi' },
+  { id: 'ricochetArrow', name: 'Рикошет', desc: 'После попадания стрела бьёт соседнего врага на 55%.', rarity: 'rare', role: 'attack', icon: 10, glyph: 'ricochet' },
+  { id: 'wallBounce', name: 'Отскок', desc: 'Один отскок от стены или укрытия: 72% урона.', rarity: 'rare', role: 'attack', icon: 5, glyph: 'bounce' },
+  { id: 'diagonalArrow', name: 'Диагональная стрела', desc: 'Две стрелы под 45° по 42% урона.', rarity: 'rare', role: 'attack', icon: 10, glyph: 'diagonal' },
+  { id: 'sideArrow', name: 'Боковая стрела', desc: 'Две стрелы в стороны по 50% урона.', rarity: 'common', role: 'attack', icon: 10, glyph: 'side' },
+  { id: 'rearArrow', name: 'Задняя стрела', desc: 'Стрела назад на 55% урона.', rarity: 'common', role: 'attack', icon: 5, glyph: 'rear' },
+  { id: 'frostArrow', name: 'Ледяная стрела', desc: '10% атаки и мороз на 0,65 с. Боссов лишь замедляет.', rarity: 'rare', role: 'attack', icon: 8, glyph: 'frost', tint: ELEMENTS.frostArrow.color },
+  { id: 'poisonArrow', name: 'Ядовитая стрела', desc: 'Яд: 54% атаки за 4,5 с.', rarity: 'common', role: 'attack', icon: 8, glyph: 'poison', tint: ELEMENTS.poisonArrow.color },
+  { id: 'boltArrow', name: 'Грозовая стрела', desc: '19% атаки цели и по 23% двум соседям.', rarity: 'rare', role: 'attack', icon: 8, glyph: 'bolt', tint: ELEMENTS.boltArrow.color },
+  { id: 'darkArrow', name: 'Стрела тьмы', desc: 'Через 1 с метка взрывается на 44% атаки по области.', rarity: 'epic', role: 'attack', icon: 8, glyph: 'dark', tint: ELEMENTS.darkArrow.color },
+  { id: 'holyArrow', name: 'Светлая стрела', desc: 'Два пробивающих луча в стороны по 30% атаки.', rarity: 'rare', role: 'attack', icon: 8, glyph: 'holy', tint: ELEMENTS.holyArrow.color },
+  { id: 'elementBoost', name: 'Сила стихий', desc: '+30% урона стихиями, кроме света.', rarity: 'rare', role: 'attack', icon: 8, glyph: 'holy' },
+  { id: 'elementCrit', name: 'Взрыв стихий', desc: 'Стихии, кроме света: 15% шанс нанести ×1,5 урона.', rarity: 'epic', role: 'attack', icon: 8, glyph: 'bolt' },
   { id: 'resolve', name: 'Стойкость', desc: 'При здоровье ниже 40% входящий урон снижается на 20%.', rarity: 'rare', role: 'defense', icon: 2 },
 ];
 
 export function perkOptions(taken: Set<string>, seed: number, node = 2) {
   const random = rng(seed);
-  const pool = PERKS.filter((p) => !taken.has(p.id));
+  const hasElement = ELEMENT_IDS.some((id) => id !== 'holyArrow' && taken.has(id));
+  const pool = PERKS.filter((p) => !taken.has(p.id) && (hasElement || !['elementBoost', 'elementCrit'].includes(p.id)));
   const epicChance = node >= 6 ? .48 : node >= 3 ? .30 : .14;
   const rareChance = node >= 5 ? .39 : .34;
   const pick = (choices: Perk[]) => {
@@ -167,7 +186,7 @@ export function perkOptions(taken: Set<string>, seed: number, node = 2) {
 }
 
 export interface Hud { hp: number; max: number; shield: number; potionRegen: boolean; alive: number; ability?: { charge: number; active: boolean }; boss?: { hp: number; max: number } }
-export interface Zap { x1: number; y1: number; x2: number; y2: number; t: number }
+export interface Zap { color?: string; x1: number; y1: number; x2: number; y2: number; t: number }
 export interface EngineCb { onClear: (kills: number) => void; onDeath: (src: string) => void; onHud: (h: Hud) => void }
 
 const dist = (ax: number, ay: number, bx: number, by: number) => Math.hypot(ax - bx, ay - by);
@@ -348,7 +367,7 @@ export class Engine {
     this.ability.reset();
     this.prepareAura(spec);
     this.spec = spec; this.contactCd = 0; this.hudLast = undefined; this.roomRandom = rng(spec.seed ?? 1); this.aimEnemy = null; this.aimReady = false; this.shakeT = 0; this.releaseT = 0; this.pillars = spec.pillars.map((p) => ({ ...p }));
-    this.nova = []; this.impacts = []; this.enemies = []; this.arrows = []; this.weaponFollowup = []; this.shots = []; this.hazards = []; this.fx = [];
+    this.nova = []; this.impacts = []; this.enemies = []; this.arrows = []; this.weaponFollowup = []; this.repeats = []; this.darkMarks = []; this.shots = []; this.hazards = []; this.fx = [];
     this.tempoReady = false; this.tempoCd = 0;
     Object.assign(this.arsenal, { shots: 0, charge: 0, stacks: 0, stackUntil: 0, hasteUntil: 0, powerUntil: 0, hurtUntil: 0, guardUntil: 0, chain: 0, chainUntil: 0, shotStacks: 0, swordReady: false });
     this.roomClock = 0; this.schedulePotion(rng(((spec.seed ?? 1) ^ 0x81a56e39) >>> 0)); this.junctionClock = 0; this.pulseClock = 4;
@@ -607,9 +626,15 @@ export class Engine {
       this.fire(target); if (this.sound) sfx('shot'); h.cd = this.stats.period * (this.perks.has('string') ? 0.88 : 1) / ((this.perks.has('quick') ? 1.03 : 1) * this.weaponRate());
     }
 
+    if (this.repeats?.length) retain(this.repeats, (shot) => {
+      if (shot.at > this.roomClock) return true;
+      if (!this.cleared) this.arrows.push(shot.arrow);
+      return false;
+    });
     this.updateArrows(dt);
     if (this.weaponFollowup?.length) this.arrows.push(...this.weaponFollowup.splice(0));
     this.emitArrowTrails();
+    this.updateDarkMarks();
     this.updateEnemies(dt);
     this.updateShots(dt);
     this.updateHazards(dt);
@@ -670,6 +695,8 @@ export class Engine {
   }
 
   private weaponFollowup: Arrow[] = [];
+  private repeats: { at: number; arrow: Arrow }[] = [];
+  private darkMarks: { enemy: Enemy; at: number; damage: number }[] = [];
   private arsenal = { shots: 0, charge: 0, stacks: 0, stackUntil: 0, hasteUntil: 0, powerUntil: 0, hurtUntil: 0, guardUntil: 0, chain: 0, chainUntil: 0, shotStacks: 0, swordHits: 0, swordReady: false, painCrit: 0 };
 
   get weaponProgress() { return { swordHits: this.arsenal.swordHits, painCrit: this.arsenal.painCrit }; }
@@ -719,7 +746,7 @@ export class Engine {
     if (h.pierceCd === -99) h.pierceCd = 4;
     const mk = (a: number, mul: number): Arrow => ({
       x: h.x, y: h.y, vx: Math.cos(a) * st.arrowSpeed, vy: Math.sin(a) * st.arrowSpeed, dist: 0,
-      dmg: base * mul * amp, crit, pierce, hit: new Set(), target: t.id, ranged: 0, melee, twoHand, chargedShot, homing: w === 'staff', passesCover: w === 'spear' && r < 5, bounce: w === 'spear' && r >= 5 ? 2 : 0,
+      dmg: base * mul * amp, crit, pierce, hit: new Set(), target: t.id, ranged: 0, melee, twoHand, chargedShot, homing: w === 'staff', passesCover: w === 'spear' && r < 5, bounce: w === 'spear' && r >= 5 ? 2 : 0, perkBounce: this.perks.has('wallBounce'),
     });
     const main = mk(ang, this.perks.has('split') ? 0.65 : 1);
     main.heroBonus = this.ability.volley();
@@ -728,6 +755,14 @@ export class Engine {
       const extra = mk(ang, 0.65); main.x += px; main.y += py; extra.x -= px; extra.y -= py; extra.ranged = 1;
       this.arrows.push(main, extra);
     } else this.arrows.push(main);
+    const extraShot = (angle: number, damage: number, homing = false): Arrow => ({
+      ...mk(angle, damage), ranged: 1, homing: homing && w === 'staff', chargedShot: false, pierce: 0, bounce: 0, dmg: base / damageMul * amp * damage,
+    });
+    if (this.perks.has('multishot')) {
+      const arrow = extraShot(ang, ARROW_TUNING.multiDamage, true);
+      (this.repeats ??= []).push({ at: rank + ARROW_TUNING.multiDelay, arrow });
+    }
+    for (const { offset, damage } of extraArrowPattern(this.perks)) this.arrows.push(extraShot(ang + offset, damage));
     if (bowStep && r >= 5 && h.hp < h.max * .45 && Math.random() < .4) this.arrows.push({ ...mk(ang + .055, .55), ranged: 1 });
     if (twoHand && melee && r >= 3 && a.shots % (r >= 5 ? (h.hp < h.max / 2 ? 2 : 3) : 4) === 0) {
       this.nova.push({ x: h.x, y: h.y, t: .25, c: '#f4cf8f' });
@@ -745,8 +780,9 @@ export class Engine {
   }
 
   private updateArrows(dt: number) {
-    const range = this.stats.range * (this.perks.has('bowline') ? 1.08 : 1);
+    const baseRange = this.stats.range * (this.perks.has('bowline') ? 1.08 : 1);
     this.arrows = this.arrows.filter((a) => {
+      const range = a.maxRange ?? baseRange + (a.banked || a.perkBounce ? ARROW_TUNING.bankRange : 0);
       if (a.homing) {
         const target = this.enemies.find((e) => e.id === a.target && e.st !== 'spawn');
         if (target) {
@@ -757,20 +793,24 @@ export class Engine {
           a.vx = Math.cos(from + turn) * speed; a.vy = Math.sin(from + turn) * speed;
         }
       }
-      const dx = a.vx * dt, dy = a.vy * dt;
-      let tw = Infinity;
-      if (!a.passesCover) for (const p of this.pillars) tw = Math.min(tw, segRect(a.x, a.y, dx, dy, p, 0.07));
+      const speed = Math.hypot(a.vx, a.vy);
+      const step = Math.min(dt, (range - a.dist) / speed);
+      if (!(step > 0)) { this.miss(a); return false; }
+      const dx = a.vx * step, dy = a.vy * step;
+      const wall = firstWall(a.x, a.y, dx, dy, a.passesCover ? [] : this.pillars, .07);
+      const tw = wall?.t ?? Infinity;
       const nx = a.x + dx, ny = a.y + dy;
-      if (nx < 0 || nx > COLS || ny < 0 || ny > ROWS) tw = Math.min(tw, 1);
       let te = Infinity, hitE: Enemy | null = null;
       for (const e of this.enemies) {
         if (e.st === 'spawn' || a.hit.has(e.id)) continue;
         const t = segCircle(a.x, a.y, dx, dy, e.x, e.y, e.r + 0.07); if (t < te) { te = t; hitE = e; }
       }
       if (tw <= te && tw <= 1) {
-        const wall = a.bounce ? firstWall(a.x, a.y, dx, dy, this.pillars, .07) : null;
-        if (!wall || a.dist > range) { this.miss(a); return false; }
-        a.bounce!--; a.dmg *= 1.13; a.dist += Math.hypot(dx, dy) * wall.t;
+        if (!wall || !(a.bounce || a.perkBounce) || a.dist > range) { this.miss(a); return false; }
+        if (a.bounce) { a.bounce--; a.dmg *= 1.13; }
+        else { a.perkBounce = false; a.banked = true; a.dmg *= ARROW_TUNING.wallDamage; }
+        a.homing = false;
+        a.dist += Math.hypot(dx, dy) * wall.t;
         a.x += dx * wall.t; a.y += dy * wall.t;
         if (wall.flipX) { a.vx *= -1; a.x += Math.sign(a.vx) * .002; }
         if (wall.flipY) { a.vy *= -1; a.y += Math.sign(a.vy) * .002; }
@@ -785,8 +825,20 @@ export class Engine {
           return false;
         }
         a.hit.add(hitE.id);
-        this.hitEnemy(hitE, a);
-        if (a.pierce > 0) { a.pierce--; a.dmg *= a.chargedShot && (this.stats.weaponRank ?? 0) >= 3 ? (this.stats.weaponRank! >= 9 ? .95 : .65 * 1.35) : .65; return true; }
+        if (a.elementalOnly) this.damageEnemy(hitE, a.dmg * this.elementalExposure(hitE), false, ELEMENTS.holyArrow.color);
+        else {
+          this.hitEnemy(hitE, a);
+          if (a.ranged === 0 && !a.ricochet && this.perks.has('ricochetArrow')) {
+            const to = this.elementTargets(hitE, ARROW_TUNING.ricochetRadius, 1, a.hit)[0];
+            if (to) {
+              const angle = Math.atan2(to.y - a.y, to.x - a.x), speed = Math.hypot(a.vx, a.vy);
+              a.vx = Math.cos(angle) * speed; a.vy = Math.sin(angle) * speed;
+              a.dmg *= ARROW_TUNING.ricochetDamage; a.ricochet = true; a.homing = false; a.ranged = 1;
+              return true;
+            }
+          }
+        }
+        if (a.pierce > 0) { a.pierce--; a.dmg *= a.elementalOnly ? 1 : a.chargedShot && (this.stats.weaponRank ?? 0) >= 3 ? (this.stats.weaponRank! >= 9 ? .95 : .65 * 1.35) : .65; return true; }
         return false;
       }
       a.x = nx; a.y = ny; a.dist += Math.hypot(dx, dy);
@@ -795,7 +847,7 @@ export class Engine {
     });
   }
   private miss(a: Arrow) {
-    if (a.hit.size === 0 && this.spec && this.branch === 'hunt') { const e = this.enemies.find((x) => x.id === a.target); if (e) e.marks = 0; }
+    if (a.ranged === 0 && a.hit.size === 0 && this.spec && this.branch === 'hunt') { const e = this.enemies.find((x) => x.id === a.target); if (e) e.marks = 0; }
   }
 
   branch: string | null = null; markDmg = 0;
@@ -816,7 +868,6 @@ export class Engine {
       e.marks++; const need = this.branch === 'hunt' ? 3 : 4;
       if (e.marks % need === 0) { dmg += this.attackPower() * this.markDmg / 100 * this.elementalExposure(e); this.addFx(e.x + 0.3, e.y - 0.9, 'БОНУС', '#f2b544'); }
     }
-    if (this.perks.has('ember')) { e.dot = this.attackPower() * .36 * this.elementalExposure(e); e.dotT = 3; }
     if (e.type === 'binder' && e.st === 'sig') { e.st = 'rec'; e.t = 0.6; e.cd = 6; e.link = 0; this.addFx(e.x, e.y - 1, 'ЛЕЧЕНИЕ СОРВАНО', '#f2b544'); }
     const nm = this.stats.named;
     if (a.crit && nm.includes('critReload') && this.hero.reloadCd <= 0) { this.hero.cd = 0; this.hero.reloadCd = 3; this.addFx(this.hero.x, this.hero.y - 0.8, 'отдача', '#f2b544'); }
@@ -849,6 +900,7 @@ export class Engine {
     }
     if (primary && (a.crit && ((w === 'bow' && r >= 14) || (w === 'spear' && r >= 7)) || w === 'sword' && r >= 3)) state.hasteUntil = now + (w === 'sword' && r >= 9 ? 2.5 : 1.8);
     this.damageEnemy(e, dmg, a.crit);
+    this.applyArrowElements(e, a);
     if (e.hp <= 0 && primary) {
       if (w === 'demon' && r >= 1 && a.melee && this.hero.hp < this.hero.max * .45) this.heal(.035);
       if (execute && r >= 5) state.hasteUntil = now + 2;
@@ -866,6 +918,66 @@ export class Engine {
       }
     }
     if (a.ranged === 0 && a.hit.size === 1) this.spark(e);
+  }
+
+  private elementTargets(origin: Enemy, radius: number, limit: number, visited?: Set<number>) {
+    return this.enemies.filter((e) => e !== origin && e.hp > 0 && e.st !== 'spawn' && !visited?.has(e.id) &&
+      dist(e.x, e.y, origin.x, origin.y) <= radius && this.los(origin.x, origin.y, e.x, e.y))
+      .sort((a, b) => dist(a.x, a.y, origin.x, origin.y) - dist(b.x, b.y, origin.x, origin.y)).slice(0, limit);
+  }
+
+  private applyArrowElements(e: Enemy, a: Arrow) {
+    const activeElements = ELEMENT_IDS.filter((id) => this.perks.has(id));
+    if (!activeElements.length) return;
+    const now = this.roomClock, timers = e.elemental ??= {};
+    const power = this.attackPower() * (a.ranged === 0 && a.hit.size === 1 && !a.banked ? 1 : ARROW_TUNING.extraElementPower);
+    const scale = (id: Element) => power * (id !== 'holyArrow' && this.perks.has('elementBoost') ? ELEMENT_BOOST : 1) *
+      (id !== 'holyArrow' && this.perks.has('elementCrit') && Math.random() < ELEMENT_CRIT_CHANCE ? ELEMENT_CRIT_POWER : 1);
+    for (const id of activeElements) {
+      if ((timers[id] ?? 0) > now) continue;
+      if (id === 'ember' || id === 'poisonArrow') {
+        if (e.hp <= 0 || e.burns?.some((dot) => dot.id === id)) continue;
+        const cfg = ELEMENTS[id];
+        const ticks = cfg.duration / cfg.interval;
+        (e.burns ??= []).push({ id, next: now + cfg.interval, remaining: ticks, damage: scale(id) * cfg.total / ticks });
+        this.addFx(e.x, e.y - 1, id === 'ember' ? 'Горение' : 'Яд', cfg.color);
+      } else if (id === 'frostArrow' && e.hp > 0) {
+        const cfg = ELEMENTS[id]; timers[id] = now + cfg.cooldown;
+        e.frostUntil = now + (isBoss(e.type) ? cfg.bossDuration : cfg.duration);
+        this.damageEnemy(e, scale(id) * cfg.damage * this.elementalExposure(e), false, cfg.color);
+      } else if (id === 'boltArrow') {
+        const cfg = ELEMENTS[id]; timers[id] = now + cfg.cooldown;
+        const damage = scale(id);
+        if (e.hp > 0) this.damageEnemy(e, damage * cfg.damage * this.elementalExposure(e), false, cfg.color);
+        for (const target of this.elementTargets(e, cfg.radius, cfg.targets)) this.zap(e, target, damage * cfg.splash, cfg.color);
+      } else if (id === 'darkArrow') {
+        const cfg = ELEMENTS[id]; timers[id] = now + cfg.cooldown;
+        (this.darkMarks ??= []).push({ enemy: e, at: now + cfg.duration, damage: scale(id) * cfg.damage });
+        this.addFx(e.x, e.y - 1, 'Метка тьмы', cfg.color);
+      } else if (id === 'holyArrow') {
+        const cfg = ELEMENTS[id]; timers[id] = now + cfg.cooldown;
+        const angle = Math.atan2(a.vy, a.vx), damage = scale(id) * cfg.damage;
+        for (const offset of [-Math.PI / 2, Math.PI / 2]) {
+          const ray = angle + offset;
+          (this.weaponFollowup ??= []).push({ x: e.x, y: e.y, vx: Math.cos(ray) * 18, vy: Math.sin(ray) * 18, dist: 0,
+            dmg: damage, crit: false, pierce: 2, hit: new Set([e.id]), target: -1, ranged: 1, maxRange: cfg.reach, elementalOnly: true });
+        }
+      }
+    }
+  }
+
+  private updateDarkMarks() {
+    if (!this.darkMarks?.length) return;
+    retain(this.darkMarks, ({ enemy, at, damage }) => {
+      if (this.cleared) return false;
+      if (at > this.roomClock) return true;
+      const cfg = ELEMENTS.darkArrow;
+      this.nova.push({ x: enemy.x, y: enemy.y, t: .30, c: cfg.color });
+      const targets = this.elementTargets(enemy, cfg.radius, cfg.targets - Number(enemy.hp > 0));
+      if (enemy.hp > 0) targets.unshift(enemy);
+      for (const target of targets) this.damageEnemy(target, damage * this.elementalExposure(target), false, cfg.color);
+      return false;
+    });
   }
 
   private spark(e: Enemy) {
@@ -892,9 +1004,9 @@ export class Engine {
   }
   private elementalExposure(e: Enemy) { return (e.exposedUntil ?? 0) > this.roomClock ? 1 + .12 * (e.exposureStacks ?? 1) : 1; }
 
-  private zap(from: Enemy, to: Enemy, dmg: number) {
-    this.zaps.push({ x1: from.x, y1: from.y, x2: to.x, y2: to.y, t: 0.25 });
-    if (this.enemies.includes(to)) this.damageEnemy(to, dmg * this.elementalExposure(to));
+  private zap(from: Enemy, to: Enemy, dmg: number, color?: string) {
+    this.zaps.push({ x1: from.x, y1: from.y, x2: to.x, y2: to.y, t: 0.25, color });
+    if (this.enemies.includes(to)) this.damageEnemy(to, dmg * this.elementalExposure(to), false, color);
   }
   private bellFx() {
     const nm = this.stats.named;
@@ -910,7 +1022,7 @@ export class Engine {
     return (e.aura ? this.balance.armor : 1) * (this.heroicGuard(e) ? .68 : 1);
   }
 
-  private damageEnemy(e: Enemy, dmg: number, crit = false) {
+  private damageEnemy(e: Enemy, dmg: number, crit = false, color?: string) {
     const relic = this.stats.relic;
     if (relic && dmg > 0) {
       const air = e.type === 'moth';
@@ -931,7 +1043,7 @@ export class Engine {
     e.hp -= dmg;
     if (dmg > 0) {
       e.flash = 0.10;
-      this.addFx(e.x, e.y - 0.6, `${Math.max(1, Math.round(dmg))}`, crit ? '#f2b544' : '#ece6da');
+      this.addFx(e.x, e.y - 0.6, `${Math.max(1, Math.round(dmg))}`, color ?? (crit ? '#f2b544' : '#ece6da'));
     }
     if (e.hp <= 0) {
       this.kills++; if (this.sound) sfx('kill'); this.killFx(e.x, e.y);
@@ -1038,6 +1150,17 @@ export class Engine {
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
       if (e.dotT > 0) { e.dotT -= dt; this.damageEnemyQuiet(e, (e.dot / 3) * dt); if (e.hp <= 0) continue; }
+      if (e.burns?.length) {
+        retain(e.burns, (dot) => {
+          if (e.hp <= 0) return false;
+          if (dot.next > this.roomClock) return true;
+          this.damageEnemy(e, dot.damage * this.elementalExposure(e), false, ELEMENTS[dot.id].color);
+          dot.next += ELEMENTS[dot.id].interval;
+          return --dot.remaining > 0;
+        });
+        if (e.hp <= 0) continue;
+      }
+      if ((e.frostUntil ?? 0) > this.roomClock && !isBoss(e.type) && (e.st === 'pos' || e.st === 'rec')) continue;
       if (e.st !== 'pos') this.freeEnemy(e);
       e.slow = Math.max(0, (e.slow ?? 0) - dt);
       e.t -= dt; e.cd -= dt / (e.aura ? this.balance.cooldown : 1); e.flash = Math.max(0, (e.flash ?? 0) - dt);
@@ -1062,7 +1185,7 @@ export class Engine {
   }
 
   private movementMultiplier(e: Enemy) {
-    return this.balance.speed * (e.aura ? this.balance.auraSpeed : 1) * (e.slow > 0 ? (isBoss(e.type) ? .91 : .76) : 1);
+    return ((e.frostUntil ?? 0) > this.roomClock && isBoss(e.type) ? ELEMENTS.frostArrow.bossSpeed : 1) * this.balance.speed * (e.aura ? this.balance.auraSpeed : 1) * (e.slow > 0 ? (isBoss(e.type) ? .91 : .76) : 1);
   }
 
   private heroicFlank(e: Enemy, nx: number, ny: number, d: number, speed: number, dt: number) {
@@ -1616,14 +1739,15 @@ export class Engine {
     for (const q of this.parts) { g.globalAlpha = Math.max(0, q.t / 0.35); g.fillStyle = q.c; g.fillRect(q.x * C - 1.5, q.y * C - 1.5, 3, 3); }
     g.globalAlpha = 1;
     for (const a of this.arrows) {
-      drawArrow(g, drawX(a, alpha) * C, drawY(a, alpha) * C, Math.atan2(a.vy, a.vx), this.skin, !!a.crit);
+      drawArrow(g, drawX(a, alpha) * C, drawY(a, alpha) * C, Math.atan2(a.vy, a.vx), a.elementalOnly ? { ...this.skin, c: ELEMENTS.holyArrow.color, shape: 'line' } : this.skin, !!a.crit);
     }
     for (const n of this.nova) { g.globalAlpha = Math.max(0, n.t * 2); g.strokeStyle = n.c; g.lineWidth = 3; g.beginPath(); g.arc(n.x * C, n.y * C, (0.45 - n.t) * C * 3, 0, Math.PI * 2); g.stroke(); }
     g.globalAlpha = 1;
     for (const z of this.zaps) {
-      g.strokeStyle = `rgba(127,224,255,${z.t * 4})`; g.lineWidth = 2; g.beginPath(); g.moveTo(z.x1 * C, z.y1 * C);
+      g.globalAlpha = Math.min(1, z.t * 4); g.strokeStyle = z.color ?? '#7fe0ff'; g.lineWidth = 2; g.beginPath(); g.moveTo(z.x1 * C, z.y1 * C);
       g.lineTo(((z.x1 + z.x2) / 2 + 0.2) * C, ((z.y1 + z.y2) / 2 - 0.2) * C); g.lineTo(z.x2 * C, z.y2 * C); g.stroke();
     }
+    g.globalAlpha = 1;
     for (const s of this.shots) {
       const x = drawX(s, alpha) * C, y = drawY(s, alpha) * C, speed = Math.hypot(s.vx, s.vy) || 1;
       const dx = s.vx / speed, dy = s.vy / speed;
@@ -1668,6 +1792,10 @@ export class Engine {
       g.beginPath(); g.arc(x, y, r + 9, 0, Math.PI * 2); g.stroke(); g.setLineDash([]);
       g.strokeStyle = '#ffd2a0'; g.lineWidth = 2;
       g.beginPath(); g.arc(x, y, r + 9, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress); g.stroke(); return;
+    }
+    if ((e.frostUntil ?? 0) > this.roomClock || (e.darkUntil ?? 0) > this.roomClock) {
+      g.strokeStyle = (e.frostUntil ?? 0) > this.roomClock ? ELEMENTS.frostArrow.color : ELEMENTS.darkArrow.color;
+      g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, r + 3, 0, Math.PI * 2); g.stroke();
     }
     // Предупреждения контактных атак и опасных зон.
     if (e.st === 'sig' && (e.type === 'watcher' || (e.type === 'bull' && e.dash !== -1))) {
