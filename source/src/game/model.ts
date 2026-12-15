@@ -832,11 +832,43 @@ export function fuseItem(p: Profile, id: string, copyIds: readonly string[]): { 
   return { item };
 }
 
+const fusionPropertyTarget = (quality: number) => quality === 1 ? 1 : 2;
+
+/** Сравнивает один и тот же предмет в экипировке, не меняя сохранение и ГСЧ. */
+export function previewFusion(p: Profile, item: Item) {
+  const next = nextItemQuality(item);
+  if (next === undefined) return null;
+  const slot = baseOf(item.base).slot;
+  const weapon = weaponOf(item.base);
+  const pool = SLOT_PROPS[slot].filter((key) => !item.props.includes(key));
+  const added = Math.max(0, Math.min(pool.length, fusionPropertyTarget(next) - item.props.length));
+  const randomCount = added < pool.length ? added : 0;
+  const upgraded: Item = { ...item, q: next, props: added === pool.length ? [...item.props, ...pool] : item.props };
+  if (weapon) delete upgraded.set;
+  const effects: string[] = [];
+  if (weapon) {
+    const rank = weaponRank(item.q);
+    effects.push(...weaponEffects(item.base as WeaponId, next).filter(([r]) => r > rank).map(([, text]) => text));
+  }
+  if (next >= 3 && !item.cond) {
+    const epic = item.epic ?? (upgraded.set ? setEpic(upgraded.set) : undefined);
+    effects.push(epic && EPICS[epic] ? EPICS[epic].join(': ') : 'Откроется случайный эпический эффект.');
+  }
+  const inscription = next === 5 && item.named && !item.alt ? NAMED_FX[item.named]?.[1] : undefined;
+  if (inscription) effects.push(`Вторая надпись «${inscription[1]}»: ${inscription[2]}`);
+  if (item.alt && item.ins && next === 5 && item.named) {
+    const names = NAMED_FX[item.named];
+    if (names?.[item.ins]) effects.push(`Активная надпись: «${names[item.ins][1]}» → «${names[0][1]}»`);
+  }
+  const stats = (value: Item) => heroStats({ ...p, items: [value, ...p.items.filter(({ id }) => id !== item.id)], equip: { ...p.equip, [slot]: item.id } });
+  return { before: stats(item), after: stats(upgraded), effects, randomCount, pool };
+}
+
 function upgradeFusionItem(p: Profile, item: Item) {
   bindRng(p);
   item.q = nextItemQuality(item)!;
   if (weaponOf(item.base)) delete item.set;
-  item.props = rollProps(baseOf(item.base).slot, item.q === 1 ? 1 : 2, item.props);
+  item.props = rollProps(baseOf(item.base).slot, fusionPropertyTarget(item.q), item.props);
   if (item.q >= 3) {
     item.cond = true;
     if (!item.epic) item.epic = item.set ? setEpic(item.set) : pick(Object.keys(EPICS));

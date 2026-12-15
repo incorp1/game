@@ -125,3 +125,14 @@
 .floor-loot-chip { display: inline-flex; align-items: center; gap: 4px; min-height: 33px; padding: 2px 5px; background: #202126; border: 1px solid #53555e; border-radius: 5px; font-size: 11px; white-space: nowrap; }
 .floor-loot-info { color: #d4d8e4; }
 .floor-loot-note { color: #d2d3da; font-size: 11px; padding: 3px 1px 0; }
+
+.fusion-changes { margin-top: 7px; padding: 7px 9px; border: 1px solid #51535b; border-radius: 8px; background: #25262b; font-size: 12px; }
+.fusion-changes h4 { font-weight: 700; margin-bottom: 3px; }
+.fusion-muted { color: #c9cbd3; font-size: 11px; }
+.fusion-changes dl > div { display: flex; justify-content: space-between; gap: 6px; padding-block: 3px; border-bottom: 1px solid #3f4148; }
+.fusion-changes dd { text-align: right; font-variant-numeric: tabular-nums; }
+.fusion-changes b { color: #a8e1af; }
+.fusion-changes b[data-decrease='true'] { color: #ffb4ab; }
+.fusion-changes ul { list-style: disc; padding: 3px 0 0 15px; }
+.fusion-changes li + li { margin-top: 4px; }
+.fusion-changes summary { cursor: pointer; padding-top: 4px; color: #dedfe7; }

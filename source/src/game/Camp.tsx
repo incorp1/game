@@ -20,7 +20,7 @@ import { ArrowDownWideNarrow, ChevronLeft, ChevronRight, Clock3, Wind, Zap, Cros
 import { useState } from 'react';
 import {
   ROUTES, routeUnlocked, TROPHY_DROP, TROPHY_GUARANTEE, trophyOwned, GEAR_SETS, equippedSets, ROUTE_BOSS_BONUS, type Biome, type Route,  BASES, SLOTS, SLOT_NAMES, SLOT_PROPS, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
-  reforgeItem, REFORGE_COST, setInscription, NAMED_FX, SCHOOLS, SCHOOL_IDS, schoolPower, BOOK_STUDY, SUPPLY_COST, SEAL_FLOOR, CONTRACTS, lawsOf, LAWS, isAtlas, floorLoot, gearQualityWeights, type School, buyScroll, buySeal, temper, temperCost, fuseItem, fuseAllItems, fusionCopies, fusionRecipes, compareGearByRarity, disassemble, dustValue, DUST_CHANCE,
+  reforgeItem, REFORGE_COST, setInscription, NAMED_FX, SCHOOLS, SCHOOL_IDS, schoolPower, BOOK_STUDY, SUPPLY_COST, SEAL_FLOOR, CONTRACTS, lawsOf, LAWS, isAtlas, floorLoot, gearQualityWeights, type School, buyScroll, buySeal, temper, temperCost, fuseItem, previewFusion, fuseAllItems, fusionCopies, fusionRecipes, compareGearByRarity, disassemble, dustValue, DUST_CHANCE,
   sharpInfo, sharpen, bookUpgrade, bookUpgradeCost, bookBind, setBranch, notch, NOTCH, TALENTS, TALENT_IDS, TALENT_RARITIES, talentPrice, talentBonus, talentFloor, talentPool, trainTalent, type Talent,
   saveProfile, importProfile, newProfile, replaceProfile, biomeOf, BIOMES, MAX_OPEN_HORIZON, type Profile, type Item, type PropKey, type Err, type Slot,
 } from './model';
@@ -649,6 +649,30 @@ function FusionDialog({ p, bag, act }: { p: Profile; bag: Item[]; act: Act }) {
   </Dialog.Root>;
 }
 
+function FusionChanges({ p, item }: { p: Profile; item: Item }) {
+  const preview = previewFusion(p, item);
+  if (!preview) return null;
+  const { before: a, after: b, effects, randomCount, pool } = preview;
+  const rows = [
+    ['Атака', a.dmg, b.dmg], ['Темп', 1 / a.period, 1 / b.period, '/с'],
+    ['Здоровье', a.maxHp, b.maxHp], ['Защита', a.armor, b.armor],
+    ['Шанс крита', a.crit * 100, b.crit * 100, '%'], ['Сила крита', a.critPower * 100, b.critPower * 100, '%'],
+    ['Дальность', a.range, b.range], ['Скорость стрелы', a.arrowSpeed, b.arrowSpeed],
+    ['Скорость движения', a.moveMul * 100, b.moveMul * 100, '%'],
+    ['Точность', a.accuracy * 100, b.accuracy * 100, '%'], ['Уворот', a.dodge * 100, b.dodge * 100, '%'],
+  ] as const;
+  const format = (n: number) => n.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
+  const changed = rows.filter(([, from, to]) => format(from) !== format(to));
+  return <section className="fusion-changes" aria-label="Изменения после объединения">
+    <h4>Что изменится</h4>
+    {changed.length > 0 && <><p className="fusion-muted">Характеристики героя с этим предметом, без случайных бонусов</p>
+      <dl>{changed.map(([name, from, to, unit = '']) => <div key={name}><dt>{name}</dt><dd>{format(from)}{unit} → <b data-decrease={to < from}>{format(to)}{unit}</b></dd></div>)}</dl></>}
+    {effects.length > 0 && <ul>{effects.map((effect) => <li key={effect}>{effect}</li>)}</ul>}
+    {randomCount > 0 && <details><summary>Случайные свойства: +{randomCount}</summary><ul>{pool.map((key) => <li key={key}>{PROPS[key]}</li>)}</ul></details>}
+    {!changed.length && !effects.length && !randomCount && <p className="fusion-muted">Характеристики и эффекты не изменятся.</p>}
+  </section>;
+}
+
 function FusionPanel({ p, item, onCancel, onConfirm }: { p: Profile; item: Item; onCancel: () => void; onConfirm: (ids: string[]) => void }) {
   const copies = fusionCopies(p, item);
   const next = nextItemQuality(item) ?? item.q;
@@ -658,6 +682,7 @@ function FusionPanel({ p, item, onCancel, onConfirm }: { p: Profile; item: Item;
       <span className="fusion-arrow" aria-hidden="true">↑</span>
       <div className="fusion-inputs" style={rarityStyle(item.q)}>{[item, copies[0], copies[1]].map((copy, i) => <span className="fusion-tile" data-empty={!copy} key={i} aria-label={copy ? itemName(copy) : 'Не хватает копии'}>{copy ? <ItemImg set={copy.set} base={copy.base} s={35} /> : '+'}</span>)}</div>
     </div>
+    <FusionChanges p={p} item={item} />
     <p className="fusion-caption">Две копии расходуются; улучшения основной вещи сохраняются.</p>
     <div className="inv-actions">
       <button type="button" className="btn-sec" onClick={onCancel}>Назад</button>

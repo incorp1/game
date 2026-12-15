@@ -1262,6 +1262,36 @@ test('Оружие не входит в комплекты: добыча, эки
 });
 
 
+test('Прогноз объединения не меняет сохранение и совпадает с гарантированным результатом', () => {
+  const p = newProfile();
+  const item = { id: 'fusion-base', base: 'bow', q: 2, props: ['range', 'crit'], sharp: 2, temper: 1, dust: 0 };
+  p.items.push(item, { ...item, id: 'fusion-a', sharp: 0, temper: 0 }, { ...item, id: 'fusion-b', sharp: 0, temper: 0 });
+  const snapshot = JSON.stringify(p);
+  const preview = game.previewFusion(p, item);
+  assert.equal(JSON.stringify(p), snapshot);
+  assert.ok(preview.after.critPower > preview.before.critPower);
+  assert.equal(preview.randomCount, 0);
+  assert.ok(preview.effects.some((effect) => effect.includes('случайный эпический эффект')));
+  const result = game.fuseItem(p, item.id, ['fusion-a', 'fusion-b']);
+  assert.ok(result.item);
+  p.equip.weapon = item.id;
+  assert.equal(game.heroStats(p).critPower, preview.after.critPower);
+  assert.equal(game.heroStats(p).dmg, preview.after.dmg);
+});
+
+test('Прогноз показывает возможные свойства, эффект комплекта и вторую надпись', () => {
+  const p = newProfile();
+  const item = { id: 'fusion-test', base: 'jacket', q: 0, props: [], sharp: 0, temper: 0, dust: 0 };
+  const random = game.previewFusion(p, item);
+  assert.equal(random.randomCount, 1);
+  assert.deepEqual(random.pool, game.SLOT_PROPS.armor);
+  const set = game.previewFusion(p, { ...item, q: 2, props: ['hp', 'armor'], set: 'guardian' });
+  assert.ok(set.effects.some((effect) => effect.includes(game.EPICS.regen[0])));
+  const trophy = game.previewFusion(p, { ...item, base: 'bow', q: 4, named: 'Глухая медь' });
+  assert.ok(trophy.effects.some((effect) => effect.includes('Обратный звон')));
+  assert.equal(game.previewFusion(p, { ...item, q: 5 }), null);
+});
+
 test('Добыча плавно растёт на этажах 1–99 на всех сложностях', () => {
   for (const route of ['standard', 'heroic', 'epic']) {
     for (let depth = 2; depth <= 99; depth++) {
