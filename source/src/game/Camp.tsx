@@ -137,7 +137,7 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
               <div className="inv-sheet-head">
                 {avatarPage !== 'training' && <button type="button" className="btn-sec" aria-label="Назад в тренировку" onClick={() => setAvatarPage('training')}><ChevronLeft size={18} /></button>}
                 <Dialog.Title className="font-display">{{ training: 'Таланты', settings: 'Настройки', notices: 'Уведомления' }[avatarPage]}</Dialog.Title>
-                <Dialog.Close className="icon-action" aria-label="Закрыть меню аватара">×</Dialog.Close>
+                <Dialog.Close className="btn-sec" aria-label="Закрыть меню аватара">×</Dialog.Close>
               </div>
               {avatarPage === 'training' && <>
                 <div className="avatar-actions">
@@ -182,7 +182,7 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
         </div>
       )}
       {pwa.update && (
-        <button onClick={applyUpdate} className="mx-2.5 mb-1.5 px-3 py-2 text-[12.5px] font-semibold text-[#f2b544]">Доступна новая версия — обновить (прогресс сохранится)</button>
+        <button onClick={applyUpdate} className="mx-2.5 mb-1.5 rounded-md bg-[#f2b544] px-3 py-2 text-[12.5px] font-semibold text-[#121014]">Доступна новая версия — обновить (прогресс сохранится)</button>
       )}
       <main ref={main} className="camp-main flex-1 space-y-1.5 overflow-y-auto px-2 pb-2">
         {tab === 'run' && <RunTab p={p} onStart={onStart} act={act} />}
@@ -218,7 +218,7 @@ export default function Camp({ profile, onStart, hunt }: { profile: Profile; onS
           return (
           <button key={k} aria-label={count ? `${n}, новых: ${count}` : n} aria-current={selected ? 'page' : undefined} onClick={() => openTab(k)}
             className={`flex min-h-[52px] flex-col items-center justify-center gap-0.5 ${selected ? 'text-[#f2b544]' : 'text-[#b5a79b]'}`}>
-            <span className={`relative rounded-md p-0.5 ${selected ? 'opacity-100' : 'opacity-70'}`}>{k === 'shop' ? <img src="./assets/ui/tab-shop.webp" width="24" height="24" className="rounded" alt="" /> : <Ico n={`tab-${k}`} s={24} />}{count > 0 && <span aria-hidden="true" className="absolute -right-2 -top-0.5 rounded-full bg-[#f2b544] px-1 text-[9px] font-bold leading-4 text-[#121014]">{count > 9 ? '9+' : count}</span>}</span>
+            <span className={`relative rounded-md p-0.5 ${selected ? 'bg-[#f2b544]/15' : 'opacity-70'}`}>{k === 'shop' ? <img src="./assets/ui/tab-shop.webp" width="24" height="24" className="rounded" alt="" /> : <Ico n={`tab-${k}`} s={24} />}{count > 0 && <span aria-hidden="true" className="absolute -right-2 -top-0.5 rounded-full bg-[#f2b544] px-1 text-[9px] font-bold leading-4 text-[#121014]">{count > 9 ? '9+' : count}</span>}</span>
             <span className="text-[11px] font-semibold leading-none">{n}</span>
           </button>
         ); })}
@@ -295,7 +295,7 @@ function LootSheet({ area, depth, route }: { area: Biome; depth: number; route: 
     <Dialog.Trigger className="expedition-loot" aria-label="Добыча на этаже" title="Добыча"><Gift size={19} aria-hidden="true" /></Dialog.Trigger>
     <Dialog.Portal><Dialog.Overlay className="inv-overlay" />
       <Dialog.Content className="inv-sheet gear-detail-sheet loot-sheet">
-        <div className="inv-sheet-head"><Dialog.Title className="font-display">Добыча · этаж {depth} · {ROUTES[route].name}</Dialog.Title><Dialog.Close className="icon-action" aria-label="Закрыть добычу">×</Dialog.Close></div>
+        <div className="inv-sheet-head"><Dialog.Title className="font-display">Добыча · этаж {depth} · {ROUTES[route].name}</Dialog.Title><Dialog.Close className="btn-sec" aria-label="Закрыть добычу">×</Dialog.Close></div>
         <Dialog.Description className="sr-only">Награды и шансы выпадения на выбранном этаже</Dialog.Description>
         <div className="inv-sheet-scroll"><DropTable b={area} depth={depth} route={route} /></div>
       </Dialog.Content>
@@ -319,7 +319,7 @@ function FloorMap({ current, unlocked, onSelect }: { current: number; unlocked: 
         const selected = document.querySelector<HTMLButtonElement>('.floor-sheet [aria-current="true"]');
         if (selected) { e.preventDefault(); selected.focus(); }
       }}>
-        <div className="inv-sheet-head"><Dialog.Title className="font-display">Карта этажей</Dialog.Title><Dialog.Close className="icon-action" aria-label="Закрыть карту">×</Dialog.Close></div>
+        <div className="inv-sheet-head"><Dialog.Title className="font-display">Карта этажей</Dialog.Title><Dialog.Close className="btn-sec" aria-label="Закрыть карту">×</Dialog.Close></div>
         <Dialog.Description className="floor-map-hint">Победи босса последнего открытого этажа, чтобы пройти глубже.</Dialog.Description>
         <div className="floor-chapter-progress"><div><b>{isAtlas(current) ? 'Атлас' : 'Текущая глава'} · {chapterName}</b><span>Открыто {chapterOpen}/{chapterSize}</span></div>
           <progress aria-label="Открыто этажей в текущей главе" value={chapterOpen} max={chapterSize} />
@@ -378,7 +378,7 @@ function ItemDetails({ it, p }: { it: Item; p: Profile }) {
       <div key={n} className={`${!it.alt || (it.ins ?? 0) === i ? 'text-[#f2b544]' : 'text-[#bcb0a7]'}`}>• «{n}»: {d}</div>))}
     {it.alt && it.named && NAMED_FX[it.named] && <div className="mt-1 flex flex-wrap gap-1">{NAMED_FX[it.named].map(([, n], i) => (
       <button key={n} aria-pressed={(it.ins ?? 0) === i} onClick={() => { setInscription(p, it.id, i); saveProfile(p); setTick((x) => x + 1); }}
-        className={`rounded px-1.5 py-0.5 text-[10.5px] ${(it.ins ?? 0) === i ? 'text-[#efaa94]' : 'text-[#cbbdaf]'}`}>{n}</button>))}</div>}
+        className={`rounded px-1.5 py-0.5 text-[10.5px] ${(it.ins ?? 0) === i ? 'bg-[#e07a5f] text-[#121014]' : 'bg-[#27232b] text-[#a59d92]'}`}>{n}</button>))}</div>}
   </>;
   return <div className="flex gap-2.5">
     {icon}
@@ -707,7 +707,7 @@ function ForgeTab({ p, act }: { p: Profile; act: Act }) {
     <div className="flex items-center"><NoticeMark match="forge" /></div>
     <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#1d1a20] p-1">
       {([['sharp', 'Заточка'], ['temper', 'Улучшение'], ['refine', 'Доработка']] as const).map(([k, n]) => (
-        <button key={k} aria-pressed={mode === k} onClick={() => setMode(k)} className="h-9 text-[12px] font-semibold text-[#cbbdaf]">{n}</button>
+        <button key={k} onClick={() => setMode(k)} className={`h-9 rounded-md text-[12px] font-semibold ${mode === k ? 'bg-[#f2b544] text-[#121014]' : 'text-[#a59d92]'}`}>{n}</button>
       ))}
     </div>
     {(mode !== 'refine' || p.flags.forge) && (

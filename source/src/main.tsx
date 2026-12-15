@@ -1,7 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
-import './game/action-buttons.css';
 import './touch';
 import { loadRuntimeConfig } from './lib/config.ts';
 
