@@ -100,3 +100,28 @@
   .gear-detail-hero { grid-template-columns: 82px minmax(0, 1fr); column-gap: 9px; }
   .gear-detail-icon { width: 76px; height: 76px; }
 }
+
+.fusion-header { position: relative; padding: 9px 42px; text-align: center; border-bottom: 1px solid #4c4e56; }
+.fusion-header h2 { font-size: 20px; }
+.fusion-header .gear-detail-close { top: 0; }
+.fusion-board { display: grid; justify-items: center; gap: 5px; padding: 10px 6px; background: #26272c; border: 1px solid #4f5158; border-radius: 10px; }
+.fusion-result, .fusion-inputs { display: flex; align-items: center; justify-content: center; gap: 9px; color: var(--gear-rarity); }
+.fusion-result { flex-direction: column; font-size: 12px; }
+.fusion-tile { display: grid; place-items: center; width: 49px; height: 49px; border: 2px solid var(--gear-rarity); border-radius: 8px; background: linear-gradient(155deg, #1b1c203a, #17181bce), var(--gear-rarity); }
+.fusion-result .fusion-tile { width: 61px; height: 61px; }
+.fusion-tile[data-empty='true'] { border-style: dashed; background: #282a30; color: #b9bbc3; font-size: 25px; }
+.fusion-arrow { color: #d4d6df; font-size: 20px; line-height: 1; }
+.fusion-item-title { padding: 6px 4px; text-align: center; font-weight: 700; }
+.fusion-caption { padding: 6px 0; color: #d1d3db; text-align: center; font-size: 11px; }
+.fusion-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(114px, 1fr)); gap: 5px; }
+.fusion-option { position: relative; display: grid; width: 100%; justify-items: center; gap: 4px; padding: 6px 4px; border: 1px solid var(--gear-rarity); background: linear-gradient(#26272cd9, #282a30), var(--gear-rarity); border-radius: 8px; text-align: center; font-size: 11px; }
+.fusion-option small { display: block; }
+.fusion-option .inv-fusion-uses { position: absolute; top: 3px; right: 3px; }
+.floor-loot { display: grid; gap: 4px; }
+.floor-loot-row { display: grid; grid-template-columns: 66px minmax(0, 1fr); align-items: center; gap: 5px; padding: 4px; background: #2c2e34; border: 1px solid #44464e; border-radius: 7px; }
+.floor-loot-source { display: flex; width: 100%; flex-direction: column; align-items: center; font-size: 10px; }
+.floor-loot-source img { width: 29px; height: 29px; object-fit: contain; image-rendering: pixelated; }
+.floor-loot-items { display: flex; flex-wrap: wrap; gap: 3px; }
+.floor-loot-chip { display: inline-flex; align-items: center; gap: 4px; min-height: 33px; padding: 2px 5px; background: #202126; border: 1px solid #53555e; border-radius: 5px; font-size: 11px; white-space: nowrap; }
+.floor-loot-info { color: #d4d8e4; }
+.floor-loot-note { color: #d2d3da; font-size: 11px; padding: 3px 1px 0; }

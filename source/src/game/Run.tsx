@@ -8,7 +8,7 @@ import { HEROES, heroBuild, heroEffect, readHeroBuild } from './heroes';
 import { useEffect, useRef, useState } from 'react';
 import { Engine, H, W, ROWS, setRows, PERKS, PERK_RARITY, ATTACK_NAMES, LESSONS, makeRoom, NODE_KINDS, perkOptions, type Hud, type RoomSpec } from './engine';
 import { sfx, unlockAudio } from './sfx';
-import { rollRoom, finishFloor, biomeOf, BIOMES, lawsOf, LAWS, contractEvent, schoolPower, SCHOOLS, type Roll, heroStats, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward, type RunSave, type PendingRoom, routeUnlocked, JUNCTION_REWARD, type Biome } from './model';
+import { rollRoom, finishFloor, biomeOf, BIOMES, lawsOf, LAWS, contractEvent, schoolPower, SCHOOLS, type Roll, heroStats, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward, type RunSave, type PendingRoom, routeUnlocked, floorLoot, type Biome } from './model';
 import { skinOf, ENGRAVINGS } from './model';
 import { milestones, collectNotices } from './notices';
 
@@ -220,6 +220,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   const restHealAmount = Math.round(hud.max * .30 * (1 + relicFraction(battleStats.relic, 'heal')));
   const openedFloor = p.maxHorizon > startingMaxHorizon;
   const openedRoute = !nextWasOpen && nextRoute && routeUnlocked(p, nextRoute, horizon) ? nextRoute : null;
+  const junctionLoot = floorLoot(horizon, route).junction;
   const hpPct = (hud.hp / hud.max) * 100;
   const riskText = hpPct <= 50 ? 'Мало здоровья: лучше выбрать привал.' : 'На поле может появиться лечебное зелье.';
   const kind = node === 6 && junction.current === 'elite' ? 'elite' : NODE_KINDS[node - 1];
@@ -231,7 +232,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
         <button aria-label="Пауза" disabled={hud.hp <= 0 || ov.k !== 'none'} onClick={() => setOv({ k: 'pause' })} className="battle-pause"><Pause size={19} aria-hidden="true" /></button>
         <div className="min-w-0 flex-1">
           <div className="relative h-4 overflow-hidden rounded bg-[#27232b]">
-            <div className="h-full bg-[#d9543f] transition-all" style={{ width: `${hpPct}%` }} />
+            <div className="battle-health-fill" data-regen={hud.potionRegen} aria-label={hud.potionRegen ? 'Регенерация здоровья активна' : undefined} style={{ width: `${hpPct}%` }} />
             {hud.shield > 0 && <div className="absolute inset-y-0 right-0 bg-[#7fb3d9]/70" style={{ width: `${Math.min(100, (hud.shield / hud.max) * 100)}%` }} />}
             <span className="absolute inset-0 text-center text-[11px] font-semibold leading-4 text-[#ece6da]">{hud.hp} / {hud.max}</span>
           </div>
@@ -257,7 +258,6 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
       </div>
       <div className="relative mx-auto w-full shrink-0" style={{ maxWidth: `min(100%, calc((100vh - 80px) * ${W / H}))` }}>
         <canvas ref={cv} className="battle-canvas block w-full" style={{ aspectRatio: `${W}/${H}` }} />
-        {hud.potionRegen && <div role="status" className="pointer-events-none absolute bottom-2 right-2 rounded-lg border border-[#6fbf73] bg-[#1d1a20] px-2.5 py-1 text-xs font-semibold text-[#a5e4ad]">+ Лечение</div>}
       </div>
       {node === 1 && !training && p.stats.runs <= 1 && <div className="pointer-events-none absolute inset-x-0 bottom-3 text-center text-[11px] text-[#a59d92]">Тяни палец где угодно. Стой — стреляешь.</div>}
       <div ref={idleStick} hidden={ov.k !== 'none'} className="battle-stick battle-stick-idle" aria-hidden="true"><i /></div>
@@ -289,7 +289,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
               <div className="mt-2 rounded-lg border border-[#7f5147] bg-[#2c2022] p-3">
                 <p className="text-xs font-semibold uppercase tracking-wider text-[#ffad98]">Высокий риск</p>
                 <p className="mt-1 text-sm">Подкрепление приходит до конца первой волны. Обвал заставляет двигаться.</p>
-                <p className="mt-2 text-xs text-[#e5ccc3]">После прохождения этажа: {JUNCTION_REWARD.coins} монет, {JUNCTION_REWARD.ore} руды, выбор усиления и {Math.round(JUNCTION_REWARD.scrollChance * 100)}% шанс на свиток. Добыча: {JUNCTION_REWARD.gearChance - JUNCTION_REWARD.epicChance}% на редкую вещь, {JUNCTION_REWARD.epicChance}% на эпическую.</p>
+                <p className="mt-1 text-xs text-[#e5ccc3]">Усиление · свиток {Math.round(junctionLoot.scrollChance * 100)}% · экипировка {Math.round(junctionLoot.gearChance * 100)}%</p>
                 <p className="mt-2 text-xs text-[#ffad98]">{riskText}</p>
                 <button className="btn-sec mt-2 w-full" onClick={() => { junction.current = 'elite'; showRoom(6); }}>Принять бой с элитой</button>
               </div>

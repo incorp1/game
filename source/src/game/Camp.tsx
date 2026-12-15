@@ -20,7 +20,7 @@ import { ArrowDownWideNarrow, ChevronLeft, ChevronRight, Clock3, Wind, Zap, Cros
 import { useState } from 'react';
 import {
   ROUTES, routeUnlocked, TROPHY_DROP, TROPHY_GUARANTEE, trophyOwned, GEAR_SETS, equippedSets, ROUTE_BOSS_BONUS, type Biome, type Route,  BASES, SLOTS, SLOT_NAMES, SLOT_PROPS, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
-  reforgeItem, REFORGE_COST, setInscription, NAMED_FX, SCHOOLS, SCHOOL_IDS, schoolPower, BOOK_STUDY, SUPPLY_COST, SEAL_FLOOR, CONTRACTS, lawsOf, LAWS, isAtlas, JUNCTION_REWARD, ORE_DROP, BOSS_DUST, ELITE_SCROLL_CHANCE, bossScrollChance, type School, buyScroll, buySeal, temper, temperCost, fuseItem, fuseAllItems, fusionCopies, fusionRecipes, compareGearByRarity, disassemble, dustValue, DUST_CHANCE,
+  reforgeItem, REFORGE_COST, setInscription, NAMED_FX, SCHOOLS, SCHOOL_IDS, schoolPower, BOOK_STUDY, SUPPLY_COST, SEAL_FLOOR, CONTRACTS, lawsOf, LAWS, isAtlas, floorLoot, gearQualityWeights, type School, buyScroll, buySeal, temper, temperCost, fuseItem, fuseAllItems, fusionCopies, fusionRecipes, compareGearByRarity, disassemble, dustValue, DUST_CHANCE,
   sharpInfo, sharpen, bookUpgrade, bookUpgradeCost, bookBind, setBranch, notch, NOTCH, TALENTS, TALENT_IDS, TALENT_RARITIES, talentPrice, talentBonus, talentFloor, talentPool, trainTalent, type Talent,
   saveProfile, importProfile, newProfile, replaceProfile, biomeOf, BIOMES, MAX_OPEN_HORIZON, type Profile, type Item, type PropKey, type Err, type Slot,
 } from './model';
@@ -41,7 +41,7 @@ const SHARP_FX: Record<Slot, [string, number, string]> = { weapon: ['ATK', 2, '%
 const TEMPER_FX: Record<Slot, [string, number, string]> = { weapon: ['ATK', 3, '%'], armor: ['DEF', 2, ''], boots: ['DEF', 2, ''], ring: ['HP', 3, ''], amulet: ['HP', 3, ''] };
 const RES_INFO: Record<string, [string, string, string]> = {
   coin: ['Монеты', 'Оплата талантов, заточки, крафта и навыков.', 'монстр 2, элита 15, босс 70.'],
-  ore: ['Руда', 'Нужна для крафта и улучшения вещей.', `Обычный враг: ${ORE_DROP.mobChance * 100}% на 1; элитный враг: ${ORE_DROP.elite}; босс: ${ORE_DROP.boss}; элитная развилка: ${JUNCTION_REWARD.ore}.`],
+  ore: ['Руда', 'Нужна для крафта и улучшения вещей.', 'Шансы и количество указаны в окне добычи этажа.'],
   dust: ['Пыль', 'Для крафта эпиков, свитков заточки и защиты от отката.', 'разбор лишних вещей в Сумке: шанс 75% на пыль с каждой вещи.'],
   page: ['Страница', 'Изучение и ранги навыков.', 'элита 25%, босс 1.'],
   seal: ['Печать сохранения', 'Защищает заточку +9 от отката при попытке получить +10.', `Создание в кузнице с этажа ${SEAL_FLOOR}.`],
@@ -294,7 +294,7 @@ function LootSheet({ area, depth, route }: { area: Biome; depth: number; route: 
   return <Dialog.Root>
     <Dialog.Trigger className="expedition-loot" aria-label="Добыча на этаже" title="Добыча"><Gift size={19} aria-hidden="true" /></Dialog.Trigger>
     <Dialog.Portal><Dialog.Overlay className="inv-overlay" />
-      <Dialog.Content className="inv-sheet">
+      <Dialog.Content className="inv-sheet gear-detail-sheet loot-sheet">
         <div className="inv-sheet-head"><Dialog.Title className="font-display">Добыча · этаж {depth} · {ROUTES[route].name}</Dialog.Title><Dialog.Close className="btn-sec" aria-label="Закрыть добычу">×</Dialog.Close></div>
         <Dialog.Description className="sr-only">Награды и шансы выпадения на выбранном этаже</Dialog.Description>
         <div className="inv-sheet-scroll"><DropTable b={area} depth={depth} route={route} /></div>
@@ -602,6 +602,7 @@ function FusionDialog({ p, bag, act }: { p: Profile; bag: Item[]; act: Act }) {
   const recipes = fusionRecipes(bag);
   const count = recipes.reduce((sum, recipe) => sum + recipe.count, 0);
   const recipe = recipes.find(({ key }) => key === selected);
+  const sample = recipe?.item;
 
   return <Dialog.Root onOpenChange={() => { setSelected(null); setResult(''); setConfirmAll(false); }}>
     <Dialog.Trigger className="inv-break-toggle inv-fusion-trigger" data-ready={count > 0} aria-label={`Объединить: доступно ${count}`}>
@@ -609,13 +610,13 @@ function FusionDialog({ p, bag, act }: { p: Profile; bag: Item[]; act: Act }) {
     </Dialog.Trigger>
     <Dialog.Portal>
       <Dialog.Overlay className="inv-overlay" />
-      <Dialog.Content className="inv-sheet">
-        <div className="inv-sheet-head"><Dialog.Title>Объединение</Dialog.Title><Dialog.Close className="btn-sec" aria-label="Закрыть объединение">×</Dialog.Close></div>
-        <Dialog.Description className="inv-fusion-desc">Редкость повышается только объединением: три одинаковых предмета одной редкости дают один следующей ступени (например, 3 редких → 1 эпический). Для доспехов и украшений комплект тоже должен совпадать.</Dialog.Description>
+      <Dialog.Content className="inv-sheet gear-detail-sheet fusion-sheet" style={rarityStyle(sample?.q ?? 0)}>
+        <header className="fusion-header"><Dialog.Title className="font-display">Объединение</Dialog.Title><Dialog.Close className="gear-detail-close" aria-label="Закрыть объединение"><X size={18} /></Dialog.Close></header>
+        <Dialog.Description className="sr-only">Три одинаковых предмета одной редкости дают один предмет следующей ступени. Для доспехов и украшений должен совпадать комплект.</Dialog.Description>
         <div className="inv-sheet-scroll">
           {result && <p className="inv-fusion-status" role="status">{result}</p>}
           {confirmAll && count > 0 ? <p className="inv-fusion-desc">Будет потрачено копий: <b>{count * 2}</b>. Основные предметы сохранят улучшения и получат следующую редкость.</p> : recipe ? <>
-            <ItemDetails it={recipe.item} p={p} />
+            <h3 className="fusion-item-title">{itemName(recipe.item)}</h3>
             <FusionPanel p={p} item={recipe.item} onCancel={() => setSelected(null)} onConfirm={(ids) => act(() => {
               const fused = fuseItem(p, recipe.item.id, ids);
               if ('error' in fused) return fused.error;
@@ -623,12 +624,11 @@ function FusionDialog({ p, bag, act }: { p: Profile; bag: Item[]; act: Act }) {
               setSelected(null);
               return null;
             }, '')} />
-          </> : recipes.length ? <ul className="inv-fusion-list" aria-label="Доступные объединения">{recipes.map(({ key, item, count: uses }) => (
-            <li key={key}><button type="button" className="inv-fusion-row" onClick={() => { setResult(''); setSelected(key); }}>
+          </> : recipes.length ? <ul className="fusion-grid" aria-label="Доступные объединения">{recipes.map(({ key, item, count: uses }) => (
+            <li key={key}><button type="button" className="fusion-option" style={rarityStyle(item.q)} onClick={() => { setResult(''); setSelected(key); }}>
               <ItemImg set={item.set} base={item.base} s={32} />
               <span><strong>{itemName(item)}{item.set ? ` · ${GEAR_SETS[item.set].name}` : ''}</strong><small><span style={{ color: Q_COLORS[item.q] }}>{Q_NAMES[item.q]}</span> → <span style={{ color: Q_COLORS[nextItemQuality(item) ?? item.q] }}>{Q_NAMES[nextItemQuality(item) ?? item.q]}</span></small></span>
               <span className="inv-fusion-uses" aria-label={`Доступно: ${uses}`}>×{uses}</span>
-              <ChevronRight size={16} aria-hidden="true" />
             </button></li>
           ))}</ul> : <p className="inv-empty">Пока нет подходящих троек. Оставь в сумке основной предмет и две ненадетые копии без улучшений.</p>}
         </div>
@@ -653,12 +653,12 @@ function FusionPanel({ p, item, onCancel, onConfirm }: { p: Profile; item: Item;
   const copies = fusionCopies(p, item);
   const next = nextItemQuality(item) ?? item.q;
   return <div className="inv-fusion">
-    <div className="inv-fusion-recipe">
-      <span style={{ color: Q_COLORS[item.q] }}><ItemImg set={item.set} base={item.base} s={30} /> 3 × {Q_NAMES[item.q]}</span>
-      <span aria-hidden="true">→</span>
-      <span style={{ color: Q_COLORS[next] }}><ItemImg set={item.set} base={item.base} s={30} /> 1 × {Q_NAMES[next]}</span>
+    <div className="fusion-board" aria-label="Три вещи в одну">
+      <div className="fusion-result" style={rarityStyle(next)}><span className="fusion-tile"><ItemImg set={item.set} base={item.base} s={42} /></span><strong>{Q_NAMES[next]}</strong></div>
+      <span className="fusion-arrow" aria-hidden="true">↑</span>
+      <div className="fusion-inputs" style={rarityStyle(item.q)}>{[item, copies[0], copies[1]].map((copy, i) => <span className="fusion-tile" data-empty={!copy} key={i} aria-label={copy ? itemName(copy) : 'Не хватает копии'}>{copy ? <ItemImg set={copy.set} base={copy.base} s={35} /> : '+'}</span>)}</div>
     </div>
-    <p>Потратятся две ненадетые копии того же предмета, редкости и комплекта, без улучшений. Основной предмет сохранит свои улучшения.</p>
+    <p className="fusion-caption">Две копии расходуются; улучшения основной вещи сохраняются.</p>
     <div className="inv-actions">
       <button type="button" className="btn-sec" onClick={onCancel}>Назад</button>
       <button type="button" className="btn-primary" disabled={copies.length < 2} onClick={() => onConfirm(copies.slice(0, 2).map((copy) => copy.id))}>
@@ -925,7 +925,7 @@ function TrophyGuide({ p, biome }: { p: Profile; biome: Biome }) {
     <p>{b.boss} · {b.name}</p>
     <p className="text-[#ece6da]">{NAMED_FX[b.named][0][2]}</p>
     {trophyOwned(p, biome) ? <p className="text-[#a5e4ad]">Трофей получен.</p> : <>
-      <p>Шанс за победу: {TROPHY_DROP.standard * 100}% на обычном, {TROPHY_DROP.heroic * 100}% на героическом, {TROPHY_DROP.epic * 100}% на эпическом.</p>
+      <p>Базовый шанс: {TROPHY_DROP.standard * 100}% / {TROPHY_DROP.heroic * 100}% / {TROPHY_DROP.epic * 100}% по сложностям. Растёт с этажом.</p>
       <p>Гарантия: {Math.min(p[b.pity], TROPHY_GUARANTEE)}/{TROPHY_GUARANTEE} побед над этим боссом.</p>
     </>}
   </div>;
@@ -970,43 +970,30 @@ function BestiaryTab({ p, onStart, hunt }: { p: Profile; onStart: Start; hunt?: 
   </>);
 }
 
-function DropTable({ b, depth, route }: { b: ReturnType<typeof biomeOf>; depth: number; route: Route }) {
-  const bonus = ROUTE_BOSS_BONUS[route];
-  const [open, setOpen] = useState(true); const B = BIOMES[b];
-  const bossImg = { salt: 'bull', archive: 'mother', bronze: 'bell' }[b]; const eliteImg = { salt: 'watcher', archive: 'root', bronze: 'copper' }[b];
-  type Pair = [string, string][];
-  const rows: [string, string, Pair, Pair][] = [
-    ['salt', 'за врага', [], [['coin', '2 · до 80%'], ['ore', `до ${ORE_DROP.mobChance * 100}%`], ['tab-gear', 'до 2%']]],
-    [eliteImg, '×2', [['ore', String(ORE_DROP.elite)]], [['scroll', `${Math.round(ELITE_SCROLL_CHANCE * 100)}%`], ['coin', '15 · 80%'], ['tab-gear', '25%'], ['page', '25%']]],
-    [bossImg, '👑', [['coin', String(70 + bonus.coins)], ['ore', String(ORE_DROP.boss + bonus.ore)], ['dust', String(BOSS_DUST + bonus.dust)], ['page', String(1 + bonus.pages + Math.min(4, Math.floor(depth / 10)))], ['tab-gear', '1']], [['scroll', `${Math.round(bossScrollChance(depth, route) * 100)}%`], ['tab-gear', `${TROPHY_DROP[route] * 100}% ★`], ['tab-school', '10%']]],
-  ];
-  return (
-    <Card>
-      <button className="flex min-h-11 w-full items-center justify-between" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <h2 className="font-display text-[15px]">Дроп: «{B.name}»</h2><span className="text-[14px] text-[#a59d92]">{open ? '▴' : '▾'}</span>
-      </button>
-      {open && (<div className="mt-1.5 space-y-1 text-[12px]">
-        {rows.map(([img, cnt, g, ch]) => (
-          <div key={img} className="flex items-center gap-2 rounded bg-[#27232b] p-1.5">
-            <div className="relative shrink-0"><img src={`./assets/spr/${img}.png`} alt="" className="h-9 w-9 [image-rendering:pixelated]" /><span className="absolute -bottom-1 right-0 text-[10px] font-bold text-[#a59d92]">{cnt}</span></div>
-            <div className="min-w-0 flex-1 space-y-0.5">
-              <div className="flex flex-wrap items-center gap-2 font-semibold">{g.map(([k, v]) => <span key={k} className="inline-flex items-center gap-1" title={RES_INFO[k]?.[0]}><Ico n={k} s={15} />{v}</span>)}</div>
-              <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#a59d92]">🎲 {ch.map(([k, v]) => <span key={k + v} className="inline-flex items-center gap-1" title={RES_INFO[k]?.[0]}><Ico n={k} s={13} />{v}</span>)}</div>
-            </div>
-          </div>
-        ))}
-        <p className="px-1 font-semibold text-[#f2ce93]">Добыча начисляется после победы над боссом этажа.</p>
-        <p className="px-1 text-[#cbbdaf]">В больших волнах шанс на врага ниже: средняя добыча за комнату не меняется.</p>
-        <p className="px-1 py-2 text-[#cbbdaf]"><b className="text-[#f2ce93]">Развилка · за победу:</b> {JUNCTION_REWARD.coins} монет, {JUNCTION_REWARD.ore} руды, {Math.round(JUNCTION_REWARD.scrollChance * 100)}% на свиток. Вещь: {JUNCTION_REWARD.gearChance - JUNCTION_REWARD.epicChance}% редкая, {JUNCTION_REWARD.epicChance}% эпическая.</p>
-        <div className="grid grid-cols-[auto_repeat(4,1fr)] gap-x-1 gap-y-0.5 rounded bg-[#27232b] p-1.5 text-center text-[11px]">
-          <span />{[0, 1, 2, 3].map((q) => <span key={q} className="mx-auto h-2.5 w-2.5 rounded-sm" style={{ background: Q_COLORS[q] }} />)}
-          {([['salt', [70, 25, 4.8, 0.2]], [eliteImg, [35, 45, 18, 2]], [bossImg, [0, 60, 35, 5]]] as [string, number[]][]).map(([im, v]) => (<>
-            <img key={im} src={`./assets/spr/${im}.png`} alt="" className="h-5 w-5 [image-rendering:pixelated]" />
-            {v.map((x, i) => <span key={im + i} style={{ color: Q_COLORS[i] }}>{x}%</span>)}</>))}
-        </div>
-      </div>)}
-    </Card>
-  );
+function DropTable({ b, depth, route }: { b: Biome; depth: number; route: Route }) {
+  const { enemy, elite, boss, junction } = floorLoot(depth, route);
+  const pct = (x: number) => `${Number((x * 100).toFixed(1))}%`;
+  const amount = (x: number) => Number.isInteger(x) ? String(x) : `${Math.floor(x)}–${Math.ceil(x)}`;
+  const rows = [
+    { name: 'Враг', art: 'salt', entries: [['coin', amount(enemy.coins), `До ${pct(enemy.coinChance)} за врага`], ['ore', `≤${pct(enemy.oreChance)}`], ['tab-gear', `≤${pct(enemy.gearChance)}`]], quality: 'enemy' },
+    { name: 'Элита', art: { salt: 'watcher', archive: 'root', bronze: 'copper' }[b], entries: [['coin', amount(elite.coins), `${pct(elite.coinChance)} за врага`], ['ore', amount(elite.ore)], ['scroll', pct(elite.scrollChance)], ['page', pct(elite.pageChance)], ['tab-gear', pct(elite.gearChance)]], quality: 'elite' },
+    { name: 'Развилка', art: '', entries: [['coin', amount(junction.coins)], ['ore', amount(junction.ore)], ['scroll', pct(junction.scrollChance)], ['tab-gear', pct(junction.gearChance), `${pct(junction.gearChance - junction.epicChance)} редкая · ${pct(junction.epicChance)} эпическая`]] },
+    { name: 'Босс', art: { salt: 'bull', archive: 'mother', bronze: 'bell' }[b], entries: [['coin', amount(boss.coins)], ['ore', amount(boss.ore)], ['dust', amount(boss.dust)], ['page', amount(boss.pages)], ['scroll', pct(boss.scrollChance)], ['tab-gear', boss.extraGearChance > 0 ? '1–2' : '1', `Дополнительная вещь: ${pct(boss.extraGearChance)}`], ['tab-gear', `★ ${pct(boss.trophyChance)}`, `Именной трофей · гарантия на ${TROPHY_GUARANTEE}-ю победу`], ['tab-school', pct(boss.bookChance)]], quality: 'boss' },
+  ] as const;
+  return <div className="floor-loot">
+    {rows.map((row) => <section className="floor-loot-row" key={row.name}>
+      <div className="floor-loot-source">{row.art ? <img src={`./assets/spr/${row.art}.png`} alt="" /> : <Swords size={22} aria-hidden="true" />}<strong>{row.name}</strong></div>
+      <div className="floor-loot-items">{row.entries.map(([icon, value, ...note]) => {
+        const name = RES_INFO[icon]?.[0] ?? (icon === 'tab-school' ? 'Книга навыка' : 'Экипировка');
+        return <Popover.Root key={`${icon}-${value}`}><Popover.Trigger className="floor-loot-chip" aria-label={`${name}: ${value}`}><Ico n={icon} s={17} />{value}</Popover.Trigger>
+          <Popover.Portal><Popover.Content className="inv-resource-tip" sideOffset={5} collisionPadding={10}><strong>{name} · {value}</strong>{note[0] && <p>{note[0]}</p>}</Popover.Content></Popover.Portal>
+        </Popover.Root>;
+      })}{'quality' in row && <Popover.Root><Popover.Trigger className="floor-loot-chip floor-loot-info" aria-label={`Шансы редкости: ${row.name}`}>ⓘ</Popover.Trigger>
+        <Popover.Portal><Popover.Content className="inv-resource-tip" sideOffset={5} collisionPadding={10}><strong>Редкость выпавшей вещи</strong>{gearQualityWeights(row.quality, depth).map((x, q) => x > 0 && <p key={q} style={{ color: Q_COLORS[q] }}>{Q_NAMES[q]} · {pct(x / 100)}</p>)}</Popover.Content></Popover.Portal>
+      </Popover.Root>}</div>
+    </section>)}
+    <p className="floor-loot-note">Награды начисляются после победы над боссом.</p>
+  </div>;
 }
 
 function statsOf(p: Profile, slot: Slot, id: string | null) {

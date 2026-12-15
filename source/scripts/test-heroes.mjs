@@ -329,11 +329,11 @@ test('Зелье появляется один раз на бой, не ближ
     hero: { x: 6, y: 13, hp: 60, max: 120 }, pillars: [{ x: 0, y: 3, w: 2, h: 5 }],
     enemies: [{}], roomClock: 0, potionRegen: [],
   });
-  eng.schedulePotion(() => .5);
+  eng.schedulePotion(() => .35);
   eng.roomClock = 20;
   eng.updatePotion(.1);
   assert.equal(eng.potion, null);
-  const draws = [.49, .25, .6];
+  const draws = [.349, .25, .6];
   eng.schedulePotion(() => draws.shift());
   eng.roomClock = 1.9;
   eng.updatePotion(.1);
@@ -828,16 +828,16 @@ test('Миграция один раз компенсирует материал
 });
 
 test('Маршруты дают заявленные шансы, а гарантия трофея считается по боссу', () => {
-  for (const [route, chance] of Object.entries(game.TROPHY_DROP)) {
+  for (const route of Object.keys(game.TROPHY_DROP)) {
+    const expected = game.floorLoot(16, route).boss;
     const p = newProfile(); p.rng = 6651; game.bindRng(p);
     let hits = 0;
     for (let i = 0; i < 5000; i++) {
       const r = rollRoom(p, 'boss', 1, 9, 'archive', false, 16, route);
-      assert.equal(r.r.ore, 4 + game.ROUTE_BOSS_BONUS[route].ore);
-      assert.equal(r.r.dust, 2 + game.ROUTE_BOSS_BONUS[route].dust);
+      for (const key of ['ore', 'dust']) assert.ok(Math.abs(r.r[key] - expected[key]) < 1);
       hits += Number(r.eff.pity === 'hit');
     }
-    assert.ok(Math.abs(hits / 5000 - chance) < 0.01);
+    assert.ok(Math.abs(hits / 5000 - expected.trophyChance) < 0.01);
     p.pityArchive = 23; p.pity = 9;
     const r = rollRoom(p, 'boss', 1, 9, 'archive', false, 16, route);
     assert.ok(r.r.items.some((i) => i.named === game.BIOMES.archive.named));
@@ -1085,9 +1085,11 @@ test('Награды босса возрастают, шансы свитка и
   game.bindRng(p);
   for (const depth of [1, 10, 25, 45, 99]) {
     const rolls = routes.map((route) => rollRoom(p, 'boss', 1, 9, game.biomeOf(depth), false, depth, route));
-    assert.deepEqual(rolls.map(({ r }) => r.coins), [70, 100, 135]);
-    assert.deepEqual(rolls.map(({ r }) => r.ore), [4, 6, 9]);
-    assert.deepEqual(rolls.map(({ r }) => r.dust), [2, 3, 5]);
+    routes.forEach((route, i) => {
+      const expected = game.floorLoot(depth, route).boss;
+      for (const key of ['coins', 'ore', 'dust']) assert.ok(Math.abs(rolls[i].r[key] - expected[key]) < 1);
+      if (i > 0) assert.ok(rolls[i].r.coins > rolls[i - 1].r.coins);
+    });
     assert.deepEqual(rolls.map(({ r }) => r.xp), [75, 100, 130]);
     assert.ok(game.bossScrollChance(depth, 'epic') > game.bossScrollChance(depth, 'heroic'));
     assert.ok(game.bossScrollChance(depth, 'heroic') > game.bossScrollChance(depth));
@@ -1257,4 +1259,44 @@ test('Оружие не входит в комплекты: добыча, эки
     else { setDrops++; assert.ok(item.set); }
   }
   assert.ok(weaponDrops > 0 && setDrops > 0);
+});
+
+
+test('Добыча плавно растёт на этажах 1–99 на всех сложностях', () => {
+  for (const route of ['standard', 'heroic', 'epic']) {
+    for (let depth = 2; depth <= 99; depth++) {
+      const prev = game.floorLoot(depth - 1, route), now = game.floorLoot(depth, route);
+      for (const source of Object.keys(now)) for (const [key, value] of Object.entries(now[source])) {
+        assert.ok(value >= prev[source][key], `${depth} ${route} ${source}.${key}`);
+        if (key.endsWith('Chance')) assert.ok(value <= 1);
+      }
+      for (const type of ['enemy', 'elite', 'boss']) {
+        const weights = game.gearQualityWeights(type, depth);
+        const before = game.gearQualityWeights(type, depth - 1);
+        assert.ok(Math.abs(weights.reduce((a, b) => a + b, 0) - 100) < 1e-8);
+        assert.ok(weights[2] + weights[3] > before[2] + before[3]);
+        assert.ok(weights[3] > before[3]);
+      }
+      assert.ok(now.boss.coins > prev.boss.coins && now.boss.ore > prev.boss.ore && now.boss.dust > prev.boss.dust);
+      assert.ok(now.boss.extraGearChance > prev.boss.extraGearChance);
+    }
+  }
+});
+
+test('Средняя добыча босса соответствует предпросмотру на ранних, средних и поздних этажах', () => {
+  for (const depth of [1, 12, 30, 60, 99]) {
+    const p = newProfile(); p.rng = 4242; p.flags.firstBook = true; game.bindRng(p);
+    const expected = game.floorLoot(depth).boss;
+    const n = 3000;
+    const total = { coins: 0, ore: 0, dust: 0, scrolls: 0, gear: 0, epics: 0 };
+    for (let i = 0; i < n; i++) {
+      const { r } = rollRoom(p, 'boss', 1, 9, game.biomeOf(depth), false, depth);
+      total.coins += r.coins; total.ore += r.ore; total.dust += r.dust; total.scrolls += r.scrolls;
+      total.gear += r.items.filter((item) => !item.named).length;
+      total.epics += r.items.filter((item) => item.q === 3).length;
+    }
+    for (const [sum, mean] of [[total.coins, expected.coins], [total.ore, expected.ore], [total.dust, expected.dust], [total.scrolls, expected.scrollChance], [total.gear, 1 + expected.extraGearChance], [total.epics, (1 + expected.extraGearChance) * game.gearQualityWeights('boss', depth)[3] / 100]]) {
+      assert.ok(Math.abs(sum / n - mean) < .05, `Этаж ${depth}: ${sum / n} вместо ${mean}`);
+    }
+  }
 });

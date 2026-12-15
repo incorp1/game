@@ -511,8 +511,13 @@ export function trainTalent(p: Profile, random = Math.random): { id: Talent } | 
 
 // ——— Добыча ———
 const QROWS = { enemy: [70, 25, 4.8, 0.2], elite: [35, 45, 18, 2], boss: [0, 60, 35, 5] };
-function rollQ(row: keyof typeof QROWS) {
-  let r = rnd() * 100; const t = QROWS[row];
+export function gearQualityWeights(row: keyof typeof QROWS, depth: number) {
+  const t = lootDepth(depth);
+  const high = { enemy: [37, 38, 22, 3], elite: [8, 33, 45, 14], boss: [0, 19, 55, 26] }[row];
+  return QROWS[row].map((n, i) => n + (high[i] - n) * t);
+}
+function rollQ(row: keyof typeof QROWS, depth = 1) {
+  let r = rnd() * 100; const t = gearQualityWeights(row, depth);
   for (let i = 0; i < t.length; i++) { if (r < t[i]) return i; r -= t[i]; }
   return 0;
 }
@@ -559,43 +564,56 @@ export interface Roll {
 }
 
 /** Предопределяет добычу комнаты на её границе (повторная попытка не перебрасывает). */
+// Рост быстрее в начале, затем плавно замедляется без ступеней до 99-го этажа.
+const lootDepth = (depth: number) => Math.log1p(Math.max(0, Math.min(MAX_OPEN_HORIZON, depth) - 1) / 12) / Math.log1p((MAX_OPEN_HORIZON - 1) / 12);
 export const MOB_COIN_CHANCE = 0.8;
-export const bossScrollChance = (depth: number, route: RunRoute = 'standard') => Math.min(.90, (depth >= 31 ? .65 : depth >= 13 ? .45 : .25) + ROUTE_BOSS_BONUS[route].scroll);
-export const ELITE_SCROLL_CHANCE = 0.42;
-export const BOSS_DUST = 2;
-export const ORE_DROP = { mobChance: 0.1, elite: 1, boss: 4 } as const;
-export const JUNCTION_REWARD = { coins: 20, ore: 2, scrollChance: 0.55, gearChance: 30, epicChance: 3 } as const;
+export const bossScrollChance = (depth: number, route: RunRoute = 'standard') => .25 + .48 * lootDepth(depth) + ROUTE_BOSS_BONUS[route].scroll;
+export function floorLoot(depth: number, route: RunRoute = 'standard') {
+  const t = lootDepth(depth);
+  const bonus = ROUTE_BOSS_BONUS[route];
+  return {
+    enemy: { coins: 2 + 5 * t, coinChance: MOB_COIN_CHANCE, oreChance: .10 + .25 * t, gearChance: .02 + .09 * t },
+    elite: { coins: 15 + 31 * t, coinChance: MOB_COIN_CHANCE, ore: 1 + 3 * t, scrollChance: .42 + .32 * t, gearChance: .25 + .35 * t, pageChance: .25 + .36 * t },
+    junction: { coins: 20 + 55 * t, ore: 2 + 5 * t, scrollChance: .55 + .33 * t, gearChance: .30 + .47 * t, epicChance: .03 + .27 * t },
+    boss: { coins: 70 + 230 * t + bonus.coins, ore: 4 + 13 * t + bonus.ore, dust: 2 + 7 * t + bonus.dust,
+      pages: 1 + 6 * t + bonus.pages, scrollChance: bossScrollChance(depth, route), extraGearChance: .80 * t, trophyChance: TROPHY_DROP[route] + .05 * t, bookChance: .10 + .10 * t },
+  };
+}
+
+// Целочисленный дроп с заданным средним, без плато из-за округления.
+const lootAmount = (mean: number) => Math.floor(mean) + Number(mean % 1 > 0 && rnd() < mean % 1);
 
 export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: number, node: number, biome: Biome, challenge = false, depth = p.horizon, route: RunRoute = 'standard'): Roll {
   const r = emptyReward(); const vis: DropVis[] = []; const eff: Roll['eff'] = {};
   const bonus = ROUTE_BOSS_BONUS[route];
   r.xp = kind === 'boss' ? 75 + bonus.xp : 15;
   const killXp = (i: number) => Math.floor(r.xp * (i + 1) / kills) - Math.floor(r.xp * i / kills);
-  const mobCoins = (amount: number) => rnd() < MOB_COIN_CHANCE ? amount : 0;
+  const { enemy, elite, junction, boss } = floorLoot(depth, route);
   if (kind === 'fight') {
     // Подкрепления меняют бой, но не увеличивают средний доход за комнату.
     const density = Math.min(1, 5 / kills);
     for (let i = 0; i < kills; i++) {
-      const d: DropVis = { coins: rnd() < MOB_COIN_CHANCE * density ? 2 : 0, ore: 0, xp: killXp(i) }; r.coins += d.coins;
-      if (rnd() < ORE_DROP.mobChance * density) { r.ore++; d.ore = 1; }
-      if (rnd() < 0.02 * density) { const it = genItem(p, 'enemy', undefined, biome); r.items.push(it); d.item = it.q; }
+      const d: DropVis = { coins: rnd() < enemy.coinChance * density ? lootAmount(enemy.coins) : 0, ore: 0, xp: killXp(i) }; r.coins += d.coins;
+      if (rnd() < enemy.oreChance * density) { r.ore++; d.ore = 1; }
+      if (rnd() < enemy.gearChance * density) { const it = genItem(p, 'enemy', rollQ('enemy', depth), biome); r.items.push(it); d.item = it.q; }
       vis.push(d);
     }
     if (node === 2 && !p.flags.gift) { eff.gift = true; r.coins += 40; r.scrolls += 1; r.notes.push('Подарок: 40 монет и свиток заточки'); if (vis.length) { vis[vis.length - 1].extra = 'scroll'; vis[vis.length - 1].coins += 40; } }
   } else if (kind === 'elite') {
     for (let i = 0; i < kills; i++) {
       if (challenge) { vis.push({ coins: 0, ore: 0, xp: killXp(i) }); continue; }
-      const d: DropVis = { coins: mobCoins(15), ore: ORE_DROP.elite, xp: killXp(i) };
+      const d: DropVis = { coins: rnd() < elite.coinChance ? lootAmount(elite.coins) : 0, ore: lootAmount(elite.ore), xp: killXp(i) };
       r.coins += d.coins; r.ore += d.ore;
-      if (rnd() < ELITE_SCROLL_CHANCE) { r.scrolls++; d.extra = 'scroll'; }
-      if (rnd() < 0.25) { const it = genItem(p, 'elite', undefined, biome); r.items.push(it); d.item = it.q; }
-      if (rnd() < 0.25) r.pages++;
+      if (rnd() < elite.scrollChance) { r.scrolls++; d.extra = 'scroll'; }
+      if (rnd() < elite.gearChance) { const it = genItem(p, 'elite', rollQ('elite', depth), biome); r.items.push(it); d.item = it.q; }
+      if (rnd() < elite.pageChance) r.pages++;
       vis.push(d);
     }
     if (challenge) {
-      const { coins, ore, scrollChance, gearChance, epicChance } = JUNCTION_REWARD;
+      const { scrollChance, gearChance, epicChance } = junction;
+      const coins = lootAmount(junction.coins), ore = lootAmount(junction.ore);
       Object.assign(r, { coins, ore, scrolls: Number(rnd() < scrollChance) });
-      const qualityRoll = rnd() * 100;
+      const qualityRoll = rnd();
       const item = qualityRoll < gearChance ? genItem(p, 'elite', qualityRoll < epicChance ? 3 : 2, biome) : undefined;
       if (item) r.items.push(item);
       const last = vis[vis.length - 1];
@@ -604,20 +622,22 @@ export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: nu
     if (!p.flags.forge && !p.run?.pending?.some(({ roll }) => roll.eff.forge)) { eff.forge = true; r.notes.push('Открыты кузница и разбор'); }
   } else {
     const B = BIOMES[biome];
-    r.coins = 70 + bonus.coins; r.ore = ORE_DROP.boss + bonus.ore;
-    r.pages = 1 + bonus.pages; r.dust = BOSS_DUST + bonus.dust;
-    const advancedPages = Math.min(4, Math.floor(depth / 10));
-    r.scrolls += Number(rnd() < bossScrollChance(depth, route));
-    r.pages += advancedPages;
-    const it = genItem(p, 'boss', undefined, biome); r.items.push(it);
+    r.coins = lootAmount(boss.coins); r.ore = lootAmount(boss.ore);
+    r.pages = lootAmount(boss.pages); r.dust = lootAmount(boss.dust);
+    r.scrolls += Number(rnd() < boss.scrollChance);
+    const it = genItem(p, 'boss', rollQ('boss', depth), biome); r.items.push(it);
     let top = it.q;
-    if (p[B.pity] >= TROPHY_GUARANTEE - 1 || rnd() < TROPHY_DROP[route]) {
+    if (boss.extraGearChance > 0 && rnd() < boss.extraGearChance) {
+      const extra = genItem(p, 'boss', rollQ('boss', depth), biome);
+      r.items.push(extra); top = Math.max(top, extra.q);
+    }
+    if (p[B.pity] >= TROPHY_GUARANTEE - 1 || rnd() < boss.trophyChance) {
       const lg = mkItem(p, B.legendSlot === 'weapon' ? 'bow' : B.legendSlot, 4, rollProps(B.legendSlot, 2));
       lg.named = B.named; r.items.push(lg); eff.pity = 'hit'; top = 4; r.notes.push(`Именной трофей: ${B.legend}!`);
     } else eff.pity = 'miss';
     let learn: School | null = null;
     if (!p.flags.firstBook) { eff.firstBook = true; learn = p.school; }
-    else if (rnd() < 0.1) learn = pick(SCHOOL_IDS);
+    else if (rnd() < boss.bookChance) learn = pick(SCHOOL_IDS);
     if (learn) {
       if (p.books[learn].rank === 0) { eff.learn = learn; r.notes.push(`Навык «${SCHOOLS[learn].name}» изучен`); }
       else { r.pages += 3; r.notes.push(`Повторная книга «${SCHOOLS[learn].name}» → 3 страницы`); }

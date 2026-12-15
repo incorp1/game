@@ -306,7 +306,7 @@ export class Engine {
   private schedulePotion(random: () => number) {
     this.potionRandom = random;
     this.potion = null;
-    this.potionAt = random() < .5 ? 1 + 4 * random() : Infinity;
+    this.potionAt = random() < .35 ? 1 + 4 * random() : Infinity;
   }
 
   private updatePotion(dt: number) {
