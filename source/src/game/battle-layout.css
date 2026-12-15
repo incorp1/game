@@ -5,3 +5,24 @@
 .battle-health-fill[data-regen='true'] { background: repeating-linear-gradient(115deg, #277c48 0 8px, #66d684 8px 16px); background-size: 35px 100%; box-shadow: inset 0 0 0 1px #d0ffd4; animation: battle-regen-flow 800ms linear infinite; }
 @keyframes battle-regen-flow { to { background-position: 35px 0; } }
 @media (prefers-reduced-motion: reduce) { .battle-health-fill[data-regen='true'] { animation: none; } }
+
+.battle-result { max-width: 356px; padding: 10px; border: 1px solid #52453e; border-radius: 10px; background: #1d1a20; }
+.battle-result > section { display: grid; gap: 7px; }
+.battle-result-heading { display: flex; align-items: center; gap: 9px; padding: 3px 2px 6px; border-bottom: 1px solid #423740; color: #f2b544; }
+.battle-result-heading > svg { flex-shrink: 0; }
+.battle-result-heading h2 { font-size: 20px; line-height: 1.2; }
+.battle-result-heading p { color: #cbbdaf; font-size: 11px; }
+.battle-result-unlock { padding: 3px 6px; border-left: 2px solid #b9822a; color: #f2ce93; font-size: 11px; }
+.battle-reward h3 { margin: 0 0 4px; color: #cbbdaf; font-size: 11px; font-weight: 700; }
+.battle-reward-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(59px, 1fr)); gap: 4px; }
+.battle-reward-tile { display: flex; width: 100%; min-height: 44px; align-items: center; justify-content: center; gap: 4px; padding: 3px; border: 1px solid #494048; border-radius: 6px; background: #27232b; color: #ece6da; font-size: 12px; font-variant-numeric: tabular-nums; }
+.battle-reward-tile > svg { flex-shrink: 0; }
+.battle-reward-tile[data-state='open'] { border-color: #f2b544; background: #373039; }
+.battle-reward-tile:focus-visible, .battle-result-details summary:focus-visible { outline: 2px solid #f2b544; outline-offset: 2px; }
+.battle-reward-tip { z-index: 40; max-width: min(250px, calc(100vw - 20px)); max-height: var(--radix-popover-content-available-height); overflow: auto; overflow-wrap: anywhere; padding: 7px 9px; border: 1px solid #5c505a; border-radius: 6px; background: #29252d; color: #ece6da; font-size: 12px; }
+.battle-reward-tip ul, .battle-reward-tip p { margin-top: 3px; }
+.battle-reward-tip li + li { margin-top: 2px; }
+.battle-result .btn-primary { min-height: 44px; }
+.battle-result-details { color: #cbbdaf; font-size: 11px; }
+.battle-result-details summary { width: fit-content; cursor: pointer; padding: 3px 2px; }
+.battle-result-details p { padding: 3px 2px 5px; }

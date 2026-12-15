@@ -1,7 +1,8 @@
 import { routeName } from './difficulty';
 import { GameTip } from './GameTip';
 import './battle-layout.css';
-import { BookOpen, Pause, Skull, Sparkles, Swords } from 'lucide-react';
+import { Award, BookOpen, Coins, Gem, Package, Pause, Pickaxe, ScrollText, Skull, Sparkles, Swords, Trophy } from 'lucide-react';
+import * as Popover from '@radix-ui/react-popover';
 import { AbilityIcon } from './AbilityIcon';
 import { RELIC_BY_ID, RELIC_RARITIES, relicFraction } from './relics';
 import { HEROES, heroBuild, heroEffect, readHeroBuild } from './heroes';
@@ -268,7 +269,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
 
       {ov.k !== 'none' && (
         <div className={`absolute inset-0 z-20 flex items-center justify-center ${ov.k === 'perk' ? 'perk-overlay' : 'bg-black/80 p-2'}`} style={{ touchAction: 'pan-y' }}>
-          <div className={`w-full max-h-full overflow-y-auto text-[#ece6da] ${ov.k === 'perk' ? 'perk-panel' : 'max-w-[360px] rounded-lg border border-[#3a3440] bg-[#1d1a20] p-2.5'}`}>
+          <div className={`w-full max-h-full overflow-y-auto text-[#ece6da] ${ov.k === 'perk' ? 'perk-panel' : ov.k === 'end' && ov.win && !training ? 'battle-result' : 'max-w-[360px] rounded-lg border border-[#3a3440] bg-[#1d1a20] p-2.5'}`}>
             {ov.k === 'pause' && (<>
               <h2 className="font-display text-xl">Пауза</h2>
               <div className="mt-2 rounded border border-[#3a3440] p-2 text-xs text-[#cbbdaf]"><div className="game-info-row"><b style={{ color: hero.color }}>{hero.name} · ранг {build.rank}</b><GameTip label="Эффект героя">{heroEffect(build)}</GameTip></div></div>
@@ -323,26 +324,34 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
                 : <li>В этом походе пока нет усилений.</li>}</ul>}
             </section>}
             {(ov.k === 'junction' || ov.k === 'rest') && <button className="btn-sec mt-2 w-full" onClick={() => onExit(p)}>На базу · сохранить забег</button>}
-            {ov.k === 'end' && (<>
+            {ov.k === 'end' && ov.win && !training && <section aria-labelledby="battle-result-title">
+              <header className="battle-result-heading">
+                <Trophy size={22} aria-hidden="true" />
+                <div><h2 id="battle-result-title" className="font-display">Этаж {horizon} пройден</h2><p>{routeName(route)}</p></div>
+              </header>
+              {(openedFloor || openedRoute) && <p className="battle-result-unlock">{[openedFloor && `Открыт этаж ${p.maxHorizon}`, openedRoute && `Открыт режим «${routeName(openedRoute)}»`].filter(Boolean).join(' · ')}</p>}
+              <BattleLoot r={total} heroName={hero.name} />
+              <button className="btn-primary w-full" onClick={() => onExit(p)}>На базу</button>
+              <details className="battle-result-details">
+                <summary>Подробнее о бое</summary>
+                <p>Больше всего урона: {worst()}</p>
+                <button className="btn-sec w-full" onClick={() => onHunt(p, biome)}>Охота за трофеем</button>
+              </details>
+            </section>}
+            {ov.k === 'end' && (training || !ov.win) && (<>
               <h2 className="font-display text-2xl" style={{ color: ov.win ? '#f2b544' : '#d9543f' }}>
                 {training ? (ov.win ? `${BIOMES[biome].boss} повержен(а)` : 'Тренировка окончена') : ov.win ? 'Победа!' : 'Поражение'}
               </h2>
-              {!training && <p className="mt-1 text-sm text-[#cbbdaf]">{ov.win ? (openedFloor ? `Открыт этаж ${p.maxHorizon}` : `Этаж ${horizon} пройден`) : `${node - 1} из 9 комнат пройдено · добыча не начислена`}</p>}
-              {!training && ov.win && openedRoute && <p className="mt-1 text-xs text-[#f2ce93]">Открыт режим «{routeName(openedRoute)}» · этаж {horizon}</p>}
+              {!training && <p className="mt-1 text-sm text-[#cbbdaf]">{`${node - 1} из 9 комнат пройдено · добыча не начислена`}</p>}
               {!ov.win && ov.src && LESSONS[ov.src] && <div className="mt-3 rounded-md border border-[#804b41] bg-[#2d2022] px-3 py-2 text-sm">
                 <b className="text-[#ffad98]">{ATTACK_NAMES[ov.src]}</b><p className="mt-1 text-[#e5ccc3]">{LESSONS[ov.src]}</p>
               </div>}
-              {!training && ov.win && <BattleLoot r={total} />}
               <button className="btn-primary mt-2 w-full" onClick={() => onExit(p)}>На базу</button>
               {(training || (!ov.win && node === 9)) && <button className="btn-sec mt-2 w-full" onClick={() => { if (training) retryTraining(); else onTrain(horizon); }}>Тренировка босса · без наград</button>}
               <details className="mt-3 border-t border-[#3a3440] text-xs text-[#cbbdaf]">
                 <summary className="flex min-h-11 cursor-pointer items-center gap-2 font-semibold"><span aria-hidden="true">＋</span> Подробнее о бое</summary>
                 <p className="mt-1">Больше всего урона: {worst()}</p>
-                {!training && <>{ov.win && <p className="mt-2">{hero.name} · +{total.heroXp ?? 0} мастерства</p>}
-                  {total.heroShards && total.shardHero ? <p className="mt-1">+{total.heroShards} оск. · {HEROES[total.shardHero].name}</p> : null}
-                  {ov.win && !!total.items.length && <ul className="mt-2 space-y-1">{total.items.map((it) => <li key={it.id} style={{ color: Q_COLORS[it.q] }}>{itemName(it)} · {Q_NAMES[it.q]}</li>)}</ul>}
-                  <button className="btn-sec mt-2 w-full" onClick={() => onHunt(p, biome)}>Охота за трофеем</button>
-                </>}
+                {!training && <button className="btn-sec mt-2 w-full" onClick={() => onHunt(p, biome)}>Охота за трофеем</button>}
               </details>
             </>)}
           </div>
@@ -352,23 +361,36 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   );
 }
 
-function BattleLoot({ r }: { r: Reward }) {
-  const loot: [string, number][] = [
-    ['Монеты', r.coins], ['Руда', r.ore], ['Свитки', r.scrolls], ['Страницы', r.pages],
-    ['Пыль', r.dust ?? 0],
-    ['Опыт', r.xp], ['Вещи', r.items.length],
-  ];
-  const earned = loot.filter(([, value]) => value > 0);
+function BattleLoot({ r, heroName }: { r: Reward; heroName: string }) {
   const relics = new Map<string, number>();
   for (const { id, amount } of r.relicDrops ?? []) relics.set(id, (relics.get(id) ?? 0) + amount);
-  return <section className="mt-3 rounded-md border border-[#3a3440] bg-[#252129] px-3 py-2">
-    <h3 className="text-sm font-semibold">Добыча забега</h3>
-    {earned.length ? <dl className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">{earned.map(([label, value]) =>
-      <div key={label} className="flex justify-between gap-1 text-[#cbbdaf]"><dt>{label}</dt><dd className="font-semibold tabular-nums text-[#f2ce93]">+{value}</dd></div>)}</dl>
-      : <p className="mt-1 text-xs text-[#cbbdaf]">Нет обычной добычи.</p>}
-    {relics.size > 0 && <ul className="mt-2 space-y-1 border-t border-[#3a3440] pt-2 text-xs">{[...relics].map(([id, amount]) => {
+  const relicCount = [...relics.values()].reduce((sum, count) => sum + count, 0);
+  const loot = [
+    { label: 'Монеты', value: r.coins, Icon: Coins, color: '#f2b544' },
+    { label: 'Руда', value: r.ore, Icon: Pickaxe, color: '#b9c5d0' },
+    { label: 'Пыль', value: r.dust ?? 0, Icon: Sparkles, color: '#d5a5f0' },
+    { label: 'Свитки заточки', value: r.scrolls, Icon: ScrollText, color: '#e1b98a' },
+    { label: 'Страницы навыков', value: r.pages, Icon: BookOpen, color: '#8dc4ee' },
+    { label: 'Опыт', value: r.xp, Icon: Award, color: '#b6db93' },
+    { label: 'Экипировка', value: r.items.length, Icon: Package, color: '#ecc48f', detail: <ul>{r.items.map((it) => <li key={it.id} style={{ color: Q_COLORS[it.q] }}>{itemName(it)} · {Q_NAMES[it.q]}</li>)}</ul> },
+    { label: 'Осколки реликвий', value: relicCount, Icon: Gem, color: '#bfa3ef', detail: <ul>{[...relics].map(([id, amount]) => {
       const relic = RELIC_BY_ID.get(id);
-      return relic && <li key={id} style={{ color: RELIC_RARITIES[relic.tier].color }}>◇ {relic.name} · +{amount} оск.</li>;
-    })}</ul>}
+      return <li key={id} style={{ color: relic ? RELIC_RARITIES[relic.tier].color : undefined }}>{relic?.name ?? 'Реликвия'} · +{amount}</li>;
+    })}</ul> },
+    { label: 'Мастерство героя', value: r.heroXp ?? 0, Icon: Trophy, color: '#e9c377', detail: <p>{heroName}</p> },
+    { label: 'Осколки героя', value: r.heroShards ?? 0, Icon: Gem, color: '#8fd5d2', detail: r.shardHero && <p>{HEROES[r.shardHero].name}</p> },
+  ].filter(({ value }) => value > 0);
+  return <section className="battle-reward" aria-labelledby="battle-reward-title">
+    <h3 id="battle-reward-title">Добыча</h3>
+    {loot.length > 0 ? <ul className="battle-reward-grid">{loot.map(({ label, value, Icon, color, detail }) => <li key={label}>
+      <Popover.Root>
+        <Popover.Trigger className="battle-reward-tile" type="button" aria-label={`${label}: +${value}`}>
+          <Icon size={19} color={color} aria-hidden="true" /><b>+{value.toLocaleString('ru-RU')}</b>
+        </Popover.Trigger>
+        <Popover.Portal><Popover.Content className="battle-reward-tip" aria-label={label} sideOffset={5} collisionPadding={10} onOpenAutoFocus={(event) => event.preventDefault()}>
+          <strong>{label} · +{value.toLocaleString('ru-RU')}</strong>{detail}
+        </Popover.Content></Popover.Portal>
+      </Popover.Root>
+    </li>)}</ul> : <p>Нет добычи</p>}
   </section>;
 }
