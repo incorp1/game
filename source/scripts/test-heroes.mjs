@@ -1273,20 +1273,34 @@ test('Оружейный каталог: восемь баз, исходные �
     const item = { id: 'weapon', base: id, q: 3, props: ['crit', 'range'], temper: 2, sharp: 4, dust: 0 };
     p.items.push(item);
     p.maxHorizon = 40; p.dust = 1000;
-    let serial = 0;
-    for (const q of WEAPON_TIERS.slice(4)) {
-      const prior = item.q;
-      const copy = { ...item, id: `copy-${serial++}`, sharp: 0, temper: 0 };
-      p.items.push(copy);
-      assert.ok('error' in game.fuseItem(p, item.id, [copy.id]));
-      assert.ok('error' in game.fuseItem(p, item.id, [copy.id, copy.id]));
-      assert.equal(item.q, prior);
-      const other = { ...copy, id: `copy-${serial++}` };
-      p.items.push(other);
-      assert.equal(game.fuseItem(p, item.id, [copy.id, other.id]).item, item);
+    p.specialStones = 380;
+    const requirements = [[3, 2, true, 0], [6, 2, true, 0], [4, 1, false, 0], [7, 1, true, 0], [7, 1, false, 0], [7, 1, false, 0], [8, 1, true, 10], [8, 1, false, 20], [8, 1, false, 50], [8, 1, true, 100], [8, 1, true, 200]];
+    for (const [i, q] of WEAPON_TIERS.slice(4).entries()) {
+      const [materialQ, count, same, stones] = requirements[i];
+      assert.deepEqual(game.fusionRule(item), { next: q, q: materialQ, count, same, stones });
+      const material = { ...item, q: materialQ, sharp: 0, temper: 0 };
+      const candidates = Array.from({ length: count }, (_, j) => ({ ...material, id: `copy-${i}-${j}`, base: same ? id : 'iron_locket' }));
+      const wrong = { ...material, id: 'wrong', base: 'iron_locket', q: same ? materialQ : 1 };
+      p.items.push(...candidates, wrong);
+      const ids = candidates.map(({ id }) => id);
+      assert.ok('error' in game.fuseItem(p, item.id, ids.slice(1)));
+      assert.ok('error' in game.fuseItem(p, item.id, [ids[0], ids[0]]));
+      assert.ok('error' in game.fuseItem(p, item.id, [wrong.id, ...ids.slice(1)]));
+      const available = p.specialStones;
+      if (stones) {
+        p.specialStones = stones - 1;
+        const snapshot = JSON.stringify(p);
+        assert.match(game.fuseItem(p, item.id, ids).error, /камней/);
+        assert.equal(JSON.stringify(p), snapshot);
+        p.specialStones = available;
+      }
+      assert.equal(game.fuseItem(p, item.id, ids).item, item);
       assert.equal(item.q, q);
-      assert.ok(!p.items.some(({ id }) => id === copy.id || id === other.id));
+      assert.equal(p.specialStones, available - stones);
+      assert.ok(!p.items.some(({ id }) => ids.includes(id)));
+      p.items = p.items.filter(({ id }) => id !== wrong.id);
     }
+    assert.equal(p.specialStones, 0);
     assert.equal(p.dust, 1000);
     p.equip.weapon = item.id;
     assert.equal(game.nextItemQuality(item), undefined);
@@ -1422,4 +1436,31 @@ test('Сопротивления кольца и брони учитывают �
   Object.assign(eng.hero, { hp: 120, max: 120, aim: 0, shield: 0 });
   eng.hurt(100, 'watcher', source);
   assert.equal(eng.hero.hp, 32); // нагрудник 5% + кольцо 7%
+});
+
+
+test('Массовое объединение не обещает один материал дважды и резервирует баланс камней', () => {
+  const p = newProfile();
+  const add = (id, q, base = 'bear_ring') => p.items.push({ id, q, base, sharp: 0, temper: 0, props: [], dust: 0 });
+  add('first', 12); add('second', 12, 'wolf_ring'); add('material', 8, 'iron_locket');
+  p.specialStones = 50;
+  let ready = game.fusionRecipes(p.items, p.specialStones);
+  assert.equal(ready.length, 1);
+  assert.equal(ready[0].copies, 1);
+  assert.equal(ready[0].stones, 50);
+  add('other', 8, 'falcon_ring');
+  ready = game.fusionRecipes(p.items, p.specialStones);
+  assert.equal(ready.length, 1);
+  assert.equal(game.fuseAllItems(p), 1);
+  assert.equal(p.specialStones, 0);
+  assert.equal(p.items.filter(({ q }) => q === 13).length, 1);
+  assert.equal(p.items.filter(({ q }) => q === 8).length, 1);
+});
+
+test('Камни сохраняются, а в старом сохранении баланс начинается с нуля', () => {
+  const p = newProfile();
+  p.specialStones = 75;
+  assert.equal(importProfile(JSON.stringify(p)).specialStones, 75);
+  delete p.specialStones;
+  assert.equal(importProfile(JSON.stringify(p)).specialStones, 0);
 });

@@ -136,3 +136,17 @@
 .fusion-changes ul { list-style: disc; padding: 3px 0 0 15px; }
 .fusion-changes li + li { margin-top: 4px; }
 .fusion-changes summary { cursor: pointer; padding-top: 4px; color: #dedfe7; }
+
+/* Ячейки экипировки и материалов используют один визуальный язык редкости. */
+.rarity-cell { position: relative; isolation: isolate; border: 2px solid var(--gear-rarity); border-radius: 6px; background: radial-gradient(ellipse at 48% 0%, #ffffff23, transparent 70%), linear-gradient(165deg, #10101633, #101016d6), var(--gear-rarity); box-shadow: inset 0 0 0 1px #1210168a; }
+.rarity-cell[data-frame='perfect'], .rarity-cell[data-frame='legendary'] { box-shadow: inset 0 0 0 2px #18131bba, inset 0 0 0 3px var(--gear-rarity); }
+.rarity-cell[data-frame='ancient'], .rarity-cell[data-frame='mythic'], .rarity-cell[data-frame='titan'], .rarity-cell[data-frame='chaos'] { box-shadow: inset 0 0 0 2px #18131bba, inset 0 0 0 3px var(--gear-rarity); }
+.rarity-cell:is([data-frame='ancient'], [data-frame='mythic'], [data-frame='titan'], [data-frame='chaos'])::before { content: ''; position: absolute; inset: 1px; pointer-events: none; background: var(--gear-rarity); clip-path: polygon(0 0, 18% 0, 0 18%, 0 0, 100% 0, 100% 18%, 82% 0, 100% 0, 100% 100%, 82% 100%, 100% 82%, 100% 100%, 0 100%, 0 82%, 18% 100%, 0 100%); }
+.rarity-cell[data-frame='chaos'] { background: radial-gradient(ellipse at top, #dcb9ff66, transparent 62%), linear-gradient(145deg, #71287e, #201630 55%, #465694); }
+.rarity-pips { position: absolute; bottom: 2px; left: 50%; transform: translateX(-50%); padding: 0 3px; border-radius: 3px; background: #15131c; color: var(--gear-rarity); font-size: 8px; line-height: 11px; letter-spacing: 1px; white-space: nowrap; }
+.inv-item[data-plus='true'] { padding-bottom: 14px; }
+.fusion-inputs { flex-wrap: wrap; gap: 7px; }
+.fusion-plus { color: #a8a9b3; }
+.fusion-stones { display: grid; place-items: center; padding: 4px 8px; border: 1px solid #e4bf71; color: #ffe0a5; border-radius: 6px; font-size: 12px; }
+.fusion-material { display: grid; width: min(100%, 270px); gap: 4px; font-size: 12px; }
+.fusion-material select { min-height: 44px; min-width: 0; width: 100%; border: 1px solid #777782; border-radius: 6px; color: #f0e6da; background: #24232b; padding-inline: 8px; }

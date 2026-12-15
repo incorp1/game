@@ -18,10 +18,10 @@ import './gear-detail.css';
 import './camp-layout.css';
 import './talents.css';
 import { ArrowDownWideNarrow, ChevronLeft, ChevronRight, Clock3, Wind, Zap, Crosshair, Gift, Grid2X2, Heart, Layers, Lock, Shield, Sparkles, Swords, TriangleAlert, X } from 'lucide-react';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import {
   ROUTES, routeUnlocked, ROUTE_BOSS_BONUS, type Biome, type Route,  BASES, SLOTS, gearSlotFor, toggleEquipment, slotKind, type EquipSlot, SLOT_NAMES, SLOT_PROPS, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
-  reforgeItem, REFORGE_COST, setInscription, NAMED_FX, SCHOOLS, SCHOOL_IDS, schoolPower, BOOK_STUDY, SUPPLY_COST, SEAL_FLOOR, lawsOf, LAWS, isAtlas, floorLoot, gearQualityWeights, type School, buyScroll, buySeal, temper, temperCost, fuseItem, previewFusion, fuseAllItems, fusionCopies, fusionRecipes, compareGearByRarity, disassemble, dustValue, DUST_CHANCE,
+  reforgeItem, REFORGE_COST, setInscription, NAMED_FX, SCHOOLS, SCHOOL_IDS, schoolPower, BOOK_STUDY, SUPPLY_COST, SEAL_FLOOR, lawsOf, LAWS, isAtlas, floorLoot, gearQualityWeights, type School, buyScroll, buySeal, temper, temperCost, fuseItem, previewFusion, fuseAllItems, fusionCopies, fusionRecipes, fusionRule, compareGearByRarity, disassemble, dustValue, DUST_CHANCE,
   sharpInfo, sharpen, bookUpgrade, bookUpgradeCost, bookBind, setBranch, notch, NOTCH, TALENTS, TALENT_IDS, TALENT_RARITIES, talentPrice, talentBonus, talentFloor, talentPool, trainTalent, type Talent,
   saveProfile, importProfile, newProfile, replaceProfile, biomeOf, BIOMES, MAX_OPEN_HORIZON, type Profile, type Item, type PropKey, type Err, type Slot,
 } from './model';
@@ -383,6 +383,12 @@ function ItemDetails({ it, p }: { it: Item; p: Profile }) {
 
 const rarityStatus = { open: 'Открыто', current: 'Текущая', next: 'Следующая', locked: 'Закрыто' } as const;
 const rarityStyle = (q: number) => ({ '--gear-rarity': Q_COLORS[q] }) as React.CSSProperties;
+const rarityFrame = (q: number) => q === 15 ? 'chaos' : q >= 11 ? 'titan' : q >= 8 ? 'mythic' : q === 7 ? 'ancient' : q === 6 ? 'perfect' : q === 4 || q === 5 ? 'legendary' : 'plain';
+const rarityPlus = (q: number) => q === 9 || q === 10 ? q - 8 : q >= 12 && q <= 14 ? q - 11 : 0;
+function RarityMarks({ q }: { q: number }) {
+  const plus = rarityPlus(q);
+  return plus ? <span className="rarity-pips" aria-hidden="true">{'◆'.repeat(plus)}</span> : null;
+}
 const gemStyle = (q: number) => ({ '--gear-gem': Q_COLORS[q] }) as React.CSSProperties;
 
 function GearMarker({ kind = 'gem' }: { kind?: 'gem' | 'base' | 'lock' | 'action' }) {
@@ -524,13 +530,13 @@ function GearTab({ p, act, initialItem = null }: { p: Profile; act: Act; initial
         </div>
       </div>}
       {outcome && <p className="inv-break" role="status">{outcome}</p>}
-      {bag.length ? <div className="inv-grid">{bag.map((item) => <button key={item.id} type="button" className="inv-item" style={{ borderColor: Q_COLORS[item.q], backgroundImage: `linear-gradient(155deg, ${Q_COLORS[item.q]}3d, transparent 80%)` }} aria-label={`${itemName(item)}${item.sharp ? ` +${item.sharp}` : ''}, ${Q_NAMES[item.q]}`} aria-pressed={batch ? marked.includes(item.id) : undefined} onClick={() => {
+      {bag.length ? <div className="inv-grid">{bag.map((item) => <button key={item.id} type="button" className="inv-item rarity-cell" data-plus={rarityPlus(item.q) > 0} data-frame={rarityFrame(item.q)} style={rarityStyle(item.q)} aria-label={`${itemName(item)}${item.sharp ? ` +${item.sharp}` : ''}, ${Q_NAMES[item.q]}`} aria-pressed={batch ? marked.includes(item.id) : undefined} onClick={() => {
         if (!batch) { openItem(item.id); return; }
         setMarked((prev) => prev.includes(item.id) ? prev.filter((id) => id !== item.id) : [...prev, item.id]);
       }}>
         {batch && <span className="inv-break-check" aria-hidden="true">{marked.includes(item.id) ? '✓' : '□'}</span>}
         <ItemImg base={item.base} s={39} />{item.sharp > 0 && <em>+{item.sharp}</em>}
-      </button>)}</div> : <p className="inv-empty">{filter === 'all' ? 'Новые предметы появятся здесь после боя или получения трофея.' : 'В этой категории пока пусто.'}</p>}
+      <RarityMarks q={item.q} /></button>)}</div> : <p className="inv-empty">{filter === 'all' ? 'Новые предметы появятся здесь после боя или получения трофея.' : 'В этой категории пока пусто.'}</p>}
     </div>
     <section className="inv-bag inv-materials" aria-labelledby="inventory-materials"><h2 id="inventory-materials" className="font-display">Материалы и расходники</h2>
       <div className="inv-grid">{([
@@ -597,7 +603,9 @@ function FusionDialog({ p, bag, act }: { p: Profile; bag: Item[]; act: Act }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [result, setResult] = useState('');
   const [confirmAll, setConfirmAll] = useState(false);
-  const recipes = fusionRecipes(bag);
+  const recipes = fusionRecipes(bag, p.specialStones);
+  const materials = recipes.reduce((sum, recipe) => sum + recipe.copies, 0);
+  const stoneCost = recipes.reduce((sum, recipe) => sum + recipe.stones, 0);
   const count = recipes.reduce((sum, recipe) => sum + recipe.count, 0);
   const recipe = recipes.find(({ key }) => key === selected);
   const sample = recipe?.item;
@@ -610,10 +618,10 @@ function FusionDialog({ p, bag, act }: { p: Profile; bag: Item[]; act: Act }) {
       <Dialog.Overlay className="inv-overlay" />
       <Dialog.Content className="inv-sheet gear-detail-sheet fusion-sheet" style={rarityStyle(sample?.q ?? 0)}>
         <header className="fusion-header"><Dialog.Title className="font-display">Объединение</Dialog.Title><Dialog.Close className="gear-detail-close" aria-label="Закрыть объединение"><X size={18} /></Dialog.Close></header>
-        <Dialog.Description className="sr-only">Три одинаковых предмета одной редкости дают один предмет следующей ступени.</Dialog.Description>
+        <Dialog.Description className="sr-only">Повышение редкости экипировки по рецептам.</Dialog.Description>
         <div className="inv-sheet-scroll">
           {result && <p className="inv-fusion-status" role="status">{result}</p>}
-          {confirmAll && count > 0 ? <p className="inv-fusion-desc">Будет потрачено копий: <b>{count * 2}</b>. Основные предметы сохранят улучшения и получат следующую редкость.</p> : recipe ? <>
+          {confirmAll && count > 0 ? <p className="inv-fusion-desc">Будет потрачено предметов: <b>{materials}</b>{stoneCost > 0 && <> · специальных камней: <b>{stoneCost}</b></>}. Основные предметы сохранят улучшения.</p> : recipe ? <>
             <h3 className="fusion-item-title">{itemName(recipe.item)}</h3>
             <FusionPanel p={p} item={recipe.item} onCancel={() => setSelected(null)} onConfirm={(ids) => act(() => {
               const fused = fuseItem(p, recipe.item.id, ids);
@@ -628,7 +636,7 @@ function FusionDialog({ p, bag, act }: { p: Profile; bag: Item[]; act: Act }) {
               <span><strong>{itemName(item)}</strong><small><span style={{ color: Q_COLORS[item.q] }}>{Q_NAMES[item.q]}</span> → <span style={{ color: Q_COLORS[nextItemQuality(item) ?? item.q] }}>{Q_NAMES[nextItemQuality(item) ?? item.q]}</span></small></span>
               <span className="inv-fusion-uses" aria-label={`Доступно: ${uses}`}>×{uses}</span>
             </button></li>
-          ))}</ul> : <p className="inv-empty">Пока нет подходящих троек. Оставь в сумке основной предмет и две ненадетые копии без улучшений.</p>}
+          ))}</ul> : <p className="inv-empty">Пока нет готовых объединений. Открой карточку предмета, чтобы увидеть его рецепт.</p>}
         </div>
         {!recipe && count > 0 && <div className="inv-actions">
           {confirmAll && <button type="button" className="btn-sec" onClick={() => setConfirmAll(false)}>Отмена</button>}
@@ -672,20 +680,43 @@ function FusionChanges({ p, item }: { p: Profile; item: Item }) {
 }
 
 function FusionPanel({ p, item, onCancel, onConfirm }: { p: Profile; item: Item; onCancel: () => void; onConfirm: (ids: string[]) => void }) {
+  const [materialId, setMaterialId] = useState('');
+  const rule = fusionRule(item);
+  if (!rule) return null;
   const copies = fusionCopies(p, item);
-  const next = nextItemQuality(item) ?? item.q;
+  const selected = (rule.count === 1 && copies.find((copy) => copy.id === materialId)) || copies[0];
+  const materials = rule.count === 1 ? (selected ? [selected] : []) : copies.slice(0, rule.count);
+  const hasStones = p.specialStones >= rule.stones;
+  const materialLabel = `${Q_NAMES[rule.q]} · ${rule.same ? 'та же основа' : 'любая основа'}`;
+  const tile = (q: number, copy: Item | undefined, label: string, size: number) => <span className="fusion-tile rarity-cell" data-frame={rarityFrame(q)} data-empty={!copy} style={rarityStyle(q)} aria-label={label} title={label}>
+    {copy ? <ItemImg base={copy.base} s={size} /> : '+'}<RarityMarks q={q} />
+  </span>;
   return <div className="inv-fusion">
-    <div className="fusion-board" aria-label="Три вещи в одну">
-      <div className="fusion-result" style={rarityStyle(next)}><span className="fusion-tile"><ItemImg base={item.base} s={42} /></span><strong>{Q_NAMES[next]}</strong></div>
+    <div className="fusion-board" aria-label="Рецепт объединения">
+      <div className="fusion-result" style={rarityStyle(rule.next)}>{tile(rule.next, item, Q_NAMES[rule.next], 42)}<strong>{Q_NAMES[rule.next]}</strong></div>
       <span className="fusion-arrow" aria-hidden="true">↑</span>
-      <div className="fusion-inputs" style={rarityStyle(item.q)}>{[item, copies[0], copies[1]].map((copy, i) => <span className="fusion-tile" data-empty={!copy} key={i} aria-label={copy ? itemName(copy) : 'Не хватает копии'}>{copy ? <ItemImg base={copy.base} s={35} /> : '+'}</span>)}</div>
+      <div className="fusion-inputs">
+        {tile(item.q, item, `Основа: ${itemName(item)}`, 35)}
+        {Array.from({ length: rule.count }, (_, i) => <Fragment key={i}>
+          <span className="fusion-plus" aria-hidden="true">+</span>
+          {tile(materials[i]?.q ?? rule.q, materials[i], materials[i] ? itemName(materials[i]) : materialLabel, 35)}
+        </Fragment>)}
+        {rule.stones > 0 && <><span className="fusion-plus" aria-hidden="true">+</span><span className="fusion-stones" title="Специальные камни"><RelicGem size={18} aria-hidden="true" />×{rule.stones}</span></>}
+      </div>
+      <p className="fusion-muted">Материал: {rule.count} × {materialLabel}</p>
+      {rule.stones > 0 && <p className="fusion-muted">Специальные камни: {p.specialStones} / {rule.stones}{!hasStones && ' · добыча пока недоступна'}</p>}
+      {rule.count === 1 && copies.length > 1 && <label className="fusion-material">Выбрать материал
+        <select value={selected?.id ?? ''} onChange={(e) => setMaterialId(e.target.value)}>
+          {copies.map((copy) => <option key={copy.id} value={copy.id}>{itemName(copy)} · {Q_NAMES[copy.q]}</option>)}
+        </select>
+      </label>}
     </div>
     <FusionChanges p={p} item={item} />
-    <p className="fusion-caption">Две копии расходуются; улучшения основной вещи сохраняются.</p>
+    <p className="fusion-caption">Материалы расходуются; улучшения основной вещи сохраняются.</p>
     <div className="inv-actions">
       <button type="button" className="btn-sec" onClick={onCancel}>Назад</button>
-      <button type="button" className="btn-primary" disabled={copies.length < 2} onClick={() => onConfirm(copies.slice(0, 2).map((copy) => copy.id))}>
-        {copies.length >= 2 ? 'Подтвердить объединение' : `Доступно ${copies.length + 1} из 3`}
+      <button type="button" className="btn-primary" disabled={materials.length !== rule.count || !hasStones} onClick={() => onConfirm(materials.map((copy) => copy.id))}>
+        {!hasStones ? 'Не хватает камней' : materials.length < rule.count ? 'Не хватает материалов' : 'Подтвердить объединение'}
       </button>
     </div>
   </div>;

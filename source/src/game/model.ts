@@ -13,7 +13,7 @@ export const SLOT_NAMES: Record<EquipSlot, string> = {
   weapon: 'Оружие', armor: 'Броня', ring: 'Кольцо', ring2: 'Кольцо 2', amulet: 'Амулет', bracelet: 'Браслет',
 };
 export const Q_NAMES = ['Простое', 'Добротное', 'Редкое', 'Эпическое', 'Легендарное', 'Реликтовое', 'Идеальное эпическое', 'Древнее легендарное', 'Мифическое', 'Мифическое +1', 'Мифическое +2', 'Истории титанов', 'Истории титанов +1', 'Истории титанов +2', 'Истории титанов +3', 'Хаос'];
-export const Q_COLORS = ['#a59d92', '#6fbf73', '#5f9fd9', '#b27ad9', '#f2b544', '#e07a5f', '#d6a5f1', '#ffd482', '#ff9290', '#ffa197', '#ffb3a7', '#87dbd9', '#9be7e1', '#aff0ea', '#c1f5ef', '#f5d2ff'];
+export const Q_COLORS = ['#a59d92', '#6fbf73', '#5f9fd9', '#b27ad9', '#f2b544', '#e07a5f', '#c88cf2', '#ffc45c', '#ee776b', '#ee776b', '#ee776b', '#72dcd9', '#72dcd9', '#72dcd9', '#72dcd9', '#dcb9ff'];
 
 export type PropKey = 'arrowSpeed' | 'crit' | 'range' | 'hp' | 'armor' | 'moveSpeed';
 export const PROPS: Record<PropKey, string> = {
@@ -130,7 +130,7 @@ export interface Profile extends RelicState {
   attr: Record<Talent, number>;
   legendaryChestMisses?: number;
   heroChestMisses?: Partial<Record<HeroId, number>>;
-  coins: number; ore: number; dust: number; scrolls: number; seals: number; pages: number;
+  coins: number; ore: number; dust: number; scrolls: number; seals: number; pages: number; specialStones: number;
   maxHorizon: number;
   items: Item[]; equip: Record<EquipSlot, string | null>; nextId: number;
   horizon: number; bookRank?: number; branch?: string | null; notches?: number;
@@ -185,7 +185,7 @@ function mkItem(p: Profile, base: string, q: number, props: PropKey[] = []): Ite
 export function newProfile(): Profile {
   const p: Profile = {
     v: 1, activeHero: STARTER.id, level: 1, xp: 0, mastery: 0, attr: { str: 0, vit: 0, dex: 0, guard: 0, aim: 0, reach: 0, accuracy: 0, dodge: 0, impact: 0 },
-    coins: 0, ore: 0, dust: 0, scrolls: 0, seals: 0, pages: 0, maxHorizon: 1,
+    coins: 0, ore: 0, dust: 0, scrolls: 0, seals: 0, pages: 0, specialStones: 0, maxHorizon: 1,
     items: [], equip: { weapon: null, armor: null, bracelet: null, ring: null, ring2: null, amulet: null }, nextId: 1,
     horizon: 1, sharpFails: {},
     route: 'standard', routeClears: { standard: [], heroic: [], epic: [] },
@@ -242,6 +242,7 @@ function migrateEquipment(p: Profile) {
 
 function migrate(p: Profile): Profile {
   normalizeRelics(p);
+  if (!Number.isSafeInteger(p.specialStones) || p.specialStones < 0) p.specialStones = 0;
   for (const key of ['pity', 'pityArchive', 'pityBronze', 'contract', 'cProg', 'records', 'patterns']) {
     delete (p as unknown as Record<string, unknown>)[key];
   }
@@ -811,42 +812,85 @@ export function compareGearByRarity(a: Item, b: Item): number {
 
 const canSpendFusionCopy = (item: Item) => !item.sharp && !item.temper && !item.crafted;
 const fusionKey = (item: Item) => JSON.stringify([item.base, item.q, item.named]);
+const TITAN_STONE_COST: Record<number, number> = { 11: 10, 12: 20, 13: 50, 14: 100, 15: 200 };
 
-export function fusionCopies(p: Profile, item: Item): Item[] {
-  const key = fusionKey(item);
-  return p.items.filter((copy) => copy.id !== item.id && fusionKey(copy) === key
-    && canSpendFusionCopy(copy) && !isEquipped(p, copy.id));
+export function fusionRule(item: Item) {
+  const next = nextItemQuality(item);
+  if (next === undefined) return null;
+  if (item.named || weaponRank(item.q) <= 4) return { next, q: item.q, count: 2, same: true, stones: 0 };
+  const stones = TITAN_STONE_COST[next] ?? 0;
+  return {
+    next, q: stones ? 8 : next === 7 ? 4 : 7, count: 1,
+    same: next === 8 || (stones > 0 && next !== 12 && next !== 13), stones,
+  };
 }
 
-export function fusionRecipes(bag: readonly Item[]) {
-  const groups = new Map<string, { items: Item[]; copies: number }>();
-  for (const item of bag) {
-    if (nextItemQuality(item) === undefined) continue;
+type FusionRule = NonNullable<ReturnType<typeof fusionRule>>;
+function matchesFusionCopy(item: Item, copy: Item, rule: FusionRule) {
+  if (copy.id === item.id || !canSpendFusionCopy(copy)) return false;
+  if (item.named) return fusionKey(copy) === fusionKey(item);
+  return weaponRank(copy.q) === weaponRank(rule.q) && (!rule.same || copy.base === item.base && !copy.named);
+}
+
+export function fusionCopies(p: Profile, item: Item): Item[] {
+  const rule = fusionRule(item);
+  return rule ? p.items.filter((copy) => !isEquipped(p, copy.id) && matchesFusionCopy(item, copy, rule)) : [];
+}
+
+/** Один проход по текущей сумке: ни цель, ни материал не используются дважды. */
+function planFusion(bag: readonly Item[], stones: number) {
+  const steps: { item: Item; copies: Item[]; rule: FusionRule }[] = [];
+  const sorted = [...bag].sort(compareGearByRarity);
+  const byRank = new Map<number, Item[]>();
+  for (const item of sorted) {
+    if (!canSpendFusionCopy(item)) continue;
+    const rank = weaponRank(item.q);
+    const pool = byRank.get(rank) ?? [];
+    pool.push(item); byRank.set(rank, pool);
+  }
+  const spent = new Set<string>();
+  const targets = sorted.sort((a, b) => itemQualityRank(b) - itemQualityRank(a) || Number(canSpendFusionCopy(a)) - Number(canSpendFusionCopy(b)) || compareGearByRarity(a, b));
+  for (const item of targets) {
+    if (spent.has(item.id)) continue;
+    const rule = fusionRule(item);
+    if (!rule || stones < rule.stones) continue;
+    const copies: Item[] = [];
+    for (const copy of byRank.get(weaponRank(rule.q)) ?? []) {
+      if (!spent.has(copy.id) && matchesFusionCopy(item, copy, rule)) copies.push(copy);
+      if (copies.length === rule.count) break;
+    }
+    if (copies.length < rule.count) continue;
+    steps.push({ item, copies, rule });
+    spent.add(item.id);
+    for (const copy of copies) spent.add(copy.id);
+    stones -= rule.stones;
+  }
+  return steps;
+}
+
+export function fusionRecipes(bag: readonly Item[], stones = 0) {
+  const groups = new Map<string, { key: string; item: Item; count: number; copies: number; stones: number }>();
+  for (const { item, rule } of planFusion(bag, stones)) {
     const key = fusionKey(item);
-    const group = groups.get(key) ?? { items: [], copies: 0 };
-    group.items.push(item);
-    if (canSpendFusionCopy(item)) group.copies++;
+    const group = groups.get(key) ?? { key, item, count: 0, copies: 0, stones: 0 };
+    group.count++; group.copies += rule.count; group.stones += rule.stones;
     groups.set(key, group);
   }
-  return [...groups.values()].flatMap(({ items, copies }) => {
-    const count = Math.min(Math.floor(items.length / 3), Math.floor(copies / 2));
-    if (!count) return [];
-    // Улучшенная основа сохраняет вложения и не расходует третью чистую копию.
-    const sorted = items.sort(compareGearByRarity);
-    const item = sorted.find((candidate) => !canSpendFusionCopy(candidate)) ?? sorted[0];
-    return [{ key: fusionKey(item), item, count }];
-  }).sort((a, b) => compareGearByRarity(a.item, b.item));
+  return [...groups.values()].sort((a, b) => compareGearByRarity(a.item, b.item));
 }
 
 export function fuseItem(p: Profile, id: string, copyIds: readonly string[]): { error: string } | { item: Item } {
   const item = findItem(p, id);
   if (!item || isEquipped(p, id)) return { error: 'Выбери предмет из сумки' };
-  if (nextItemQuality(item) === undefined) return { error: 'Уже максимальная редкость' };
+  const rule = fusionRule(item);
+  if (!rule) return { error: 'Уже максимальная редкость' };
+  if (p.specialStones < rule.stones) return { error: `Нужно специальных камней: ${rule.stones}` };
   const copies = new Set(copyIds);
   const eligible = new Set(fusionCopies(p, item).map((copy) => copy.id));
-  if (copyIds.length !== 2 || copies.size !== 2 || copyIds.some((copyId) => !eligible.has(copyId))) {
-    return { error: 'Нужны две подходящие копии без улучшений' };
+  if (copyIds.length !== rule.count || copies.size !== rule.count || copyIds.some((copyId) => !eligible.has(copyId))) {
+    return { error: 'Нужны подходящие ненадетые материалы без улучшений' };
   }
+  p.specialStones -= rule.stones;
   upgradeFusionItem(p, item);
   p.items = [...p.items.filter((copy) => copy.id !== id && !copies.has(copy.id)), item];
   return { item };
@@ -899,28 +943,14 @@ function upgradeFusionItem(p: Profile, item: Item) {
 }
 
 export function fuseAllItems(p: Profile): number {
-  const groups = new Map<string, { bases: Item[]; copies: Item[] }>();
-  for (const item of p.items) {
-    if (isEquipped(p, item.id) || nextItemQuality(item) === undefined) continue;
-    const key = fusionKey(item);
-    const group = groups.get(key) ?? { bases: [], copies: [] };
-    (canSpendFusionCopy(item) ? group.copies : group.bases).push(item);
-    groups.set(key, group);
+  const steps = planFusion(p.items.filter((item) => !isEquipped(p, item.id)), p.specialStones);
+  const spent = new Set(steps.flatMap(({ copies }) => copies.map(({ id }) => id)));
+  for (const { item, rule } of steps) {
+    p.specialStones -= rule.stones;
+    upgradeFusionItem(p, item);
   }
-  const moved = new Set<string>();
-  const upgraded: Item[] = [];
-  for (const { bases, copies } of groups.values()) {
-    while (copies.length >= 2 && bases.length + copies.length >= 3) {
-      const item = (bases.pop() ?? copies.pop())!;
-      moved.add(item.id);
-      moved.add(copies.pop()!.id);
-      moved.add(copies.pop()!.id);
-      upgradeFusionItem(p, item);
-      upgraded.push(item);
-    }
-  }
-  if (upgraded.length) p.items = [...p.items.filter((item) => !moved.has(item.id)), ...upgraded];
-  return upgraded.length;
+  if (steps.length) p.items = p.items.filter(({ id }) => !spent.has(id));
+  return steps.length;
 }
 
 export const DUST = [1, 2, 5, 12, 24, 24, 16, 32, 40, 45, 50, 55, 60, 65, 70, 80];
