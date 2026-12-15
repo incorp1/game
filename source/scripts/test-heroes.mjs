@@ -491,6 +491,41 @@ test('Гроза ограничивает число целей, тьма сра
   assert.equal(eng.darkMarks.length, 0);
 });
 
+test('Рикошет, пробитие и дополнительные стрелы делят лимит всплесков одного залпа', () => {
+  const a = arrowTarget(1, 3, 3), b = arrowTarget(2, 3, 5);
+  const eng = arrowEngine(['boltArrow', 'darkArrow', 'holyArrow', 'ember', 'ricochetArrow'], [a, b]);
+  eng.hitEnemy = (enemy, arrow) => eng.applyArrowElements(enemy, arrow);
+  const bursts = new Set();
+  eng.arrows.push({ ...testArrow(1, 3, 20, 0), pierce: 1, volleyBursts: bursts });
+  eng.updateArrows(.1); eng.updateArrows(.15);
+  eng.applyArrowElements(b, { ...testArrow(3, 5, 20, 0), ranged: 1, hit: new Set([2]), volleyBursts: bursts });
+  assert.deepEqual([...bursts].sort(), ['boltArrow', 'darkArrow', 'holyArrow']);
+  assert.equal(eng.darkMarks.length, 1);
+  assert.equal(eng.weaponFollowup.length, 2);
+  assert.equal(eng.zaps.length, 1);
+  assert.equal(a.burns.length, 1); assert.equal(b.burns.length, 1);
+  assert.ok(Math.abs(b.burns[0].damage / a.burns[0].damage - .6) < 1e-9);
+});
+
+test('Недостижимый рикошет не отбирает пробитие', () => {
+  const a = arrowTarget(1, 3, 3), b = arrowTarget(2, 3, 5);
+  const eng = arrowEngine(['ricochetArrow'], [a, b]); eng.stats.range = 2;
+  eng.arrows.push({ ...testArrow(1, 3, 20, 0), pierce: 1 });
+  eng.updateArrows(.1);
+  assert.equal(eng.arrows[0].ricochet, undefined);
+  assert.equal(eng.arrows[0].dmg, 65);
+});
+
+test('Редкость отражает пользу усилений, а усилители стихий не выпадают без стихии', () => {
+  const rarity = (id) => PERKS.find((perk) => perk.id === id).rarity;
+  assert.deepEqual(['elementCrit', 'elementBoost', 'darkArrow', 'boltArrow', 'string', 'multishot'].map(rarity),
+    ['common', 'rare', 'rare', 'epic', 'rare', 'epic']);
+  for (let i = 0; i < 100; i++) {
+    assert.ok(perkOptions(new Set(['holyArrow']), Math.imul(i, 2654435761), 6)
+      .every((perk) => !['elementBoost', 'elementCrit'].includes(perk.id)));
+  }
+});
+
 test('Миграция сохраняет героя, ветку, ранг и незаконченный забег', () => {
   const p = newProfile();
   delete p.heroArchive;
