@@ -29,7 +29,7 @@ export function HeroShop({ p, act, onHeroes }: { p: Profile; act: (fn: () => str
         <Dialog.Portal>
           <Dialog.Overlay className="inv-overlay" />
           <Dialog.Content className="inv-sheet" aria-describedby={undefined}>
-            <div className="inv-sheet-head"><Dialog.Title className="font-display">Шансы и осколки</Dialog.Title><Dialog.Close className="btn-sec" aria-label="Закрыть">×</Dialog.Close></div>
+            <div className="inv-sheet-head"><Dialog.Title className="font-display">Шансы и осколки</Dialog.Title><Dialog.Close className="icon-action" aria-label="Закрыть">×</Dialog.Close></div>
             <div className="market-odds inv-sheet-scroll">      <div className="market-table">
         {HERO_IDS.map((id) => {
           const hero = HEROES[id], r = heroProgress(p, id), odds = HERO_CHEST_ODDS[id];
