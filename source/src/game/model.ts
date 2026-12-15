@@ -105,7 +105,7 @@ function recordRouteClear(p: Profile, route: RunRoute, depth: number) {
     if (p.horizon === depth) p.horizon = p.maxHorizon;
   }
 }
-export interface RunSave { weaponProgress?: { swordHits: number; painCrit: number }; combatVersion?: 2; pending?: PendingRoom[]; inv?: number; flaskUsed?: boolean; wallKills?: number; schoolBuild?: { id: School; power: number; branch: string | null }; hero?: HeroBuild; heroFocus?: HeroId; junction?: 'elite' | 'rest'; route?: RunRoute; seed?: number; h: number; node: number; cleared: boolean; perks: string[]; hp: number; max: number; flask: number; roll: Roll | null; total: Reward }
+export interface RunSave { weaponProgress?: { swordHits: number; painCrit: number }; combatVersion?: 2; pending?: PendingRoom[]; inv?: number; flaskUsed?: boolean; wallKills?: number; schoolBuild?: { id: School; power: number; branch: string | null }; hero?: HeroBuild; heroFocus?: HeroId; junction?: 'elite' | 'rest'; route?: RunRoute; seed?: number; h: number; node: number; cleared: boolean; perks: string[]; hp: number; max: number; flask?: number; potionRegen?: { left: number; rate: number }[]; roll: Roll | null; total: Reward }
 
 export type School = 'mark' | 'echo' | 'watch';
 export const SCHOOL_IDS: School[] = ['mark', 'echo', 'watch'];
@@ -130,7 +130,7 @@ export function schoolPower(p: Profile, s: School) {
 }
 
 export const CONTRACTS = [
-  { id: 'noFlask', name: 'Без зелья', desc: 'Победи знакомого босса, не выпив зелье.' },
+  { id: 'noFlask', name: 'Без зелья', desc: 'Победи знакомого босса, не подбирая зелья за поход.' },
   { id: 'wall', name: 'Об стену', desc: 'Убей Щитоносца, пока он оглушён после удара о стену.' },
   { id: 'twoBiomes', name: 'Один навык', desc: 'Победи боссов двух разных глав с одним активным навыком.' },
 ];
@@ -152,7 +152,7 @@ export interface Profile extends RelicState {
   pity: number; sharpFails: Record<string, number>;
   route: Route;
   routeClears: Record<Route, number[]>;
-  flaskLeft: boolean; shake: boolean; sound: boolean; chestAnimation: boolean;
+  shake: boolean; sound: boolean; chestAnimation: boolean;
   run?: RunSave | null; lastEnc?: string; trail: string; cosmetics: string[];
   pityBronze: number; books: Record<School, Book>; school: School;
   contract: string | null; cProg: { biomes: string[]; school: string }; records: number; patterns: string[];
@@ -205,7 +205,7 @@ export function newProfile(): Profile {
     items: [], equip: { weapon: null, armor: null, boots: null, ring: null, amulet: null }, nextId: 1,
     horizon: 1, pity: 0, sharpFails: {},
     route: 'standard', routeClears: { standard: [], heroic: [], epic: [] },
-    flaskLeft: false, shake: true, sound: true, chestAnimation: true, trail: '#ece6da', cosmetics: [], run: null, pityBronze: 0,
+    shake: true, sound: true, chestAnimation: true, trail: '#ece6da', cosmetics: [], run: null, pityBronze: 0,
     books: { mark: { rank: 0, branch: null, notches: 0 }, echo: { rank: 0, branch: null, notches: 0 }, watch: { rank: 0, branch: null, notches: 0 } },
     school: 'mark', contract: null, cProg: { biomes: [], school: 'mark' }, records: 0, patterns: [],
     flags: { gift: false, forge: false, firstBook: false, seenBull: false },
@@ -257,8 +257,11 @@ function migrate(p: Profile): Profile {
   const legacy = p as Profile & { bowStyle?: unknown; takePotion?: unknown; potions?: unknown; respecs?: unknown };
   delete legacy.bowStyle; delete legacy.takePotion; delete legacy.potions; delete legacy.respecs;
   if (p.run) {
-    p.run.flask = p.run.flask > 0 ? 1 : 0;
-    p.run.perks = (p.run.perks ?? []).filter((id) => id !== 'fracture');
+    delete p.run.flask;
+    if (p.run.potionRegen !== undefined) p.run.potionRegen = Array.isArray(p.run.potionRegen)
+      ? p.run.potionRegen.filter((effect) => effect && Number.isFinite(effect.left) && effect.left > 0 && effect.left <= 5 && Number.isFinite(effect.rate) && effect.rate > 0)
+      : [];
+    p.run.perks = (p.run.perks ?? []).filter((id) => id !== 'fracture' && id !== 'recovery' && id !== 'tonic');
   }
   const d = newProfile();
   p.attr = Object.fromEntries(TALENT_IDS.map((id) => {

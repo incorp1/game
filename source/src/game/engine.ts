@@ -127,7 +127,6 @@ export const PERKS: Perk[] = [
   { id: 'quick', name: 'Быстрые руки', desc: '+3% к скорости стрельбы.', rarity: 'common', role: 'attack', icon: 4 },
   { id: 'padding', name: 'Подкладка', desc: '−3% получаемого урона.', rarity: 'common', role: 'defense', icon: 7 },
   { id: 'bowline', name: 'Дальний выстрел', desc: '+8% к дальности стрельбы.', rarity: 'common', role: 'utility', icon: 5 },
-  { id: 'recovery', name: 'Чистое зелье', desc: 'Перезарядка зелья 3 с вместо 4 с.', rarity: 'common', role: 'utility', icon: 13 },
   { id: 'close', name: 'В упор', desc: '+18% урона стрелой, если она пролетела меньше 3 клеток.', rarity: 'rare', role: 'attack', icon: 15 },
   { id: 'ward', name: 'Первый заслон', desc: 'В начале комнаты щит 16 на 8 секунд.', rarity: 'rare', role: 'defense', icon: 2 },
   { id: 'swift', name: 'Лёгкий шаг', desc: '+8% скорости бега, общий предел +15%.', rarity: 'common', role: 'utility', icon: 3 },
@@ -139,7 +138,6 @@ export const PERKS: Perk[] = [
   { id: 'sole', name: 'Мягкая подошва', desc: 'После 2 клеток пути остановка даёт щит 8 на 1 с. Раз в 4 с.', rarity: 'rare', role: 'defense', icon: 9 },
   { id: 'split', name: 'Раздвоение', desc: 'Две параллельные стрелы по 65% урона. Доп. стрела не запускает навык.', rarity: 'epic', role: 'attack', icon: 10 },
   { id: 'respite', name: 'Передышка', desc: 'После зачистки боевой комнаты восстанавливает 5% от максимума HP.', rarity: 'epic', role: 'defense', icon: 12 },
-  { id: 'tonic', name: 'Крепкий настой', desc: 'Зелье лечит 38% вместо 25%. Не добавляет зарядов.', rarity: 'rare', role: 'utility', icon: 13 },
   { id: 'tempo', name: 'Ответный выстрел', desc: 'После 2 клеток пути первый выстрел сильнее на 30%. Раз в 3 с.', rarity: 'rare', role: 'attack', icon: 14 },
   { id: 'finisher', name: 'Последняя стрела', desc: '+40% к урону стрел по обычным врагам и элите ниже 30% HP. На боссов не действует.', rarity: 'rare', role: 'attack', icon: 15 },
   { id: 'resolve', name: 'Стойкость', desc: 'При здоровье ниже 40% входящий урон снижается на 20%.', rarity: 'rare', role: 'defense', icon: 2 },
@@ -168,7 +166,7 @@ export function perkOptions(taken: Set<string>, seed: number, node = 2) {
   return result.length ? result : pool.slice(0, 3);
 }
 
-export interface Hud { hp: number; max: number; shield: number; flask: number; flaskCd: number; alive: number; ability?: { charge: number; active: boolean }; boss?: { hp: number; max: number } }
+export interface Hud { hp: number; max: number; shield: number; potionRegen: boolean; alive: number; ability?: { charge: number; active: boolean }; boss?: { hp: number; max: number } }
 export interface Zap { x1: number; y1: number; x2: number; y2: number; t: number }
 export interface EngineCb { onClear: (kills: number) => void; onDeath: (src: string) => void; onHud: (h: Hud) => void }
 
@@ -243,10 +241,14 @@ export class Engine {
   }
   private spec!: RoomSpec; private pillars: Rect[] = [];
   private nova: { x: number; y: number; t: number; c: string }[] = []; private enemies: Enemy[] = []; private arrows: Arrow[] = []; private shots: Shot[] = []; private hazards: Hazard[] = []; private fx: Fx[] = [];
+  private potionAt = Infinity;
+  private potionRandom = Math.random;
+  private potion: { x: number; y: number; left: number } | null = null;
+  potionRegen: { left: number; rate: number }[] = [];
   private roomClock = 0; private junctionClock = 0; private pulseClock = 0;
   private waveIdx = 0; private kills = 0; private nextId = 1; private cleared = false; private clearT = 0;
-  hero = { regenCd: 0, stopCd: 0, watchCd: 0, echoCd: 0, reloadCd: 0, shotN: 0, frag: false, x: 6, y: 13, vx: 0, vy: 0, hp: 120, max: 120, inv: 0, still: 0, cd: 0, shield: 0, shieldT: 0, run: 0, soleCd: 0, pierceCd: 0, flaskCd: 0, aim: -Math.PI / 2, target: -1, dead: false };
-  flask = 1; perks = new Set<string>(); dmgBy: Record<string, number> = {};
+  hero = { regenCd: 0, stopCd: 0, watchCd: 0, echoCd: 0, reloadCd: 0, shotN: 0, frag: false, x: 6, y: 13, vx: 0, vy: 0, hp: 120, max: 120, inv: 0, still: 0, cd: 0, shield: 0, shieldT: 0, run: 0, soleCd: 0, pierceCd: 0, aim: -Math.PI / 2, target: -1, dead: false };
+  perks = new Set<string>(); dmgBy: Record<string, number> = {};
   school: string = 'mark'; schoolPow = 0; laws: Law[] = []; sound = true; flaskUsed = false; wallKills = 0;
   private tempoReady = false; private tempoCd = 0;
   private charged = false; private zaps: Zap[] = [];
@@ -301,10 +303,45 @@ export class Engine {
     if (id === 'hide') { this.hero.max += 24; this.hero.hp = Math.min(this.hero.max, this.hero.hp + 24); }
   }
   heal(frac: number) { this.hero.hp = Math.min(this.hero.max, this.hero.hp + Math.round(this.hero.max * frac * (1 + relicFraction(this.stats.relic, 'heal')))); this.emitHud(); }
-  useFlask(): boolean {
-    const h = this.hero; if (this.flask <= 0 || h.hp >= h.max || h.flaskCd > 0 || h.dead) return false;
-    this.flask--; this.flaskUsed = true; h.flaskCd = this.perks.has('recovery') ? 3 : 4; const healing = this.perks.has('tonic') ? 0.38 : 0.25;
-    const hp = h.hp; this.heal(healing); this.addFx(h.x, h.y - 0.6, `+${h.hp - hp}`, '#6fbf73'); return true;
+  private schedulePotion(random: () => number) {
+    this.potionRandom = random;
+    this.potion = null;
+    this.potionAt = random() < .5 ? 1 + 4 * random() : Infinity;
+  }
+
+  private updatePotion(dt: number) {
+    const h = this.hero;
+    if (h.dead) return;
+    for (const regen of this.potionRegen ?? []) {
+      const step = Math.min(dt, regen.left);
+      h.hp = Math.min(h.max, h.hp + regen.rate * step);
+      regen.left -= step;
+    }
+    if (this.potionRegen) retain(this.potionRegen, (regen) => regen.left > 1e-8);
+    if (this.cleared || !this.enemies.length) return;
+    if (this.potion) {
+      const p = this.potion;
+      p.left -= dt;
+      if (p.left <= 1e-8) this.potion = null;
+      else if (dist(h.x, h.y, p.x, p.y) <= HERO_RADIUS + .35) {
+        this.potion = null;
+        this.flaskUsed = true;
+        this.potionRegen.push({ left: 5, rate: h.max * .02 });
+        this.addFx(h.x, h.y - .8, 'Лечение', '#a5e4ad');
+      }
+    }
+    if (!(this.roomClock >= this.potionAt)) return;
+    const cells: { x: number; y: number }[] = [];
+    const far: typeof cells = [];
+    for (let j = 0; j < Math.floor(ROWS); j++) for (let i = 0; i < COLS; i++) {
+      const x = i + .5, y = j + .5, d = dist(h.x, h.y, x, y);
+      if (d < 6 || this.inPillar(x, y, HERO_RADIUS) || !this.los(h.x, h.y, x, y)) continue;
+      (d <= 8.5 ? cells : far).push({ x, y });
+    }
+    const eligible = cells.length ? cells : far;
+    if (!eligible.length) return;
+    this.potionAt = Infinity;
+    this.potion = { ...eligible[Math.floor(this.potionRandom() * eligible.length)], left: 3 };
   }
 
   startRoom(spec: RoomSpec) {
@@ -315,7 +352,7 @@ export class Engine {
     this.nova = []; this.impacts = []; this.enemies = []; this.arrows = []; this.weaponFollowup = []; this.shots = []; this.hazards = []; this.fx = [];
     this.tempoReady = false; this.tempoCd = 0;
     Object.assign(this.arsenal, { shots: 0, charge: 0, stacks: 0, stackUntil: 0, hasteUntil: 0, powerUntil: 0, hurtUntil: 0, guardUntil: 0, chain: 0, chainUntil: 0, shotStacks: 0, swordReady: false });
-    this.roomClock = 0; this.junctionClock = 0; this.pulseClock = 4;
+    this.roomClock = 0; this.schedulePotion(rng(((spec.seed ?? 1) ^ 0x81a56e39) >>> 0)); this.junctionClock = 0; this.pulseClock = 4;
     this.waveIdx = 0; this.kills = 0; this.cleared = false; this.clearT = 0;
     this.biome = biomeOf(spec.horizon); this.drops = []; this.delayed = []; this.laws = lawsOf(spec.horizon); this.zaps = []; this.parts = []; this.safe = null; this.stopBuff = false;
     Object.assign(this.hero, { x: 6, y: ROWS - 1.8, vx: 0, vy: 0, still: 0, cd: 0, shield: 0, run: 0, target: -1 });
@@ -441,12 +478,12 @@ export class Engine {
   private emitHud() {
     const b = this.enemies.find((e) => isBoss(e.type) || e.elite);
     const next: Hud = {
-      hp: Math.max(0, Math.ceil(this.hero.hp)), max: this.hero.max, shield: this.hero.shield, flask: this.flask,
-      ability: this.ability.meter, flaskCd: Math.ceil(this.hero.flaskCd * 10) / 10, alive: this.enemies.length, boss: b ? { hp: Math.max(0, Math.ceil(b.hp)), max: b.max } : undefined,
+      hp: Math.max(0, Math.ceil(this.hero.hp)), max: this.hero.max, shield: this.hero.shield, potionRegen: !!this.potionRegen?.length,
+      ability: this.ability.meter, alive: this.enemies.length, boss: b ? { hp: Math.max(0, Math.ceil(b.hp)), max: b.max } : undefined,
     };
     const last = this.hudLast;
-    if (last && last.hp === next.hp && last.max === next.max && last.shield === next.shield && last.flask === next.flask &&
-      last.ability?.charge === next.ability?.charge && last.ability?.active === next.ability?.active && last.flaskCd === next.flaskCd && last.alive === next.alive &&
+    if (last && last.hp === next.hp && last.max === next.max && last.shield === next.shield && last.potionRegen === next.potionRegen &&
+      last.ability?.charge === next.ability?.charge && last.ability?.active === next.ability?.active && last.alive === next.alive &&
       last.boss?.hp === next.boss?.hp && last.boss?.max === next.boss?.max) return;
     this.hudLast = next; this.cb.onHud(next);
   }
@@ -520,7 +557,7 @@ export class Engine {
   private update(dt: number) {
     const h = this.hero; if (h.dead) return;
     this.ability.tick(dt); this.tempoCd = Math.max(0, this.tempoCd - dt);
-    h.inv = h.inv > dt + 1e-8 ? h.inv - dt : 0; h.cd = Math.max(0, h.cd - dt); h.flaskCd = Math.max(0, h.flaskCd - dt);
+    h.inv = h.inv > dt + 1e-8 ? h.inv - dt : 0; h.cd = Math.max(0, h.cd - dt);
     h.soleCd -= dt; h.pierceCd -= dt; h.watchCd -= dt; h.echoCd -= dt; h.reloadCd -= dt; h.regenCd -= dt; h.stopCd -= dt;
     retain(this.impacts, (f) => (f.t -= dt) > 0);
     retain(this.nova, (n) => (n.t -= dt) > 0);
@@ -582,14 +619,15 @@ export class Engine {
     this.updateContact(dt);
     this.updateDrops(dt);
 
+    if (!this.cleared) this.roomClock += dt;
+    this.updatePotion(dt);
     if (!this.cleared) {
-      this.roomClock += dt;
       if (h.dead) return;
       if (this.spec.challengeVersion === 2) this.updateJunction(dt);
       else if (this.spec.reinforcement && this.waveIdx === 1) this.updateReinforcement();
       else if (this.enemies.length <= (this.spec.challenge ? 0 : 1) && this.waveIdx < this.spec.waves.length && this.enemies.every((e) => e.st !== 'spawn')) this.spawnWave();
       if (!this.enemies.length && this.waveIdx >= this.spec.waves.length) {
-        this.cleared = true; this.shots = []; this.hazards = []; this.clearT = 0.85;
+        this.cleared = true; this.potion = null; this.shots = []; this.hazards = []; this.clearT = 0.85;
       }
     } else if (this.clearT > 0) {
       this.clearT -= dt; if (this.clearT <= 0 || (this.drops.length === 0 && !this.fx.some((f) => f.reward && f.t > 0.2) && this.clearT < 0.42)) { this.clearT = 0; this.emitHud(); this.cb.onClear(this.kills); }
@@ -1517,6 +1555,18 @@ export class Engine {
         if (ok(img)) g.drawImage(img, X - 7, Y - 7, 14, 14);
         else { g.fillStyle = '#a59d92'; g.beginPath(); g.arc(X, Y, 4, 0, Math.PI * 2); g.fill(); }
       }
+    }
+    if (this.potion) {
+      const { x, y, left } = this.potion;
+      g.save();
+      g.translate(x * C, y * C);
+      g.fillStyle = '#142a20'; g.strokeStyle = '#a5e4ad'; g.lineWidth = 2;
+      g.beginPath(); g.arc(0, 0, 13, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.arc(0, 0, 13, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * left / 3); g.stroke();
+      g.fillStyle = '#a5e4ad'; g.fillRect(-3, -9, 6, 4); g.fillRect(-2, -5, 4, 3);
+      g.fillStyle = '#70c782'; g.beginPath(); g.arc(0, 3, 6, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#142a20'; g.fillRect(-3, 2, 6, 2); g.fillRect(-1, 0, 2, 6);
+      g.restore();
     }
     const target = this.aimEnemy;
     if (target && this.enemies.includes(target)) {

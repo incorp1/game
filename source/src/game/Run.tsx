@@ -24,7 +24,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   const eng = useRef<Engine | null>(null);
   const [node, setNode] = useState(training ? 9 : resume?.node ?? 1);
   const [battleStats] = useState(() => heroStats(profile, resume && !training ? readHeroBuild(resume.hero) : heroBuild(profile, profile.activeHero)));
-  const [hud, setHud] = useState<Hud>({ hp: 1, max: 1, shield: 0, flask: 1, flaskCd: 0, alive: 0 });
+  const [hud, setHud] = useState<Hud>({ hp: 1, max: 1, shield: 0, potionRegen: false, alive: 0 });
   const [ov, setOv] = useState<Overlay>({ k: 'none' });
   const [showLearned, setShowLearned] = useState(false);
   const [total, setTotal] = useState<Reward>(resume?.total ?? emptyReward());
@@ -36,7 +36,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   const [roomName, setRoomName] = useState('');
   const junction = useRef(resume?.junction);
   const nodeRef = useRef(node);
-  const taken = useRef(new Set<string>(resume?.perks ?? []));
+  const taken = useRef(new Set<string>(resume?.perks.filter((id) => PERKS.some((perk) => perk.id === id)) ?? []));
   const p = profile;
   const [build] = useState(() => resume && !training ? readHeroBuild(resume.hero) : heroBuild(p, p.activeHero));
   const hero = HEROES[build.id];
@@ -63,7 +63,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   /** Снимок на границе комнаты: приёмы, здоровье и предопределённый дроп. */
   const snap = (n: number, cleared: boolean) => {
     if (training) return; const e = eng.current!;
-    p.run = { combatVersion: legacyCombat ? undefined : 2, schoolBuild, hero: build, h: horizon, route, seed, junction: junction.current, pending: pending.current, inv: e.hero.inv, flaskUsed: e.flaskUsed, wallKills: e.wallKills, weaponProgress: e.weaponProgress, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, flask: e.flask, roll: cleared || (n === 6 && junction.current !== 'elite') ? null : roll.current, total: resume?.total ?? emptyReward() };
+    p.run = { combatVersion: legacyCombat ? undefined : 2, schoolBuild, hero: build, h: horizon, route, seed, junction: junction.current, pending: pending.current, inv: e.hero.inv, flaskUsed: e.flaskUsed, wallKills: e.wallKills, weaponProgress: e.weaponProgress, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, potionRegen: e.potionRegen.map((effect) => ({ ...effect })), roll: cleared || (n === 6 && junction.current !== 'elite') ? null : roll.current, total: resume?.total ?? emptyReward() };
     saveProfile(p);
   };
   const startRoom = (spec: RoomSpec, saved?: Roll | null) => {
@@ -133,8 +133,8 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
     e.trail = p.trail; e.skin = skinOf(p.trail); { const en = ENGRAVINGS.find((x) => x.id === p.engraving); e.engr = en ? { c: en.c, rune: en.rune } : null; } eng.current = e;
     if (resume && !training) {
       e.weaponProgress = resume.weaponProgress;
-      for (const id of resume.perks) e.addPerk(id);
-      e.hero.max = resume.max; e.hero.hp = resume.hp; e.flask = resume.flask;
+      for (const id of taken.current) e.addPerk(id);
+      e.hero.max = resume.max; e.hero.hp = resume.hp; e.potionRegen = resume.potionRegen?.map((effect) => ({ ...effect })) ?? [];
       e.hero.inv = resume.inv ?? 0; e.flaskUsed = resume.flaskUsed ?? false; e.wallKills = resume.wallKills ?? 0;
       e.heal(0);
       if (resume.cleared) { nextOverlay(resume.node); }
@@ -166,7 +166,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   const retryTraining = () => {
     const e = eng.current!;
     e.weaponProgress = undefined;
-    e.hero.hp = e.hero.max; e.hero.dead = false; e.hero.inv = 0; e.hero.flaskCd = 0; e.flask = 1; e.dmgBy = {};
+    e.hero.hp = e.hero.max; e.hero.dead = false; e.hero.inv = 0; e.potionRegen = []; e.dmgBy = {};
     setOv({ k: 'none' }); startRoom(room(9));
   };
 
@@ -221,7 +221,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   const openedFloor = p.maxHorizon > startingMaxHorizon;
   const openedRoute = !nextWasOpen && nextRoute && routeUnlocked(p, nextRoute, horizon) ? nextRoute : null;
   const hpPct = (hud.hp / hud.max) * 100;
-  const riskText = hpPct <= 50 ? 'Мало здоровья: лучше выбрать привал.' : hud.flask > 0 ? 'Прибереги зелье на вторую волну.' : 'Фляга пуста — береги здоровье.';
+  const riskText = hpPct <= 50 ? 'Мало здоровья: лучше выбрать привал.' : 'На поле может появиться лечебное зелье.';
   const kind = node === 6 && junction.current === 'elite' ? 'elite' : NODE_KINDS[node - 1];
 
   return (
@@ -257,11 +257,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
       </div>
       <div className="relative mx-auto w-full shrink-0" style={{ maxWidth: `min(100%, calc((100vh - 80px) * ${W / H}))` }}>
         <canvas ref={cv} className="battle-canvas block w-full" style={{ aspectRatio: `${W}/${H}` }} />
-        <button aria-label={hud.flaskCd > 0 ? `Зелье: ещё ${Math.ceil(hud.flaskCd)} с` : 'Зелье'} onClick={() => eng.current?.useFlask()} disabled={hud.flask <= 0 || hud.flaskCd > 0}
-          className={`absolute bottom-2 ${p.flaskLeft ? 'left-2' : 'right-2'} h-12 w-12 rounded-full border-2 border-[#6fbf73] bg-[#1d1a20]/85 text-sm font-semibold text-[#6fbf73] disabled:opacity-40`}>
-          {hud.flaskCd > 0 && <svg viewBox="0 0 44 44" className="pointer-events-none absolute inset-0 h-full w-full -rotate-90" aria-hidden="true"><circle cx="22" cy="22" r="18" pathLength="100" fill="none" stroke="#a5e4ad" strokeWidth="2" strokeDasharray={`${100 * (1 - hud.flaskCd / (taken.current.has('recovery') ? 3 : 4))} 100`} /></svg>}
-          {hud.flaskCd > 0 ? `${Math.ceil(hud.flaskCd)}с` : `🧪${hud.flask}`}
-        </button>
+        {hud.potionRegen && <div role="status" className="pointer-events-none absolute bottom-2 right-2 rounded-lg border border-[#6fbf73] bg-[#1d1a20] px-2.5 py-1 text-xs font-semibold text-[#a5e4ad]">+ Лечение</div>}
       </div>
       {node === 1 && !training && p.stats.runs <= 1 && <div className="pointer-events-none absolute inset-x-0 bottom-3 text-center text-[11px] text-[#a59d92]">Тяни палец где угодно. Стой — стреляешь.</div>}
       <div ref={idleStick} hidden={ov.k !== 'none'} className="battle-stick battle-stick-idle" aria-hidden="true"><i /></div>
@@ -313,7 +309,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
                     taken.current.add(o.id); eng.current!.addPerk(o.id); setOv({ k: 'none' }); advance(nodeRef.current);
                   }}>
                     <small>{rarity.name}</small><b>{o.name}</b>
-                    <span className="perk-card-emblem" data-emblem={o.id === 'tonic' || o.id === 'recovery' ? 'flask' : o.role}><AbilityIcon icon={o.icon} /></span>
+                    <span className="perk-card-emblem" data-emblem={o.role}><AbilityIcon icon={o.icon} /></span>
                     <span className="perk-card-desc">{o.desc}</span>
                   </button>
                 ); })}

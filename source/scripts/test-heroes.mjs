@@ -312,17 +312,66 @@ for (const hz of [60, 120]) {
   });
 }
 
-test('Старый поход сохраняется без стойки, её усиления и дополнительной фляги', () => {
+test('Старый поход сохраняется без стойки и ручной фляги', () => {
   const legacy = { ...newProfile(), horizon: 13, maxHorizon: 14, coins: 90, bowStyle: 'focus', takePotion: true, potions: 3,
     run: { h: 13, route: 'siege', node: 4, cleared: false, perks: ['pierce', 'fracture'], hp: 80, max: 120, flask: 2, roll: null, total: emptyReward() } };
   const restored = importProfile(JSON.stringify(legacy));
   assert.ok(restored?.run);
   assert.equal(restored.coins, 90);
   assert.equal(restored.maxHorizon, 14);
-  assert.deepEqual(restored.run, { ...legacy.run, perks: ['pierce'], flask: 1, hero: { id: 'marksman', rank: 1, spec: null }, heroFocus: 'marksman' });
+  const { flask, ...savedRun } = legacy.run;
+  assert.deepEqual(restored.run, { ...savedRun, perks: ['pierce'], hero: { id: 'marksman', rank: 1, spec: null }, heroFocus: 'marksman' });
   assert.ok(!('bowStyle' in restored) && !('takePotion' in restored) && !('potions' in restored));
-  legacy.run.flask = 0;
-  assert.equal(importProfile(JSON.stringify(legacy)).run.flask, 0);
+});
+
+test('Зелье появляется один раз на бой, не ближе шести клеток, и исчезает через три секунды', () => {
+  const eng = Object.assign(Object.create(Engine.prototype), {
+    hero: { x: 6, y: 13, hp: 60, max: 120 }, pillars: [{ x: 0, y: 3, w: 2, h: 5 }],
+    enemies: [{}], roomClock: 0, potionRegen: [],
+  });
+  eng.schedulePotion(() => .5);
+  eng.roomClock = 20;
+  eng.updatePotion(.1);
+  assert.equal(eng.potion, null);
+  const draws = [.49, .25, .6];
+  eng.schedulePotion(() => draws.shift());
+  eng.roomClock = 1.9;
+  eng.updatePotion(.1);
+  assert.equal(eng.potion, null);
+  eng.roomClock = 2;
+  eng.updatePotion(.1);
+  const { x, y } = eng.potion;
+  assert.ok(Math.hypot(x - 6, y - 13) >= 6);
+  assert.equal(eng.inPillar(x, y, 0), false);
+  eng.updatePotion(2.99);
+  assert.ok(eng.potion);
+  Object.assign(eng.hero, { x, y });
+  eng.updatePotion(.01);
+  assert.equal(eng.potion, null);
+  assert.equal(eng.potionRegen.length, 0);
+  eng.updatePotion(2);
+  assert.equal(eng.potion, null);
+});
+
+test('Подбор зелья автоматически восстанавливает ровно 10% здоровья за пять секунд с ограничением максимума', () => {
+  const eng = Object.assign(Object.create(Engine.prototype), {
+    hero: { x: 6, y: 13, hp: 60, max: 120 }, enemies: [{}], potion: { x: 6, y: 13, left: 3 },
+    potionRegen: [], potionAt: Infinity, addFx() {},
+  });
+  eng.updatePotion(.1);
+  assert.equal(eng.hero.hp, 60);
+  assert.equal(eng.potion, null);
+  assert.equal(eng.flaskUsed, true);
+  eng.updatePotion(2.5);
+  assert.equal(eng.hero.hp, 66);
+  eng.cleared = true;
+  eng.updatePotion(4);
+  assert.equal(eng.hero.hp, 72);
+  assert.equal(eng.potionRegen.length, 0);
+  Object.assign(eng.hero, { hp: 119 });
+  eng.potionRegen.push({ left: 5, rate: 2.4 });
+  eng.updatePotion(5);
+  assert.equal(eng.hero.hp, 120);
 });
 const { HeroAbility, HERO_IDS, STARTER, heroOpen, heroBuild, heroProgress, heroFocus, equipHero, specializeHero, setHeroFocus, unlockHero, rankUpHero } = roster;
 const restore = (p) => importProfile(JSON.stringify(p));

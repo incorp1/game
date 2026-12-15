@@ -893,7 +893,7 @@ function SettingsPanel({ p, act }: { p: Profile; act: Act }) {
   return (<>
     <Card>
       <Title>Настройки</Title>
-      {([['shake', 'Тряска'], ['flaskLeft', 'Зелье слева'], ['sound', 'Звук'], ['chestAnimation', 'Анимация сундука']] as const).map(([k, n]) => (
+      {([['shake', 'Тряска'], ['sound', 'Звук'], ['chestAnimation', 'Анимация сундука']] as const).map(([k, n]) => (
         <label key={k} className="flex items-center justify-between py-1 text-[12.5px]">{n}<input type="checkbox" checked={p[k]} onChange={(e) => act(() => { p[k] = e.target.checked; return null; })} /></label>
       ))}
     </Card>
