@@ -324,16 +324,16 @@ test('Старый поход сохраняется без стойки и ру
   assert.ok(!('bowStyle' in restored) && !('takePotion' in restored) && !('potions' in restored));
 });
 
-test('Зелье появляется один раз на бой, не ближе шести клеток, и исчезает через три секунды', () => {
+test('Сердце появляется с шансом 50%, не чаще одного раза за бой, не ближе шести клеток, и исчезает через три секунды', () => {
   const eng = Object.assign(Object.create(Engine.prototype), {
     hero: { x: 6, y: 13, hp: 60, max: 120 }, pillars: [{ x: 0, y: 3, w: 2, h: 5 }],
     enemies: [{}], roomClock: 0, potionRegen: [],
   });
-  eng.schedulePotion(() => .35);
+  eng.schedulePotion(() => .5);
   eng.roomClock = 20;
   eng.updatePotion(.1);
   assert.equal(eng.potion, null);
-  const draws = [.349, .25, .6];
+  const draws = [.499, .25, .6];
   eng.schedulePotion(() => draws.shift());
   eng.roomClock = 1.9;
   eng.updatePotion(.1);
@@ -353,7 +353,7 @@ test('Зелье появляется один раз на бой, не ближ
   assert.equal(eng.potion, null);
 });
 
-test('Подбор зелья автоматически восстанавливает ровно 10% здоровья за пять секунд с ограничением максимума', () => {
+test('Подбор сердца автоматически восстанавливает ровно 10% здоровья за пять секунд с ограничением максимума', () => {
   const eng = Object.assign(Object.create(Engine.prototype), {
     hero: { x: 6, y: 13, hp: 60, max: 120 }, enemies: [{}], potion: { x: 6, y: 13, left: 3 },
     potionRegen: [], potionAt: Infinity, addFx() {},

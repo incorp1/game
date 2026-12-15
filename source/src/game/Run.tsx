@@ -221,7 +221,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   const openedRoute = !nextWasOpen && nextRoute && routeUnlocked(p, nextRoute, horizon) ? nextRoute : null;
   const junctionLoot = floorLoot(horizon, route).junction;
   const hpPct = (hud.hp / hud.max) * 100;
-  const riskText = hpPct <= 50 ? 'Мало здоровья: лучше выбрать привал.' : 'На поле может появиться лечебное зелье.';
+  const riskText = hpPct <= 50 ? 'Мало здоровья: лучше выбрать привал.' : 'На поле может появиться лечебное сердце.';
   const kind = node === 6 && junction.current === 'elite' ? 'elite' : NODE_KINDS[node - 1];
 
   return (

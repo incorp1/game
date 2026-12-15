@@ -306,7 +306,7 @@ export class Engine {
   private schedulePotion(random: () => number) {
     this.potionRandom = random;
     this.potion = null;
-    this.potionAt = random() < .35 ? 1 + 4 * random() : Infinity;
+    this.potionAt = random() < .5 ? 1 + 4 * random() : Infinity;
   }
 
   private updatePotion(dt: number) {
@@ -1561,9 +1561,13 @@ export class Engine {
       g.fillStyle = '#142a20'; g.strokeStyle = '#a5e4ad'; g.lineWidth = 2;
       g.beginPath(); g.arc(0, 0, 13, 0, Math.PI * 2); g.fill();
       g.beginPath(); g.arc(0, 0, 13, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * left / 3); g.stroke();
-      g.fillStyle = '#a5e4ad'; g.fillRect(-3, -9, 6, 4); g.fillRect(-2, -5, 4, 3);
-      g.fillStyle = '#70c782'; g.beginPath(); g.arc(0, 3, 6, 0, Math.PI * 2); g.fill();
-      g.fillStyle = '#142a20'; g.fillRect(-3, 2, 6, 2); g.fillRect(-1, 0, 2, 6);
+      g.fillStyle = '#70c782';
+      g.beginPath(); g.moveTo(0, 8);
+      g.bezierCurveTo(-3, 5, -9, 1, -9, -3);
+      g.bezierCurveTo(-9, -8, -3, -10, 0, -5);
+      g.bezierCurveTo(3, -10, 9, -8, 9, -3);
+      g.bezierCurveTo(9, 1, 3, 5, 0, 8);
+      g.closePath(); g.fill();
       g.restore();
     }
     const target = this.aimEnemy;
