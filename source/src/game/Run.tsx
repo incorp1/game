@@ -6,7 +6,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { RelicIcon } from './RelicVault';
 import { AbilityIcon } from './AbilityIcon';
 import { RELIC_BY_ID, RELIC_RARITIES, relicFraction } from './relics';
-import { HEROES, heroBuild, heroEffect, readHeroBuild } from './heroes';
+import { HEROES, heroBuild, heroEffect, heroFocus, readHeroBuild } from './heroes';
 import { useEffect, useRef, useState } from 'react';
 import { Engine, H, W, ROWS, setRows, PERKS, PERK_RARITY, ATTACK_NAMES, LESSONS, makeRoom, NODE_KINDS, perkOptions, type Hud, type RoomSpec } from './engine';
 import { sfx, unlockAudio } from './sfx';
@@ -42,6 +42,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   const nodeRef = useRef(node);
   const taken = useRef(new Set<string>(resume?.perks.filter((id) => PERKS.some((perk) => perk.id === id)) ?? []));
   const p = profile;
+  const [focus] = useState(() => resume?.heroFocus ?? heroFocus(profile));
   const [gearBases] = useState(() => resume?.gearBases ?? equippedGearBases(profile));
   const [build] = useState(() => resume && !training ? readHeroBuild(resume.hero) : heroBuild(p, p.activeHero));
   const hero = HEROES[build.id];
@@ -65,7 +66,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   /** Снимок на границе комнаты: приёмы, здоровье и предопределённый дроп. */
   const snap = (n: number, cleared: boolean) => {
     if (training) return; const e = eng.current!;
-    p.run = { gearBases, combatVersion: legacyCombat ? undefined : 2, hero: build, h: horizon, route, seed, junction: junction.current, pending: pending.current, inv: e.hero.inv, angelUsed: e.angelUsed, weaponProgress: e.weaponProgress, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, potionRegen: e.potionRegen.map((effect) => ({ ...effect })), roll: cleared || (n === 6 && junction.current !== 'elite') ? null : roll.current, total: resume?.total ?? emptyReward() };
+    p.run = { gearBases, heroFocus: focus, combatVersion: legacyCombat ? undefined : 2, hero: build, h: horizon, route, seed, junction: junction.current, pending: pending.current, inv: e.hero.inv, angelUsed: e.angelUsed, weaponProgress: e.weaponProgress, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, potionRegen: e.potionRegen.map((effect) => ({ ...effect })), roll: cleared || (n === 6 && junction.current !== 'elite') ? null : roll.current, total: resume?.total ?? emptyReward() };
     saveProfile(p);
   };
   const startRoom = (spec: RoomSpec, saved?: Roll | null) => {

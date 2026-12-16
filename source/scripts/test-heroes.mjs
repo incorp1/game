@@ -160,14 +160,14 @@ test('Реликвии: добыча сохраняется только при 
   const boss = rollRoom(p, 'boss', 1, 9, 'salt');
   const { id, amount, complete } = boss.r.relicDrops[0];
   assert.equal(relicProgress(p, id).shards, 0);
-  assert.equal(game.finishFloor(p, boss, 1, 'marksman', 3), null);
+  assert.equal(game.finishFloor(p, boss, 1, 'atreus', 3), null);
   p.run = { node: 9, h: 3, roll: boss, total: emptyReward() };
-  const total = game.finishFloor(p, boss, 1, 'marksman', 3);
+  const total = game.finishFloor(p, boss, 1, 'atreus', 3);
   assert.equal(total.relicDrops[0].amount, amount);
   const granted = complete ? { level: 0, stars: 0, shards: 0 } : { level: -1, stars: 0, shards: amount };
   const progress = relicProgress(p, id);
   assert.deepEqual({ level: progress.level, stars: progress.stars, shards: progress.shards }, granted);
-  assert.equal(game.finishFloor(p, boss, 1, 'marksman', 3), null);
+  assert.equal(game.finishFloor(p, boss, 1, 'atreus', 3), null);
   assert.deepEqual(relicProgress(p, id), progress);
 });
 
@@ -369,7 +369,7 @@ test('Старый поход сохраняется без стойки и ру
   assert.equal(restored.coins, 90);
   assert.equal(restored.maxHorizon, 14);
   const { flask, ...savedRun } = legacy.run;
-  assert.deepEqual(restored.run, { ...savedRun, perks: ['pierce'], hero: { id: 'marksman', rank: 1, spec: null }, heroFocus: 'marksman' });
+  assert.deepEqual(restored.run, { ...savedRun, perks: ['pierce'], hero: { id: 'atreus', rank: 1, level: 1, spec: null }, heroFocus: 'atreus' });
   assert.ok(!('bowStyle' in restored) && !('takePotion' in restored) && !('potions' in restored));
 });
 
@@ -426,15 +426,15 @@ const restore = (p) => importProfile(JSON.stringify(p));
 
 test('Мастерство ограничено порогом текущего ранга и снова растёт после повышения', () => {
   const p = restore(newProfile());
-  const record = { ...roster.heroProgress(p, 'marksman'), xp: 11, shards: 40 };
-  p.heroArchive.entries.marksman = record;
-  assert.equal(roster.awardHeroMastery(p, 'marksman', 'boss', 10), 1);
-  assert.equal(roster.awardHeroMastery(p, 'marksman', 'boss', 10), 0);
-  assert.equal(roster.rankUpHero(p, 'marksman'), null);
-  assert.equal(roster.awardHeroMastery(p, 'marksman', 'boss', 10), 6);
-  assert.equal(roster.heroProgress(p, 'marksman').xp, 18);
-  p.heroArchive.entries.marksman = { ...record, rank: 6, xp: 245 };
-  assert.equal(roster.awardHeroMastery(p, 'marksman', 'boss', 10), 0);
+  const record = { ...roster.heroProgress(p, 'atreus'), xp: 11, shards: 40 };
+  p.heroArchive.entries.atreus = record;
+  assert.equal(roster.awardHeroMastery(p, 'atreus', 'boss', 10), 1);
+  assert.equal(roster.awardHeroMastery(p, 'atreus', 'boss', 10), 0);
+  assert.equal(roster.rankUpHero(p, 'atreus'), null);
+  assert.equal(roster.awardHeroMastery(p, 'atreus', 'boss', 10), 6);
+  assert.equal(roster.heroProgress(p, 'atreus').xp, 18);
+  p.heroArchive.entries.atreus = { ...record, rank: 9, xp: 2300 };
+  assert.equal(roster.awardHeroMastery(p, 'atreus', 'boss', 10), 0);
 });
 
 test('Выбор усилений детерминирован, предлагает атаку и защиту и не повторяет взятое', () => {
@@ -547,161 +547,57 @@ test('Редкость отражает пользу усилений, а уси
   }
 });
 
-test('Миграция сохраняет героя, ветку, ранг и незаконченный забег', () => {
+test('Новый каталог содержит 32 разных героя и переносит ранг и осколки', () => {
   const p = newProfile();
-  delete p.heroArchive;
-  p.maxHorizon = 4;
-  p.activeHero = 'warden';
-  p.heroMastery = { warden: { xp: 13, spec: 'power' }, scout: { xp: 24, spec: 'tempo' } };
-  p.run = { h: 1, node: 2, cleared: false, perks: [], hp: 80, max: 120, flask: 1, roll: null, total: emptyReward() };
-  const q = restore(p);
-  assert.deepEqual(HERO_IDS.filter((id) => heroOpen(q, id)), ['marksman', 'warden', 'scout']);
-  assert.deepEqual(q.run.hero, STARTER);
-  assert.equal(q.run.hp, 80);
-  assert.equal(q.activeHero, 'warden');
-  assert.deepEqual(heroBuild(q, 'warden'), { id: 'warden', rank: 3, spec: 'power' });
-  assert.equal(heroBuild(q, 'scout').rank, 4);
-  assert.equal(heroFocus(q), 'huntress');
-  q.maxHorizon = 10;
-  assert.equal(heroOpen(restore(q), 'huntress'), false);
-});
-
-test('Даже сохранённый бросок больше не даёт боевых осколков; мастерство сохраняется', () => {
-  const p = restore(newProfile());
-  const rewards = ['fight', 'elite', 'boss'].map((kind, index) => {
-    const roll = { ...rollRoom(p, kind, 1, index + 1, 'salt'), shardRoll: 0 };
-    const reward = commitRoom(p, roll, 'marksman', 8);
-    assert.deepEqual(commitRoom(p, roll, 'marksman', 8), emptyReward());
-    return reward;
-  });
-  const total = rewards.reduce(mergeReward, emptyReward());
-  assert.equal(total.heroShards ?? 0, 0);
-  assert.equal(total.heroXp, 10);
-  assert.equal(heroProgress(p, 'warden').shards, 0);
-});
-
-test('Открытие и ранги требуют осколков, ветка — ранга 3, снимок не меняется', () => {
-  const p = restore(newProfile());
-  assert.ok(unlockHero(p, 'warden'));
-  const boss = () => commitRoom(p, { ...rollRoom(p, 'boss', 1, 9, 'salt'), shardRoll: 0 }, p.activeHero);
-  roster.addChestShards(p, 'warden', 12);
-  assert.equal(unlockHero(p, 'warden'), null);
-  assert.ok(unlockHero(p, 'warden'));
-  assert.equal(heroProgress(p, 'warden').shards, 0);
-  assert.equal(equipHero(p, 'warden'), null);
-  boss(); boss();
-  assert.ok(rankUpHero(p, 'warden'));
-  boss(); roster.addChestShards(p, 'warden', 4);
-  assert.equal(rankUpHero(p, 'warden'), null);
-  assert.ok(specializeHero(p, 'warden', 'power'));
-  for (let i = 0; i < 6; i++) boss();
-  roster.addChestShards(p, 'warden', 9);
-  assert.equal(rankUpHero(p, 'warden'), null);
-  assert.equal(specializeHero(p, 'warden', 'power'), null);
-  p.run = { hero: heroBuild(p, 'warden'), heroFocus: 'warden' };
-  assert.equal(specializeHero(p, 'warden', 'tempo'), null);
-  setHeroFocus(p, 'scout');
-  const q = restore(p);
-  assert.deepEqual(q.run.hero, { id: 'warden', rank: 3, spec: 'power' });
-  assert.equal(q.run.heroFocus, 'warden');
-  assert.equal(heroBuild(q, 'warden').spec, 'tempo');
-});
-
-test('Общий сундук: все значения диапазонов доступны, крупные стопки реже', () => {
-  for (const [index, heroRoll] of [0, .38, .67, .88].entries()) {
-    const id = HERO_IDS[index];
-    const { min, weights } = roster.HERO_CHEST_ODDS[id];
-    let start = 0;
-    for (const [step, weight] of weights.entries()) {
-      assert.deepEqual(roster.chestReward(0, heroRoll, (start + weight / 2) / 100), { id, amount: min + step });
-      if (step) assert.ok(weight < weights[step - 1]);
-      start += weight;
-    }
-    assert.equal(start, 100);
-  }
-  assert.deepEqual([.3799, .6699, .8799, .999].map((r) => roster.chestReward(0, r, 0).id), HERO_IDS);
-  assert.equal(roster.chestReward(13, 0, 0).id, 'marksman');
-  assert.deepEqual(roster.chestReward(14, 0, 0), { id: 'huntress', amount: 3 });
-});
-
-test('Сундук стоит 350, сохраняет старые осколки и выдаёт гарантированную награду сразу', () => {
-  const p = newProfile(); p.coins = 349;
-  const before = JSON.stringify(p);
-  assert.ok(game.openHeroChest(p).error);
-  assert.equal(JSON.stringify(p), before);
-  p.coins = 700; p.heroChestMisses = { huntress: 4, scout: 2 };
-  roster.addChestShards(p, 'warden', 9);
-  const q = restore(p);
-  assert.equal(roster.chestMisses(q), 4);
-  q.legendaryChestMisses = 14; game.bindRng(q);
-  const reward = game.openHeroChest(q);
-  assert.equal(reward.id, 'huntress'); assert.ok(reward.amount >= 3 && reward.amount <= 7);
-  assert.equal(q.coins, 350);
-  assert.equal(heroProgress(q, 'huntress').shards, reward.amount);
-  const saved = restore(q);
-  assert.equal(roster.chestMisses(saved), 0);
-  assert.equal(heroProgress(saved, 'huntress').shards, reward.amount);
-  assert.equal(heroProgress(saved, 'warden').shards, 9);
-});
-
-test('Дозорному с четырьмя осколками нужно 12 мастерства; после этого ранг доступен', () => {
-  const p = restore(newProfile());
-  roster.addChestShards(p, 'warden', 16);
-  assert.equal(unlockHero(p, 'warden'), null);
-  assert.equal(heroProgress(p, 'warden').shards, 4);
-  assert.match(rankUpHero(p, 'warden'), /мастерства/);
-  for (let i = 0; i < 3; i++) roster.awardHeroMastery(p, 'warden', 'boss', 1);
-  assert.equal(rankUpHero(p, 'warden'), null);
-  assert.equal(heroProgress(p, 'warden').rank, 2);
-});
-
-test('Начать заново удаляет героев, их осколки, гарантию и очередь событий', () => {
-  const p = restore(newProfile());
-  roster.addChestShards(p, 'warden', 16);
-  unlockHero(p, 'warden'); equipHero(p, 'warden');
-  p.legendaryChestMisses = 13; p.notices = [{ key: 'hero:warden' }];
-  game.replaceProfile(p, newProfile());
-  assert.equal(p.activeHero, STARTER.id);
-  assert.equal(p.heroArchive, undefined);
-  assert.equal(p.notices, undefined);
-  const saved = restore(p);
-  assert.equal(roster.chestMisses(saved), 0);
-  assert.equal(heroProgress(saved, 'warden').shards, 0);
-  assert.equal(heroOpen(saved, 'warden'), false);
-});
-
-test('Редкие герои дают реальные преимущества и не подменяют героя сохранённого забега', () => {
-  const p = restore(newProfile());
-  const [base, tank, scout, boss] = HERO_IDS.map((id) => game.heroStats(p, { ...STARTER, id }));
-  assert.equal(tank.maxHp - base.maxHp, 20);
-  assert.equal(tank.armor - base.armor, 2);
-  assert.ok(scout.moveMul > base.moveMul && scout.period < base.period);
-  assert.ok(boss.dmg > scout.dmg && boss.period < base.period);
-  for (const rank of [1, 3, 6]) for (const spec of [null, 'power', 'tempo']) {
-    const dps = (id, st) => { const t = roster.heroTuning({ id, rank, spec }); return st.dmg / st.period * (1 + t.power / t.threshold / 100); };
-    assert.ok(dps('huntress', boss) > dps('marksman', base));
-  }
   p.activeHero = 'huntress';
-  assert.equal(game.heroStats(p, STARTER).dmg, base.dmg);
+  p.heroArchive = { focus: 'huntress', entries: { huntress: { id: 'huntress', open: true, rank: 4, xp: 100, shards: 27, spec: 'power' } } };
+  const q = importProfile(JSON.stringify(p));
+  assert.equal(roster.HERO_IDS.length, 32);
+  assert.equal(new Set(roster.HERO_IDS).size, 32);
+  assert.equal(q.activeHero, 'melinda');
+  assert.deepEqual(roster.heroBuild(q, 'melinda'), { id:'melinda', rank:4, level:1, spec:'power' });
+  assert.equal(roster.heroProgress(q, 'melinda').shards, 27);
+  assert.ok(!q.heroArchive.entries.huntress);
 });
 
-test('У четырёх героев разные условия срабатывания', () => {
-  const marksman = new HeroAbility(STARTER);
-  assert.deepEqual(Array.from({ length: 5 }, () => marksman.volley()), [0, 0, 0, 0, 36]);
-  const warden = new HeroAbility({ id: 'warden', rank: 3, spec: 'tempo' });
-  assert.equal(warden.defend(), 58);
-  warden.tick(3); assert.equal(warden.defend(), 0);
-  warden.tick(1); assert.equal(warden.defend(), 58);
-  const scout = new HeroAbility({ id: 'scout', rank: 3, spec: 'power' });
-  scout.walk(2); assert.equal(scout.volley(), 0);
-  scout.walk(1); assert.equal(scout.volley(), 126);
-  assert.equal(scout.volley(), 0);
-  const huntress = new HeroAbility({ id: 'huntress', rank: 1, spec: null });
-  assert.deepEqual([1, 1, 2, 2, 2].map((id) => huntress.hit(id)), [0, 0, 0, 0, 100]);
-  huntress.hit(2); huntress.reset();
-  assert.deepEqual([2, 2, 2].map((id) => huntress.hit(id)), [0, 0, 100]);
+test('Покупка сундука списывает монеты, а гарантия выдаёт героя S', () => {
+  const p = newProfile();
+  assert.ok('error' in game.openHeroChest(p));
+  p.coins = 350; p.legendaryChestMisses = 29;
+  assert.ok(roster.chestPool(p).every(({ id }) => roster.HEROES[id].gradeS));
+  const result = game.openHeroChest(p);
+  assert.ok(roster.HEROES[result.id].gradeS);
+  assert.equal(p.coins, 0);
+  assert.equal(p.legendaryChestMisses, 0);
+  assert.equal(roster.heroProgress(p, result.id).shards, result.amount);
 });
 
+test('Сундук исключает полностью развитого героя и меняет диапазон по рангу', () => {
+  const p = newProfile();
+  const base = roster.chestPool(p).find(({ id }) => id === 'atreus');
+  roster.migrateHeroes(p);
+  p.heroArchive.entries.atreus = { ...roster.heroProgress(p,'atreus'), rank:5 };
+  assert.equal(roster.chestPool(p).find(({ id }) => id === 'atreus').max, base.max + 2);
+  Object.assign(p.heroArchive.entries.atreus, { rank:9, sun:4, courage:10 });
+  assert.ok(!roster.chestPool(p).some(({ id }) => id === 'atreus'));
+  assert.ok(Math.abs(roster.chestPool(p).reduce((n,row) => n + row.chance,0)-100)<1e-8);
+});
+
+test('Боевая роль и улучшение уровня влияют на героя', () => {
+  const p = newProfile(); p.coins = 100;
+  const prior = game.heroStats(p);
+  assert.equal(roster.levelUpHero(p,'atreus'), null);
+  assert.ok(game.heroStats(p).dmg > prior.dmg);
+  assert.ok(roster.unlockHero(p,'urasil'));
+  const gugu = new roster.HeroAbility({id:'gugu',rank:1,spec:null});
+  assert.deepEqual(Array.from({length:4}, () => gugu.defend()), [100,100,100,0]);
+  const arthur = new roster.HeroAbility({id:'kingarthur',rank:1,spec:null});
+  assert.equal(arthur.defend(),0); arthur.walk(3); assert.equal(arthur.defend(),30);
+  const sylvan = new roster.HeroAbility({id:'sylvan',rank:1,spec:null});
+  assert.deepEqual(Array.from({length:4}, () => sylvan.element()), ['poisonArrow','ember','frostArrow','boltArrow']);
+  const ryan = new roster.HeroAbility({id:'ryan',rank:1,spec:null});
+  assert.ok(ryan.revive()); ryan.reset(); assert.equal(ryan.revive(),false);
+});
 
 const enemy = (type = 'watcher', x = 2, y = 6) => ({ type, x, y, r: 0.5, st: 'pos', cd: 0, t: 0, attacks: 0, fx: 1, fy: 0 });
 function arena(e, x, y, pillars = []) {
@@ -1197,8 +1093,8 @@ test('Этаж 10: победа на том же этаже открывает �
   const win = (route, h = 10) => {
     const boss = rollRoom(p, 'boss', 1, 9, game.biomeOf(h), false, h, route);
     p.run = { route, h, node: 9, roll: boss, total: emptyReward() };
-    assert.ok(game.finishFloor(p, boss, 1, 'marksman', h));
-    assert.equal(game.finishFloor(p, boss, 1, 'marksman', h), null);
+    assert.ok(game.finishFloor(p, boss, 1, 'atreus', h));
+    assert.equal(game.finishFloor(p, boss, 1, 'atreus', h), null);
   };
   assert.equal(game.routeUnlocked(p, 'heroic', 10), false);
   assert.equal(game.routeUnlocked(p, 'epic', 10), false);

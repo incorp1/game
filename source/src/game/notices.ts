@@ -19,8 +19,8 @@ export function milestones(p: Profile): Notice[] {
   }
   for (const id of HERO_IDS) {
     const r = heroProgress(p, id);
-    if (!r.open && r.shards >= HEROES[id].cost) add(`hero:${id}`, `Можно открыть: ${HEROES[id].name}`, 'Используй собранные осколки на вкладке «Герои».', 'hero');
-    if (r.open && r.rank < MAX_HERO_RANK && r.xp >= rankGoal(r.rank) && r.shards >= rankShardCost(r.rank)) add(`rank:${id}:${r.rank + 1}`, `${HEROES[id].short}: доступен ранг ${r.rank + 1}`, 'Повысь ранг на вкладке «Герои».', 'hero');
+    if (!r.open && HEROES[id].cost > 0 && r.shards >= HEROES[id].cost) add(`hero:${id}`, `Можно открыть: ${HEROES[id].name}`, 'Используй собранные осколки на вкладке «Герои».', 'hero');
+    if (r.open && r.rank < MAX_HERO_RANK && r.xp >= rankGoal(r.rank) && r.shards >= rankShardCost(r.rank, id)) add(`rank:${id}:${r.rank + 1}`, `${HEROES[id].short}: доступен ранг ${r.rank + 1}`, 'Повысь ранг на вкладке «Герои».', 'hero');
   }
   const engravings = engravingsOpen(p);
   if (engravings) add(`engraving:${engravings}`, 'Доступна новая гравировка', 'Найди её на вкладке «Герои».', 'hero');

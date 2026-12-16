@@ -19,7 +19,7 @@ function loadSprite(key: string, src: string) {
 function loadRoomSprites(spec: RoomSpec, hero: HeroBuild) {
   loadSprite('kit', './assets/spr/mine-kit.webp');
   loadSprite('arena', './assets/spr/salt-arena.webp');
-  loadSprite(hero.id, `./assets/spr/${hero.id}-battle.webp`);
+  loadSprite(hero.id, `./assets/spr/hero-${hero.id}.webp`);
   for (const wave of spec.waves) for (const enemy of wave) loadSprite(enemy.type, `./assets/spr/${enemy.type}.png`);
 }
 const ok = (i?: HTMLImageElement) => !!i && i.complete && i.naturalWidth > 0;
@@ -778,6 +778,8 @@ export class Engine {
       ...mk(angle, damage), ranged: 1, homing: homing && w === 'staff', chargedShot: false, melee: false, twoHand: false,
       pierce: 0, bounce: 0, dmg: this.attackPower() * amp * damage * (crit ? critPower : 1),
     });
+    const extras = this.ability.extras?.(h.hp / h.max) ?? 0;
+    for (let i = 0; i < extras; i++) this.arrows.push(extraShot(ang + (i % 2 === 0 ? 1 : -1) * (.06 + Math.floor(i / 2) * .075), .42));
     if (warGod) this.arrows.push(extraShot(ang + .045, .7));
     const split = this.gearRank('split_bracelet');
     if (split >= 0 && a.shots === 1) this.arrows.push(extraShot(ang, .28 * (split >= 4 ? 1.15 : 1) * (split >= 8 ? 1 + (1 - h.hp / h.max) * (split >= 14 ? .45 : .30) : 1), true));
@@ -798,9 +800,10 @@ export class Engine {
 
   private attackPower() {
     const a = this.arsenal, r = this.stats.weaponRank ?? 0;
-    if (!a) return this.stats.dmg * (this.perks.has('force') ? 1 + BASIC_PERK_BONUS : 1);
+    const power = this.ability?.power?.(this.hero.hp / this.hero.max, this.spec?.node ?? 0, this.stats.weapon) ?? 1;
+    if (!a) return this.stats.dmg * power * (this.perks.has('force') ? 1 + BASIC_PERK_BONUS : 1);
     const stacks = a.stackUntil > this.roomClock ? a.stacks : 0;
-    return this.stats.dmg * (this.perks.has('force') ? 1 + BASIC_PERK_BONUS : 1) *
+    return this.stats.dmg * power * (this.perks.has('force') ? 1 + BASIC_PERK_BONUS : 1) *
       (1 + stacks * (r >= 13 ? .023 : .016) + (this.stats.weapon === 'sword' && r >= 4 ? Math.min(.20, a.swordHits * .02) : 0) + (this.stats.weapon === 'needler' && r >= 14 && a.powerUntil > this.roomClock ? a.shotStacks * .045 : 0) + (this.stats.weapon === 'scythe' && a.powerUntil > this.roomClock ? .14 : 0));
   }
 
@@ -934,6 +937,20 @@ export class Engine {
           this.weaponFollowup.push({ ...a, x: e.x, y: e.y, vx: Math.cos(angle) * this.stats.arrowSpeed, vy: Math.sin(angle) * this.stats.arrowSpeed,
             dist: 0, dmg: this.attackPower() * .55, pierce: 0, hit: new Set([e.id]), target: next.id, ranged: 1, chargedShot: false });
         }
+      }
+    }
+    if (primary && this.ability) {
+      const element = this.ability.element?.();
+      if (element) this.applyArrowElements(e, a, new Set([element]), false);
+      const pulse = this.ability.pulse?.();
+      if (pulse) {
+        const color = HEROES[this.ability.build.id].color;
+        for (const target of [e, ...this.elementTargets(e, 3, pulse.limit - 1)]) {
+          if (target.hp <= 0) continue;
+          this.damageEnemy(target, this.attackPower() * pulse.power, false, color);
+          if (pulse.slow && target.hp > 0) target.frostUntil = this.roomClock + (isBoss(target.type) ? .25 : .75);
+        }
+        if (pulse.heal) this.hero.hp = Math.min(this.hero.max, this.hero.hp + this.hero.max * pulse.heal);
       }
     }
     if (a.stormStrike) this.applyArrowElements(e, a, new Set(['boltArrow']), false);
@@ -1082,7 +1099,9 @@ export class Engine {
         if (blood >= 0 && this.hero.hp < this.hero.max * (blood >= 8 ? .27 : .16)) amount += .02;
         this.hero.hp = Math.min(this.hero.max, this.hero.hp + this.hero.max * amount * (blood >= 8 ? 1.2 : 1));
       }
-      this.kills++; if (this.sound) sfx('kill'); this.killFx(e.x, e.y);
+      this.kills++;
+      const soulHeal = this.ability?.onKill?.() ?? 0;
+      if (soulHeal) this.hero.hp = Math.min(this.hero.max, this.hero.hp + this.hero.max * soulHeal); if (this.sound) sfx('kill'); this.killFx(e.x, e.y);
       if (this.stats.named.includes('killShield')) this.giveShield(6, 1.5);
       this.enemies = this.enemies.filter((o) => o !== e);
       this.spawnDrops(e);
@@ -1163,7 +1182,7 @@ export class Engine {
       d = Math.round(d * .8); this.divineGuardUntil = this.roomClock + 5;
       this.addFx(h.x, h.y - 1.1, 'Защита SS', '#a8d7fb');
     }
-    if (reduction) this.addFx(h.x + 0.25, h.y - 1.2, '⬡', HEROES.warden.color);
+    if (reduction) this.addFx(h.x + 0.25, h.y - 1.2, '⬡', HEROES[this.ability.build.id].color);
     if (h.shield > 0) { const ab = Math.min(h.shield, d); h.shield -= ab; d -= ab; this.addFx(h.x - 0.24, h.y - 0.95, `◇${ab}`, '#a8d7fb'); if (this.sound) sfx(h.shield ? 'block' : 'break'); }
     h.hp -= d;
     if (d > 0 && h.hp > 0 && h.hp <= h.max * .25 && !this.rescueUsed && this.gearRank('s-0-4') >= 0) {
@@ -1185,6 +1204,7 @@ export class Engine {
       const counter = this.gearRank('counterattack_charm');
       if (h.hp > 0 && counter >= 0 && Math.random() < (counter >= 11 ? .31 : .16)) this.damageEnemy(attacker, this.attackPower() * .35 * (counter >= 8 && isBoss(attacker.type) ? 2.2 : 1));
     }
+    if (h.hp <= 0 && !this.angelUsed && this.ability?.revive()) { this.angelUsed = true; h.hp = Math.ceil(h.max * .30); h.inv = 2; }
     if (h.hp <= 0 && !this.angelUsed && this.gearRank('angel_locket') >= 0) {
       this.angelUsed = true;
       const angel = this.gearRank('angel_locket');

@@ -1,21 +1,24 @@
+import { HERO_CATALOG } from './hero-catalog';
 import type { Profile } from './model';
 
-export const HERO_IDS = ['marksman', 'warden', 'scout', 'huntress'] as const;
-export type HeroId = typeof HERO_IDS[number];
+export type HeroId = typeof HERO_CATALOG[number][0];
+export const HERO_IDS: HeroId[] = HERO_CATALOG.map(([id]) => id);
+type LegacyHeroId = 'marksman' | 'warden' | 'scout' | 'huntress';
+const LEGACY: Record<LegacyHeroId, HeroId> = { marksman: 'atreus', warden: 'gugu', scout: 'iris', huntress: 'melinda' };
+const remap = (id: unknown) => typeof id === 'string' ? LEGACY[id as LegacyHeroId] ?? id : id;
 export type HeroSpec = 'power' | 'tempo';
-export interface HeroBuild { id: HeroId; rank: number; spec: HeroSpec | null }
+export interface HeroBuild { id: HeroId; rank: number; level?: number; sun?: number; courage?: number; spec: HeroSpec | null }
 export interface HeroRecord extends HeroBuild { xp: number; shards: number; open: boolean }
 export interface HeroArchive { focus: HeroId; entries: Partial<Record<HeroId, HeroRecord>> }
 export interface HeroProgress { xp: number; spec: HeroSpec | null }
 
-const RANK_XP = [0, 12, 36, 80, 150, 245] as const;
-const RANK_SHARDS = [4, 9, 16, 26, 40] as const;
-const OLD_XP = [0, 4, 12, 24] as const;
+const RANK_XP = [0, 12, 36, 80, 150, 245, 550, 1100, 2300] as const;
+const RANK_SHARDS = [10, 20, 40, 80, 150, 250, 400, 600] as const;
 export const MAX_HERO_RANK = RANK_XP.length;
 export const SPEC_RANK = 3;
 const MAX_HERO_XP = RANK_XP[MAX_HERO_RANK - 1];
 const SHARD_CAP = 9999;
-export const STARTER: HeroBuild = { id: 'marksman', rank: 1, spec: null };
+export const STARTER: HeroBuild = { id: 'atreus', rank: 1, level: 1, spec: null };
 
 export const RARITIES = {
   common: { label: 'Обычный', color: '#d5c7ac', rune: 'I' },
@@ -25,85 +28,91 @@ export const RARITIES = {
 };
 type RosterEntry = {
   name: string; short: string; role: string; sigil: string; color: string; skill: string;
-  rarity: keyof typeof RARITIES; cost: number; specs: [string, string];
+  rarity: keyof typeof RARITIES; cost: number; specs: [string, string]; atk: number; hp: number; atkGain: number; hpGain: number; kind: string; gradeS: boolean;
 };
-export const HEROES: Record<HeroId, RosterEntry> = {
-  marksman: { name: 'Маячный стрелок', short: 'Стрелок', role: 'Стабильный урон', sigil: '✦', color: '#f2b544', skill: 'Маячная вспышка', rarity: 'common', cost: 0, specs: ['Яркое пламя', 'Быстрый фитиль'] },
-  warden: { name: 'Соляной дозорный', short: 'Дозорный', role: 'Выживание', sigil: '⬡', color: '#a8d7fb', skill: 'Соляной заслон', rarity: 'rare', cost: 12, specs: ['Крепкая соль', 'Новая кладка'] },
-  scout: { name: 'Следопыт корней', short: 'Следопыт', role: 'Урон после перебежек', sigil: '❧', color: '#b6dc93', skill: 'Корневой импульс', rarity: 'epic', cost: 28, specs: ['Глубокий корень', 'Лёгкий шаг'] },
-  huntress: { name: 'Звонкая охотница', short: 'Охотница', role: 'Дуэль с боссом', sigil: '◎', color: '#f0b58b', skill: 'Точный раскол', rarity: 'legendary', cost: 54, specs: ['Глубокий раскол', 'Быстрая пристрелка'] },
-};
+export const HEROES = Object.fromEntries(HERO_CATALOG.map(([id, name, kind, skill, rarity, cost, atk, hp, atkGain, hpGain, , gradeS]) => [id, {
+  name, short: name, kind, skill, rarity, cost, atk, hp, atkGain, hpGain, gradeS,
+  role: ['ward','revive','bubble','bulwark','evade'].includes(kind) ? 'Защита' : ['vine','frost','ice','charm','dance'].includes(kind) ? 'Контроль' : 'Атака',
+  sigil: gradeS ? '✵' : '✦', color: RARITIES[rarity].color, specs: ['Мощь', 'Темп'],
+}])) as Record<HeroId, RosterEntry>;
 
-export const HERO_BASE = {
-  marksman: { hp: 0, armor: 0, damage: 1, rate: 1, move: 1, text: 'Базовые характеристики. Не требует особого стиля игры.' },
-  warden: { hp: 20, armor: 2, damage: 1.04, rate: 1, move: 1, text: '+20 здоровья · +2 защиты · +4% к атаке' },
-  scout: { hp: 8, armor: 0, damage: 1.06, rate: 1.08, move: 1.08, text: '+8 здоровья · +6% к атаке · +8% к скорострельности и бегу' },
-  huntress: { hp: 12, armor: 0, damage: 1.14, rate: 1.06, move: 1, text: '+12 здоровья · +14% к атаке · +6% к скорострельности' },
-} as const;
+export function heroBase(build: HeroBuild) {
+  const d = HEROES[build.id], level = build.level ?? 1;
+  return { hp: Math.round((d.hp - 600) * .05 + (level - 1) * d.hpGain * .0012), armor: (build.courage ?? 0) * .7,
+    damage: 1 + (d.atk - 150) / 1400 + (level - 1) * d.atkGain / 8500 + (build.rank - 1) * .012 + (build.sun ?? 0) * .025,
+    rate: build.id === 'shingen' ? 1.08 : 1, move: build.id === 'iris' ? 1.10 : 1 };
+}
+export const HERO_MAX_LEVEL = 160;
+export const heroLevelPrice = (level: number) => 20 + Math.floor(level * level / 12);
+export const heroLevelFloor = (level: number) => Math.min(99, 1 + Math.floor((level - 1) / 2));
+export function levelUpHero(p: Profile, id: HeroId) {
+  const hero = heroProgress(p, id), level = hero.level ?? 1, price = heroLevelPrice(level);
+  if (!hero.open || level >= HERO_MAX_LEVEL || p.maxHorizon < heroLevelFloor(level + 1) || p.coins < price) return 'Не выполнены условия повышения уровня.';
+  p.coins -= price;
+  archive(p).entries[id] = { ...hero, level: level + 1 };
+  return null;
+}
 
 const isId = (x: unknown): x is HeroId => HERO_IDS.some((id) => id === x);
 const cleanSpec = (x: unknown): HeroSpec | null => x === 'power' || x === 'tempo' ? x : null;
 const int = (x: unknown, min: number, max: number) => typeof x === 'number' && Number.isFinite(x) ? Math.max(min, Math.min(max, Math.floor(x))) : min;
-const blank = (id: HeroId): HeroRecord => ({ id, open: id === STARTER.id, rank: 1, xp: 0, shards: 0, spec: null });
-const archive = (p: Profile): HeroArchive => (p.heroArchive ??= { focus: 'warden', entries: {} });
-export const heroFocus = (p: Profile): HeroId => p.heroArchive?.focus ?? 'warden';
+const blank = (id: HeroId): HeroRecord => ({ id, open: id === STARTER.id, level: 1, rank: 1, xp: 0, shards: 0, spec: null });
+const archive = (p: Profile): HeroArchive => (p.heroArchive ??= { focus: 'atreus', entries: {} });
+export const heroFocus = (p: Profile): HeroId => p.heroArchive?.focus ?? 'atreus';
 export const heroProgress = (p: Profile, id: HeroId): HeroRecord => p.heroArchive?.entries[id] ?? blank(id);
 export const heroOpen = (p: Profile, id: HeroId) => heroProgress(p, id).open;
 export const rankGoal = (rank: number) => RANK_XP[rank] ?? MAX_HERO_XP;
-export const rankShardCost = (rank: number) => RANK_SHARDS[rank - 1] ?? 0;
-export const heroArt = (id: HeroId) => `./assets/spr/${id}.svg`;
+export const rankShardCost = (rank: number, id?: HeroId) => (id && HEROES[id].gradeS ? [20, 30, 50, 80, 120, 180, 260, 400][rank - 1] : RANK_SHARDS[rank - 1]) ?? 0;
+export const heroArt = (id: HeroId) => `./assets/spr/hero-${id}.webp`;
 
 export function heroBuild(p: Profile, id: HeroId): HeroBuild {
-  const { rank, spec } = heroProgress(p, id);
-  return { id, rank, spec };
+  const { rank, spec, level, sun, courage } = heroProgress(p, id);
+  return { id, rank, spec, level, ...(sun ? { sun } : {}), ...(courage ? { courage } : {}) };
 }
 export function readHeroBuild(build: HeroBuild | undefined): HeroBuild {
-  if (!isId(build?.id)) return { ...STARTER };
+  const id = remap(build?.id);
+  if (!build || !isId(id)) return { ...STARTER };
   const rank = int(build.rank, 1, MAX_HERO_RANK);
-  return { id: build.id, rank, spec: rank >= SPEC_RANK ? cleanSpec(build.spec) : null };
+  return { id, rank, level: int(build.level, 1, HERO_MAX_LEVEL), ...(build.sun ? { sun: int(build.sun, 0, 4) } : {}), ...(build.courage ? { courage: int(build.courage, 0, 10) } : {}), spec: rank >= SPEC_RANK ? cleanSpec(build.spec) : null };
 }
 export function migrateHeroes(p: Profile) {
   const previous = p.heroArchive;
-  const oldFloors = [1, 2, 4, 6];
   const entries: HeroArchive['entries'] = {};
-  for (const [index, id] of HERO_IDS.entries()) {
-    const source = previous?.entries?.[id];
+  const oldEntries = previous?.entries as Record<string, HeroRecord> | undefined;
+  for (const id of HERO_IDS) {
+    const legacy = (Object.keys(LEGACY) as LegacyHeroId[]).find((key) => LEGACY[key] === id);
+    const older = legacy ? (p.heroMastery as Record<string, HeroProgress> | undefined)?.[legacy] : undefined;
+    const olderRank = older ? [0,4,12,24].filter((n) => older.xp >= n).length : 1;
+    const source = oldEntries?.[id] ?? (legacy ? oldEntries?.[legacy] : undefined) ?? (older ? { id, shards:0, open:true, rank:olderRank, xp:RANK_XP[olderRank - 1] ?? 0, spec:older.spec, level:1 } : undefined);
     const record = blank(id);
-    if (previous) {
-      record.open ||= source?.open === true;
-      record.shards = int(source?.shards, 0, SHARD_CAP);
-      if (record.open) {
-        record.rank = int(source?.rank, 1, MAX_HERO_RANK);
-        record.xp = Math.max(RANK_XP[record.rank - 1], int(source?.xp, 0, MAX_HERO_XP));
-        record.spec = record.rank >= SPEC_RANK ? cleanSpec(source?.spec) : null;
-      }
-    } else if (p.maxHorizon >= oldFloors[index]) {
-      const legacy = p.heroMastery?.[id];
-      const xp = int(legacy?.xp, 0, OLD_XP[OLD_XP.length - 1]);
-      const rank = OLD_XP.filter((threshold) => xp >= threshold).length;
-      const start = OLD_XP[rank - 1];
-      const share = rank < OLD_XP.length ? (xp - start) / (OLD_XP[rank] - start) : 0;
-      record.open = true;
-      record.rank = rank;
-      record.xp = RANK_XP[rank - 1] + Math.floor(share * (rankGoal(rank) - RANK_XP[rank - 1]));
-      record.spec = rank >= SPEC_RANK ? cleanSpec(legacy?.spec) : null;
+    record.open ||= source?.open === true || id === 'urasil' && p.maxHorizon >= 3;
+    record.shards = int(source?.shards, 0, SHARD_CAP);
+    if (record.open) {
+      record.rank = int(source?.rank, 1, MAX_HERO_RANK);
+      record.xp = Math.max(RANK_XP[record.rank - 1], int(source?.xp, 0, MAX_HERO_XP));
+      record.level = int(source?.level, 1, HERO_MAX_LEVEL);
+      if ('sun' in (source ?? {})) record.sun = int((source as HeroRecord).sun, 0, 4);
+      if ('courage' in (source ?? {})) record.courage = int((source as HeroRecord).courage, 0, 10);
+      record.spec = record.rank >= SPEC_RANK ? cleanSpec(source?.spec) : null;
     }
     entries[id] = record;
   }
-  const firstLocked = HERO_IDS.find((id) => !entries[id]?.open) ?? STARTER.id;
-  p.heroArchive = { focus: isId(previous?.focus) ? previous.focus : firstLocked, entries };
+  const focus = remap(previous?.focus), active = remap(p.activeHero);
+  p.heroArchive = { focus: isId(focus) ? focus : 'atreus', entries };
   delete p.heroMastery;
-  p.activeHero = isId(p.activeHero) && heroOpen(p, p.activeHero) ? p.activeHero : STARTER.id;
+  p.activeHero = isId(active) && heroOpen(p, active) ? active : STARTER.id;
   if (p.run) {
     const build = readHeroBuild(p.run.hero);
     p.run.hero = heroOpen(p, build.id) ? build : { ...STARTER };
-    p.run.heroFocus = isId(p.run.heroFocus) ? p.run.heroFocus : p.heroArchive.focus;
+    const focus = remap(p.run.heroFocus);
+    p.run.heroFocus = isId(focus) ? focus : p.heroArchive.focus;
   }
 }
 
 export function setHeroFocus(p: Profile, id: HeroId) { archive(p).focus = id; return null; }
 export function unlockHero(p: Profile, id: HeroId) {
   const record = heroProgress(p, id);
+  if (id === 'urasil' && p.maxHorizon < 3) return 'Пройди второй этаж на обычной сложности.';
   if (record.open) return 'Герой уже открыт.';
   const cost = HEROES[id].cost;
   if (record.shards < cost) return `Не хватает осколков: ${cost - record.shards}.`;
@@ -115,7 +124,7 @@ export function rankUpHero(p: Profile, id: HeroId) {
   if (!record.open) return 'Сначала открой героя.';
   if (record.rank >= MAX_HERO_RANK) return 'Достигнут максимальный ранг.';
   if (record.xp < rankGoal(record.rank)) return 'Не хватает мастерства.';
-  const cost = rankShardCost(record.rank);
+  const cost = rankShardCost(record.rank, id);
   if (record.shards < cost) return 'Не хватает осколков.';
   archive(p).entries[id] = { ...record, rank: record.rank + 1, shards: record.shards - cost };
   return null;
@@ -142,26 +151,43 @@ export function awardHeroMastery(p: Profile, id: HeroId, kind: EncounterKind, de
   return xp - record.xp;
 }
 export const HERO_CHEST_PRICE = 350;
-export const LEGENDARY_GUARANTEE = 15;
-export const HERO_CHEST_ODDS = {
-  marksman: { chance: 38, min: 2, weights: [50, 28, 15, 7] },
-  warden: { chance: 29, min: 2, weights: [42, 26, 16, 10, 6] },
-  scout: { chance: 21, min: 2, weights: [38, 24, 16, 11, 7, 4] },
-  huntress: { chance: 12, min: 3, weights: [42, 26, 16, 10, 6] },
-} as const;
-export function chestMisses(p: Profile) {
-  // Переносим уже накопленную серию легендарного героя без потери прогресса.
-  return int(p.legendaryChestMisses ?? p.heroChestMisses?.huntress, 0, LEGENDARY_GUARANTEE - 1);
+export const LEGENDARY_GUARANTEE = 30;
+export function chestMisses(p: Profile) { return int(p.legendaryChestMisses ?? p.heroChestMisses?.huntress, 0, LEGENDARY_GUARANTEE - 1); }
+export const heroNeedsShards = (p: Profile, id: HeroId) => {
+  const r = heroProgress(p, id);
+  return r.shards < SHARD_CAP && (r.rank < MAX_HERO_RANK || (r.sun ?? 0) < 4 || (r.courage ?? 0) < 10);
+};
+export function ascensionRecipe(p: Profile, id: HeroId, kind: 'sun' | 'courage') {
+  const r = heroProgress(p, id), step = (r[kind] ?? 0) + 1;
+  return { step, max: kind === 'sun' ? 4 : 10, rank: kind === 'sun' ? 9 : Math.min(9, 3 + Math.floor((step - 1) / 2)), coins: step * (kind === 'sun' ? 2500 : 320), shards: step * (kind === 'sun' ? 40 : 5) };
 }
-function weightedIndex(weights: readonly number[], roll: number) {
-  let bound = 0;
-  const index = weights.findIndex((weight) => roll < (bound += weight) / 100);
-  return index < 0 ? weights.length - 1 : index;
+export function ascendHero(p: Profile, id: HeroId, kind: 'sun' | 'courage') {
+  const r = heroProgress(p, id), recipe = ascensionRecipe(p, id, kind);
+  if (!r.open || recipe.step > recipe.max || r.rank < recipe.rank || r.shards < recipe.shards || p.coins < recipe.coins) return 'Не выполнены условия улучшения.';
+  p.coins -= recipe.coins;
+  archive(p).entries[id] = { ...r, [kind]: recipe.step, shards: r.shards - recipe.shards };
+  return null;
 }
-export function chestReward(misses: number, heroRoll: number, quantityRoll: number) {
-  const id = misses >= LEGENDARY_GUARANTEE - 1 ? 'huntress' : HERO_IDS[weightedIndex(HERO_IDS.map((key) => HERO_CHEST_ODDS[key].chance), heroRoll)];
-  const { min, weights } = HERO_CHEST_ODDS[id];
-  return { id, amount: min + weightedIndex(weights, quantityRoll) };
+export function chestPool(p: Profile) {
+  const guaranteed = chestMisses(p) === LEGENDARY_GUARANTEE - 1;
+  const eligible = HERO_CATALOG.filter(([id]) => heroNeedsShards(p, id));
+  const special = eligible.filter((row) => row[11]);
+  const rows = guaranteed && special.length ? special : eligible;
+  const total = rows.reduce((sum, row) => sum + row[10], 0);
+  return rows.map(([id, , , , rarity, , , , , , weight, gradeS]) => {
+    const rank = heroProgress(p, id).rank;
+    const min = gradeS ? 2 : 3;
+    const max = min + (rarity === 'common' ? 4 : 3) + (rank >= 5 ? 2 : rank >= 3 ? 1 : 0);
+    return { id, chance: 100 * weight / total, min, max };
+  });
+}
+export function chestReward(p: Profile, heroRoll: number, quantityRoll: number) {
+  const pool = chestPool(p);
+  if (!pool.length) return null;
+  let remaining = heroRoll * 100;
+  const entry = pool.find((row) => (remaining -= row.chance) < 0) ?? pool[pool.length - 1];
+  const count = entry.max - entry.min + 1;
+  return { id: entry.id, amount: entry.min + Math.min(count - 1, Math.floor(quantityRoll ** 1.65 * count)) };
 }
 export function addChestShards(p: Profile, id: HeroId, amount: number) {
   const record = heroProgress(p, id);
@@ -170,67 +196,68 @@ export function addChestShards(p: Profile, id: HeroId, amount: number) {
   return shards - record.shards;
 }
 
-export const heroPortrait = (id: HeroId, thumbnail = false) => `./assets/spr/${id}-${thumbnail ? 'thumb' : 'portrait'}.webp`;
 
-export function heroTuning({ id, rank, spec }: HeroBuild) {
-  const power = spec === 'power'; const tempo = spec === 'tempo';
-  const r = rank - 1;
-  switch (id) {
-    case 'marksman': return { threshold: tempo ? 4 : 5, power: 36 + r * 5 + (power ? 16 : 0) };
-    case 'warden': return { threshold: tempo ? 4 : 6, power: 50 + r * 4 + (power ? 12 : 0) };
-    case 'scout': return { threshold: tempo ? 2 : 3, power: 78 + r * 10 + (power ? 28 : 0) };
-    case 'huntress': return { threshold: tempo ? 2 : 3, power: 100 + r * 12 + (power ? 30 : 0) };
-  }
-}
-export function heroEffect(build: HeroBuild) {
-  const { threshold, power } = heroTuning(build);
-  switch (build.id) {
-    case 'marksman': return `Каждый ${threshold}-й залп: главная стрела наносит +${power}% урона.`;
-    case 'warden': return `Снижает урон от попадания на ${power}% до щита, не чаще раза в ${threshold} с.`;
-    case 'scout': return `Пройди ${threshold} кл.: главная стрела следующего залпа наносит +${power}% урона.`;
-    case 'huntress': return `Каждое ${threshold}-е попадание главной стрелой по той же цели наносит +${power}% урона. Смена цели сбрасывает серию.`;
-  }
-}
-
-/** Состояние способности живёт только в текущей комнате. */
+export const heroPortrait = (id: HeroId, _thumbnail = false) => heroArt(id);
+const ELEMENT: Record<string, 'ember' | 'boltArrow' | 'frostArrow' | 'darkArrow' | 'holyArrow' | 'poisonArrow'> = {
+  poison:'poisonArrow', fire:'ember', bolt:'boltArrow', holy:'holyArrow', frost:'frostArrow', shadow:'darkArrow', ice:'frostArrow', thunder:'boltArrow', meteor:'ember', storm:'boltArrow', charm:'darkArrow', flare:'holyArrow', vine:'poisonArrow', dance:'frostArrow', dragon:'ember',
+};
+const DESCRIPTIONS: Record<string,string> = {
+ focus:'Пятый залп наносит дополнительный урон.', poison:'Попадания отравляют врага.', fire:'Попадания поджигают врага.', bolt:'Попадания вызывают цепную молнию.', rage:'Чем меньше здоровья, тем сильнее выстрелы.', cat:'Вызывает призрачного кота для усиленного удара.', vine:'Лоза отравляет и замедляет цель.', charm:'Тёмная метка и ослабляющее замедление.', holy:'Стрелы выпускают боковые лучи света.', frost:'Стрелы замораживают врагов.', clone:'Периодически выпускает дополнительный выстрел двойника.', elements:'Последовательно применяет яд, огонь, мороз и молнию.', shadow:'Чередует теневую форму с усилением и обычную форму.', soul:'Победы над врагами восстанавливают здоровье и усиливают урон до конца комнаты.', revive:'Один раз за поход возвращается к жизни с 30% здоровья.', dance:'Попадания танцующего двойника замедляют врагов.', ice:'Периодически вызывает ледяную волну вокруг цели.', blade:'С мечом или клинком выпускает усиленные летящие удары.', ward:'Совиный щит последовательно отражает три удара в комнате.', double:'Каждый третий залп выпускает вторую стрелу.', flare:'Вспышка наносит урон соседям и выпускает лучи света.', barrage:'Периодически выпускает град стрел; при низком здоровье стрел больше.', bubble:'Каждые 15 с на 2 с блокирует урон; вне пузыря атака выше.', growth:'Урон повышается с каждой комнатой этажа.', thunder:'Гром поражает несколько целей, оглушая обычных врагов.', meteor:'Метеор поражает врагов вокруг цели и немного лечит героя.', staff:'Посох бьёт цель и ближайших врагов.', dragon:'Луи поражает и поджигает цель и ближайшего врага.', storm:'Гнев Олимпа усиливает молнию и цепной урон.', strike:'После перебежки усиливает следующую стрелу.', bulwark:'После перебежки снижает следующий входящий урон.', evade:'Уклоняется от периодических попаданий и усиливает ответный залп.',
+};
+export const heroEffect = (build: HeroBuild) => DESCRIPTIONS[HEROES[build.id].kind];
 export class HeroAbility {
-  private count = 0;
-  private target = -1;
+  readonly kind: string;
+  private time = 0;
+  private shots = 0;
+  private hits = 0;
+  private steps = 0;
+  private blocks = 0;
+  private souls = 0;
   private flash = 0;
-  private readonly tuning;
-
-  constructor(readonly build: HeroBuild) { this.tuning = heroTuning(build); }
-  reset() { this.count = this.flash = 0; this.target = -1; }
-  tick(dt: number) {
-    if (this.build.id === 'warden') this.count = Math.max(0, this.count - dt);
-    this.flash = Math.max(0, this.flash - dt);
-  }
-  get meter() {
-    const { id } = this.build;
-    const { threshold } = this.tuning;
-    return {
-      charge: id === 'warden' ? 1 - this.count / threshold : Math.min(1, this.count / (id === 'scout' ? threshold : threshold - 1)),
-      active: this.flash > 0,
-    };
-  }
-  walk(distance: number) {
-    if (this.build.id === 'scout') this.count = Math.min(this.tuning.threshold, this.count + distance);
-  }
+  private revived = false;
+  constructor(readonly build: HeroBuild) { this.kind = HEROES[build.id].kind; }
+  reset() { this.time = this.shots = this.hits = this.steps = this.blocks = this.souls = this.flash = 0; }
+  tick(dt: number) { this.time += dt; this.flash = Math.max(0, this.flash - dt); }
+  walk(distance: number) { this.steps = Math.min(3, this.steps + distance); }
+  get meter() { return { charge: this.kind === 'strike' || this.kind === 'bulwark' ? this.steps / 3 : this.shots % this.cadence / this.cadence, active: this.flash > 0 }; }
+  private get cadence() { return this.build.spec === 'tempo' ? 3 : this.kind === 'focus' ? 5 : 4; }
+  private get strength() { return 1 + (this.build.rank - 1) * .075 + (this.build.spec === 'power' ? .22 : 0) + (this.build.courage ?? 0) * .025; }
   volley() {
-    if (this.build.id === 'marksman' && ++this.count >= this.tuning.threshold) return this.use();
-    if (this.build.id === 'scout' && this.count >= this.tuning.threshold) return this.use();
+    this.shots++;
+    const strike = this.kind === 'strike' && this.steps >= 3;
+    if (strike) this.steps = 0;
+    if (strike || ['focus','cat','dance','blade'].includes(this.kind) && this.shots % this.cadence === 0) { this.flash = .55; return Math.round((strike ? 90 : this.kind === 'focus' ? 32 : 62) * this.strength); }
     return 0;
   }
-  hit(target: number) {
-    if (this.build.id !== 'huntress') return 0;
-    if (this.target !== target) { this.target = target; this.count = 0; }
-    return ++this.count >= this.tuning.threshold ? this.use() : 0;
+  hit(_target: number) { return 0; }
+  element() {
+    this.hits++;
+    if (this.kind === 'elements') return (['poisonArrow','ember','frostArrow','boltArrow'] as const)[(this.hits - 1) % 4];
+    return ELEMENT[this.kind];
   }
+  power(hp: number, room: number, weapon: string) {
+    const n = this.kind === 'rage' ? (1 - hp) * .65 : this.kind === 'growth' ? Math.min(.42, room * .052) : this.kind === 'shadow' && this.time % 8 < 4 ? .24 : this.kind === 'bubble' && this.time % 15 < 13 ? .23 : this.kind === 'soul' ? this.souls * .025 : this.kind === 'blade' && ['demon','sword'].includes(weapon) ? .17 : this.kind === 'evade' && this.flash > 0 ? .20 : 0;
+    return 1 + n * this.strength;
+  }
+  extras(hp: number) {
+    if (this.kind === 'double' && this.shots % 3 === 0) return 1;
+    if (this.shots % this.cadence) return 0;
+    return this.kind === 'barrage' ? hp < .45 ? 4 : 2 : this.kind === 'clone' ? 1 : 0;
+  }
+  pulse() {
+    if (!this.hits || this.hits % this.cadence) return null;
+    const value = ({ ice:[2,.40], flare:[2,.55], thunder:[3,.56], meteor:[3,.78], staff:[3,.9], dragon:[2,.72], storm:[3,.85], vine:[1,.25], charm:[1,.25], dance:[1,.28] } as Record<string,number[]>)[this.kind];
+    if (!value) return null;
+    this.flash = .55;
+    return { limit:value[0], power:value[1] * this.strength, slow:['ice','thunder','vine','charm','dance'].includes(this.kind), heal:this.kind === 'meteor' ? .035 : 0 };
+  }
+  onKill() { if (this.kind !== 'soul') return 0; this.souls = Math.min(8,this.souls+1); return .022; }
+  revive() { if (this.kind !== 'revive' || this.revived) return false; this.revived = true; return true; }
   defend() {
-    if (this.build.id !== 'warden' || this.count > 0) return 0;
-    const power = this.use();
-    this.count = this.tuning.threshold;
-    return power;
+    if (this.kind === 'ward' && this.blocks < 3) { this.blocks++; this.flash = .55; return 100; }
+    if (this.kind === 'bubble' && this.time % 15 >= 13) return 100;
+    if (this.kind === 'bulwark' && this.steps >= 3) { this.steps = 0; this.flash = .55; return Math.min(55, 30 * this.strength); }
+    if (this.kind === 'evade' && Math.random() < Math.min(.22,.11 * this.strength)) { this.flash = .55; return 100; }
+    return 0;
   }
-  private use() { this.count = 0; this.flash = 0.55; return this.tuning.power; }
 }

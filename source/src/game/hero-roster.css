@@ -68,3 +68,17 @@
 .hr-branch input { accent-color: #f2b544; margin-top: 3px; }
 .hr-branch small { display: block; color: var(--hr-muted); }
 .hr button:focus-visible, .hr summary:focus-visible { outline: 2px solid #f2b544; outline-offset: -2px; }
+
+/* Графитовый архив героев: крупная карточка и компактная коллекция. */
+.hr .hero-stage { background: radial-gradient(ellipse at 22% 85%, #4b4d52, #24262a 48%, #191a1d 88%); border: 1px solid #484a50; }
+.hr .hero-stage-art img { width: min(100%, 132px); height: auto; border-radius: 12px; box-shadow: 0 4px 15px #0008; }
+.hr .hr-panel, .hr .hr-disclosure, .hr .hr-thumb { background: #242529; border-color: #47494f; }
+.hr .hr-strip { grid-template-columns: repeat(4, minmax(0,1fr)); }
+.hr .hr-thumb[aria-pressed=true] { border-color: #f2b544; }
+.hr .hr-thumb b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hr .hr-thumb em { color: #f2b544; font-style: normal; }
+.hr-stats { display: flex; flex-wrap: wrap; margin-top: 8px; }
+.hr-stats > span { display: flex; flex-direction: column; color: #c5c6ca; min-width: 56px; margin-right: 8px; font-size: 9px; }
+.hr-stats b { font-size: 14px; color: #f4eee2; }
+.hr-level { display: flex; justify-content: space-between; align-items: center; }
+.hr-level small { display: block; color: #c5c6ca; }
