@@ -1,11 +1,13 @@
+import * as Dialog from '@radix-ui/react-dialog';
 import { NoticeMark } from './NoticeMark';
-import { useState, type CSSProperties } from 'react';
+import { HeroStatsDialog } from './HeroStatsDialog';
+import { useRef, useState, type CSSProperties } from 'react';
 import { Check, ChevronDown, Gem, LockKeyhole, Target } from 'lucide-react';
 import { type Profile } from './model';
 import {
   HEROES, heroBase, heroLevelPrice, heroLevelFloor, levelUpHero, HERO_MAX_LEVEL, HERO_IDS, MAX_HERO_RANK, RARITIES, SPEC_RANK, equipHero, heroBuild, heroEffect,
   heroArt, heroPortrait, heroProgress, heroFocus, setHeroFocus, heroNeedsShards, ascendHero, ascensionRecipe, rankGoal, rankShardCost, rankUpHero,
-  specializeHero, unlockHero, type HeroId,
+  specializeHero, heroSpecEffect, unlockHero, type HeroId,
 } from './heroes';
 import './hero-roster.css';
 
@@ -76,7 +78,7 @@ function HeroDetail({ p, id, act, onShop }: { p: Profile; id: HeroId; act: Act; 
       <div className="hr-disclosure-body"><p>Выберите одну ветку. Её можно бесплатно сменить между забегами.</p>
       {(['power', 'tempo'] as const).map((spec, i) => <label key={spec} className="hr-branch">
         <input type="radio" name="hero-spec" checked={build.spec === spec} disabled={build.rank < SPEC_RANK} onChange={() => act(() => specializeHero(p, id, spec), hero.specs[i])} />
-        <span><b>{hero.specs[i]}</b><small>{heroEffect({ ...build, rank: Math.max(build.rank, SPEC_RANK), spec })}</small></span>
+        <span><b>{hero.specs[i]}</b><small>{heroSpecEffect(build, spec)}</small></span>
       </label>)}</div>
     </details>}
   </article>;
@@ -84,8 +86,10 @@ function HeroDetail({ p, id, act, onShop }: { p: Profile; id: HeroId; act: Act; 
 
 export default function HeroRoster({ p, act, onShop }: { p: Profile; act: Act; onShop: () => void }) {
   const [id, setId] = useState(p.activeHero);
+  const [statsOpen, setStatsOpen] = useState(false);
+  const portrait = useRef<HTMLButtonElement>(null);
   const unlocked = HERO_IDS.filter((key) => heroProgress(p, key).open).length;
-  return <section className="hr" aria-labelledby="roster-title">
+  return <Dialog.Root open={statsOpen} onOpenChange={setStatsOpen}><section className="hr" aria-labelledby="roster-title">
     <header className="hr-head"><h2 id="roster-title" className="font-display">Герои</h2><span>Открыто <b>{unlocked}/{HERO_IDS.length}</b></span></header>
     <HeroDetail key={id} p={p} id={id} act={act} onShop={onShop} />
     <div className="hr-strip" role="group" aria-label="Выбор героя">
@@ -94,7 +98,7 @@ export default function HeroRoster({ p, act, onShop }: { p: Profile; act: Act; o
         const record = heroProgress(p, key);
         const equipped = p.activeHero === key;
         const goal = record.open ? rankShardCost(record.rank, key) : h.cost;
-        return <button key={key} type="button" aria-label={`${h.name}: ${equipped ? 'в бою' : record.open ? `ранг ${record.rank}` : 'не открыт'}`} aria-pressed={key === id} onClick={() => setId(key)} style={{ '--hero-accent': RARITIES[h.rarity].color } as CSSProperties} className="hr-thumb">
+        return <button key={key} ref={key === id ? portrait : undefined} type="button" aria-haspopup="dialog" aria-label={`${h.name}: ${equipped ? 'в бою' : record.open ? `ранг ${record.rank}` : 'не открыт'}. Характеристики`} aria-pressed={key === id} onClick={() => { setId(key); setStatsOpen(true); }} style={{ '--hero-accent': RARITIES[h.rarity].color } as CSSProperties} className="hr-thumb">
           <img src={heroPortrait(key, true)} width="82" height="82" loading="lazy" alt="" />
           {(equipped || !record.open) && <span className="hr-thumb-status" aria-hidden="true">{equipped ? <Check size={11} /> : <LockKeyhole size={10} />}</span>}
           <b>{h.gradeS && <em>S </em>}{h.short}</b>{goal > 0 ? <><progress aria-label="Осколки" value={Math.min(goal, record.shards)} max={goal} /><small>{record.shards}/{goal}</small></> : <small>{record.open ? 'Макс. ранг' : 'Этаж 2'}</small>}<NoticeMark match={`hero:${key}`} compact /><NoticeMark match={`rank:${key}:`} compact />
@@ -102,5 +106,5 @@ export default function HeroRoster({ p, act, onShop }: { p: Profile; act: Act; o
       })}
     </div>
     <div className="flex"><NoticeMark match={`hero:${id}`} /><NoticeMark match={`rank:${id}:`} /></div>
-  </section>;
+  </section><HeroStatsDialog p={p} id={id} restoreFocus={() => portrait.current?.focus({ preventScroll: true })} /></Dialog.Root>;
 }

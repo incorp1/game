@@ -22,6 +22,28 @@ try {
 } finally { rmSync(out, { recursive: true, force: true }); }
 const { newProfile, importProfile, rollRoom, commitRoom, emptyReward, mergeReward } = game;
 
+test('Карточка героев показывает реальные пределы прокачки и эффекты специализаций', () => {
+  const p = newProfile();
+  const before = JSON.stringify(p);
+  for (const id of roster.HERO_IDS) {
+    const start = roster.heroBase(roster.heroBuild(p, id));
+    const build = roster.maxHeroBuild(id);
+    const max = roster.heroBase(build);
+    assert.equal(build.level, roster.HERO_MAX_LEVEL);
+    assert.equal(build.rank, roster.MAX_HERO_RANK);
+    assert.equal(build.sun, roster.ascensionRecipe(p, id, 'sun').max);
+    assert.equal(build.courage, roster.ascensionRecipe(p, id, 'courage').max);
+    assert.ok(max.damage > start.damage && max.hp > start.hp && max.armor > start.armor);
+    assert.equal(max.rate, start.rate);
+    assert.equal(max.move, start.move);
+  }
+  assert.equal(JSON.stringify(p), before);
+  assert.match(roster.heroSpecEffect(roster.STARTER, 'tempo'), /каждые 3 вместо 5/);
+  const tempo = new roster.HeroAbility({ ...roster.STARTER, rank: roster.SPEC_RANK, spec: 'tempo' });
+  assert.deepEqual([tempo.volley(), tempo.volley(), tempo.volley()], [0, 0, 37]);
+  assert.match(roster.heroSpecEffect(roster.heroBuild(p, 'urasil'), 'power'), /Не меняет/);
+});
+
 test('Сундук экипировки: оплата, граничные шансы, камни и гарантия', () => {
   const p = newProfile();
   assert.ok('error' in game.openEquipmentChest(p));

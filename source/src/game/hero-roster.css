@@ -82,3 +82,30 @@
 .hr-stats b { font-size: 14px; color: #f4eee2; }
 .hr-level { display: flex; justify-content: space-between; align-items: center; }
 .hr-level small { display: block; color: #c5c6ca; }
+
+.hero-stat-sheet { font-size: 13px; line-height: 1.35; }
+.hero-stat-header { display: grid; grid-template-columns: 52px minmax(0, 1fr); align-items: center; gap: 9px; position: relative; flex-shrink: 0; padding: 0 44px 7px 0; border-bottom: 1px solid #484a50; }
+.hero-stat-header img { object-fit: cover; border: 1px solid #5b575a; border-radius: 8px; }
+.hero-stat-header h2 { color: var(--hero-accent); font-size: 19px; line-height: 1.15; overflow-wrap: anywhere; }
+.hero-stat-header p { color: #d0c8bf; font-size: 11px; }
+.hero-stat-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.hero-stat-table th, .hero-stat-table td { padding: 5px 3px; border-bottom: 1px solid #3b3d43; }
+.hero-stat-table thead th { font-size: 10px; color: #cdc6bd; }
+.hero-stat-table th { text-align: left; }
+.hero-stat-table td, .hero-stat-table th:not(:first-child) { text-align: right; white-space: nowrap; }
+.hero-stat-table td { color: #f1d6a5; font-weight: 700; font-size: 12px; }
+.hero-stat-table th span, .hero-stat-skill h3 { display: flex; align-items: center; gap: 5px; }
+.hero-stat-table th svg { flex: none; color: var(--hero-accent); }
+.hero-stat-table td svg { display: inline-block; vertical-align: -1px; margin-right: 3px; }
+.hero-stat-sheet [data-locked=true] { opacity: .73; }
+.hero-stat-caption { color: #c9c5c2; font-size: 11px; margin: 4px 3px 7px; }
+.hero-stat-skill { padding: 7px 8px; background: #2c2d32; border: 1px solid #484a50; border-radius: 7px; }
+.hero-stat-skill h3, .hero-stat-subtitle { color: #f3dba9; font-weight: 700; }
+.hero-stat-skill p, .hero-stat-stage p { font-size: 12px; color: #e2dcd6; }
+.hero-stat-subtitle { margin: 8px 2px 3px; }
+.hero-stat-stages { margin: 0; padding: 0; list-style: none; }
+.hero-stat-stage { padding: 5px 3px; border-top: 1px solid #3b3d43; }
+.hero-stat-stage > div { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+.hero-stat-stage > div span { display: flex; align-items: center; gap: 3px; white-space: nowrap; color: #f2d6a2; font-size: 11px; }
+.hero-stat-stage svg, .hero-stat-skill svg { flex: none; }
+.hero-stat-stage p { margin-top: 1px; }

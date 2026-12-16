@@ -16,6 +16,12 @@ const RANK_XP = [0, 12, 36, 80, 150, 245, 550, 1100, 2300] as const;
 const RANK_SHARDS = [10, 20, 40, 80, 150, 250, 400, 600] as const;
 export const MAX_HERO_RANK = RANK_XP.length;
 export const SPEC_RANK = 3;
+const ASCENSION_MAX = { sun: 4, courage: 10 } as const;
+export const ascensionRank = (kind: keyof typeof ASCENSION_MAX, step = 1) =>
+  kind === 'sun' ? MAX_HERO_RANK : Math.min(MAX_HERO_RANK, SPEC_RANK + Math.floor((step - 1) / 2));
+export function maxHeroBuild(id: HeroId): HeroBuild {
+  return { id, level: HERO_MAX_LEVEL, rank: MAX_HERO_RANK, ...ASCENSION_MAX, spec: null };
+}
 const MAX_HERO_XP = RANK_XP[MAX_HERO_RANK - 1];
 const SHARD_CAP = 9999;
 export const STARTER: HeroBuild = { id: 'atreus', rank: 1, level: 1, spec: null };
@@ -159,7 +165,7 @@ export const heroNeedsShards = (p: Profile, id: HeroId) => {
 };
 export function ascensionRecipe(p: Profile, id: HeroId, kind: 'sun' | 'courage') {
   const r = heroProgress(p, id), step = (r[kind] ?? 0) + 1;
-  return { step, max: kind === 'sun' ? 4 : 10, rank: kind === 'sun' ? 9 : Math.min(9, 3 + Math.floor((step - 1) / 2)), coins: step * (kind === 'sun' ? 2500 : 320), shards: step * (kind === 'sun' ? 40 : 5) };
+  return { step, max: ASCENSION_MAX[kind], rank: ascensionRank(kind, step), coins: step * (kind === 'sun' ? 2500 : 320), shards: step * (kind === 'sun' ? 40 : 5) };
 }
 export function ascendHero(p: Profile, id: HeroId, kind: 'sun' | 'courage') {
   const r = heroProgress(p, id), recipe = ascensionRecipe(p, id, kind);
@@ -205,6 +211,26 @@ const DESCRIPTIONS: Record<string,string> = {
  focus:'Пятый залп наносит дополнительный урон.', poison:'Попадания отравляют врага.', fire:'Попадания поджигают врага.', bolt:'Попадания вызывают цепную молнию.', rage:'Чем меньше здоровья, тем сильнее выстрелы.', cat:'Вызывает призрачного кота для усиленного удара.', vine:'Лоза отравляет и замедляет цель.', charm:'Тёмная метка и ослабляющее замедление.', holy:'Стрелы выпускают боковые лучи света.', frost:'Стрелы замораживают врагов.', clone:'Периодически выпускает дополнительный выстрел двойника.', elements:'Последовательно применяет яд, огонь, мороз и молнию.', shadow:'Чередует теневую форму с усилением и обычную форму.', soul:'Победы над врагами восстанавливают здоровье и усиливают урон до конца комнаты.', revive:'Один раз за поход возвращается к жизни с 30% здоровья.', dance:'Попадания танцующего двойника замедляют врагов.', ice:'Периодически вызывает ледяную волну вокруг цели.', blade:'С мечом или клинком выпускает усиленные летящие удары.', ward:'Совиный щит последовательно отражает три удара в комнате.', double:'Каждый третий залп выпускает вторую стрелу.', flare:'Вспышка наносит урон соседям и выпускает лучи света.', barrage:'Периодически выпускает град стрел; при низком здоровье стрел больше.', bubble:'Каждые 15 с на 2 с блокирует урон; вне пузыря атака выше.', growth:'Урон повышается с каждой комнатой этажа.', thunder:'Гром поражает несколько целей, оглушая обычных врагов.', meteor:'Метеор поражает врагов вокруг цели и немного лечит героя.', staff:'Посох бьёт цель и ближайших врагов.', dragon:'Луи поражает и поджигает цель и ближайшего врага.', storm:'Гнев Олимпа усиливает молнию и цепной урон.', strike:'После перебежки усиливает следующую стрелу.', bulwark:'После перебежки снижает следующий входящий урон.', evade:'Уклоняется от периодических попаданий и усиливает ответный залп.',
 };
 export const heroEffect = (build: HeroBuild) => DESCRIPTIONS[HEROES[build.id].kind];
+const STRENGTH_RANK = .075, STRENGTH_POWER = .22, STRENGTH_COURAGE = .025;
+const VOLLEY_SKILLS = ['focus', 'cat', 'dance', 'blade'];
+const EXTRA_SKILLS = ['barrage', 'clone'];
+const PULSES: Record<string, [number, number]> = { ice:[2,.40], flare:[2,.55], thunder:[3,.56], meteor:[3,.78], staff:[3,.9], dragon:[2,.72], storm:[3,.85], vine:[1,.25], charm:[1,.25], dance:[1,.28] };
+export const heroAbilityCadence = (build: HeroBuild) => build.spec === 'tempo' ? 3 : HEROES[build.id].kind === 'focus' ? 5 : 4;
+export const heroAbilityStrength = (build: HeroBuild) => 1 + (build.rank - 1) * STRENGTH_RANK + (build.spec === 'power' ? STRENGTH_POWER : 0) + (build.courage ?? 0) * STRENGTH_COURAGE;
+export const heroAbilityScales = (id: HeroId) => {
+  const { kind } = HEROES[id];
+  return VOLLEY_SKILLS.includes(kind) || !!PULSES[kind] || ['strike', 'rage', 'growth', 'shadow', 'bubble', 'soul', 'bulwark', 'evade'].includes(kind);
+};
+export function heroSpecEffect(build: HeroBuild, spec: HeroSpec) {
+  const { kind } = HEROES[build.id];
+  if (spec === 'power') {
+    return heroAbilityScales(build.id) ? `+${Math.round(100 * STRENGTH_POWER)}% к базовой силе эффектов навыка.` : 'Не меняет эффекты этого навыка.';
+  }
+  const volley = VOLLEY_SKILLS.includes(kind) || EXTRA_SKILLS.includes(kind);
+  const hit = !!PULSES[kind];
+  if (!volley && !hit) return 'Не меняет частоту этого навыка.';
+  return `Срабатывание ${volley && hit ? 'по залпам и попаданиям' : volley ? 'по залпам' : 'по попаданиям'} чаще: каждые ${heroAbilityCadence({ ...build, spec })} вместо ${heroAbilityCadence({ ...build, spec: null })}.`;
+}
 export class HeroAbility {
   readonly kind: string;
   private time = 0;
@@ -220,13 +246,13 @@ export class HeroAbility {
   tick(dt: number) { this.time += dt; this.flash = Math.max(0, this.flash - dt); }
   walk(distance: number) { this.steps = Math.min(3, this.steps + distance); }
   get meter() { return { charge: this.kind === 'strike' || this.kind === 'bulwark' ? this.steps / 3 : this.shots % this.cadence / this.cadence, active: this.flash > 0 }; }
-  private get cadence() { return this.build.spec === 'tempo' ? 3 : this.kind === 'focus' ? 5 : 4; }
-  private get strength() { return 1 + (this.build.rank - 1) * .075 + (this.build.spec === 'power' ? .22 : 0) + (this.build.courage ?? 0) * .025; }
+  private get cadence() { return heroAbilityCadence(this.build); }
+  private get strength() { return heroAbilityStrength(this.build); }
   volley() {
     this.shots++;
     const strike = this.kind === 'strike' && this.steps >= 3;
     if (strike) this.steps = 0;
-    if (strike || ['focus','cat','dance','blade'].includes(this.kind) && this.shots % this.cadence === 0) { this.flash = .55; return Math.round((strike ? 90 : this.kind === 'focus' ? 32 : 62) * this.strength); }
+    if (strike || VOLLEY_SKILLS.includes(this.kind) && this.shots % this.cadence === 0) { this.flash = .55; return Math.round((strike ? 90 : this.kind === 'focus' ? 32 : 62) * this.strength); }
     return 0;
   }
   hit(_target: number) { return 0; }
@@ -246,7 +272,7 @@ export class HeroAbility {
   }
   pulse() {
     if (!this.hits || this.hits % this.cadence) return null;
-    const value = ({ ice:[2,.40], flare:[2,.55], thunder:[3,.56], meteor:[3,.78], staff:[3,.9], dragon:[2,.72], storm:[3,.85], vine:[1,.25], charm:[1,.25], dance:[1,.28] } as Record<string,number[]>)[this.kind];
+    const value = PULSES[this.kind];
     if (!value) return null;
     this.flash = .55;
     return { limit:value[0], power:value[1] * this.strength, slow:['ice','thunder','vine','charm','dance'].includes(this.kind), heal:this.kind === 'meteor' ? .035 : 0 };
