@@ -395,19 +395,6 @@ test('Мастерство ограничено порогом текущего 
   assert.equal(roster.awardHeroMastery(p, 'marksman', 'boss', 10), 0);
 });
 
-test('На 10-м этаже поздние ранги книг закрыты без списания', () => {
-  const p = newProfile();
-  Object.assign(p, { maxHorizon: 10, coins: 5000, pages: 200 });
-  p.books.mark.rank = 3;
-  const before = JSON.stringify(p);
-  assert.match(game.bookUpgrade(p, 'mark'), /13/);
-  assert.equal(JSON.stringify(p), before);
-  p.books.mark.rank = 5; p.books.mark.notches = 2;
-  const q = restore(p);
-  assert.deepEqual(q.books.mark, p.books.mark);
-  assert.match(game.notch(q, 'mark'), /42/);
-});
-
 test('Выбор усилений детерминирован, предлагает атаку и защиту и не повторяет взятое', () => {
   const taken = new Set(['hide', 'eye']);
   for (let i = 0; i < 200; i++) {
@@ -777,6 +764,24 @@ test('Развилка сохраняет прежние версии и бро�
   assert.ok(results[3] / 6000 > 0.023 && results[3] / 6000 < 0.037);
 });
 
+test('При выпадении добычи в бою создаются иконки без текста монет и опыта', async () => {
+  const { RELICS, RELIC_RARITIES } = await relicModule;
+  const mob = enemy('salt', 3, 4);
+  const { eng } = arena(mob, 6, 12);
+  const relic = RELICS[0];
+  eng.drops = []; eng.fx = [];
+  eng.dropQueue = [{ coins: 12, xp: 7, gear: [{ base: 'bow', q: 2 }, { base: 'bear_ring', q: 1 }], relic: { id: relic.id, amount: 2 } }];
+  eng.spawnDrops(mob);
+  assert.deepEqual(eng.fx, []);
+  assert.deepEqual(eng.drops.map(({ art }) => art), [
+    { kind: 'gear', base: 'bow', q: 2 }, { kind: 'gear', base: 'bear_ring', q: 1 },
+    { kind: 'relic', icon: relic.icon, color: RELIC_RARITIES[relic.tier].color },
+  ]);
+  assert.equal(new Set(eng.drops.map(({ x }) => x)).size, 3);
+  eng.dropQueue = [{ coins: 2, xp: 3 }]; eng.spawnDrops(mob);
+  assert.equal(eng.drops.length, 3); assert.deepEqual(eng.fx, []);
+});
+
 test('Развилка вызывает подкрепление до зачистки и даёт время уйти из обвала', () => {
   const { eng, hits } = arena({ ...enemy('watcher', 3, 4), elite: true }, 6, 12);
   Object.assign(eng, { spec: makeRoom(6, 1), waveIdx: 1, junctionClock: 0, pulseClock: 4, fx: [], hazards: [], sound: false });
@@ -820,11 +825,11 @@ test('Бронтар движется, заставляет покинуть п�
 
 test('Открытия сохраняются, но уведомления о талантах и уровнях удаляются', () => {
   const p = restore(newProfile()); p.maxHorizon = 12; const b = milestones(p);
-  p.maxHorizon = 13; p.level = 2; p.flags.forge = true; p.books.mark.rank = 1;
-  assert.deepEqual(collectNotices(p, b).map((n) => n.key), ['forge', 'atlas', 'book:mark']);
+  p.maxHorizon = 13; p.level = 2; p.flags.forge = true;
+  assert.deepEqual(collectNotices(p, b).map((n) => n.key), ['forge', 'atlas']);
   const prior = milestones(p); p.level = 3; assert.deepEqual(collectNotices(p, prior), []);
-  p.notices.push({ key: 'level:2' }, { key: 'talent:str' });
-  assert.deepEqual(restore(p).notices.map((n) => n.key), ['forge', 'atlas', 'book:mark']);
+  p.notices.push({ key: 'level:2' }, { key: 'talent:str' }, { key: 'book:mark' });
+  assert.deepEqual(restore(p).notices.map((n) => n.key), ['forge', 'atlas']);
   assert.deepEqual(collectNotices(p, milestones(p)), []);
 });
 
@@ -858,8 +863,9 @@ test('Опыт идёт только видам из сохранённого к
   assert.ok(!Object.hasOwn(boss.r, 'ore'));
 });
 
-test('Миграция один раз компенсирует материалы и сохраняет страницы, вещи и ожидающую награду', () => {
+test('Миграция один раз компенсирует материалы включая страницы, и сохраняет ожидающую добычу', () => {
   const p = newProfile(); p.pages = 8; p.rng = 123;
+  p.books = { mark: { rank: 3 } }; p.school = 'mark'; p.flags.firstBook = true;
   delete p.gearProgressVersion;
   p.gearProgress = { [p.items[0].base]: { level: 2, xp: 120 } };
   p.items[0].epic = 'guard'; p.items[0].cond = true;
@@ -867,23 +873,28 @@ test('Миграция один раз компенсирует материал
   Object.assign(p.items[0], { sharp: 3, dust: 12 });
   const pending = rollRoom(p, 'boss', 1, 9, 'salt');
   pending.r = { ...emptyReward(), ore: 4, pages: 1, horns: 1, dust: 2, scrolls: 1 };
+  pending.eff.learn = 'mark'; pending.eff.firstBook = true;
+  pending.r.notes = ['Навык «Серия» изучен'];
   pending.vis = [{ coins: 0, ore: 4, xp: 75, extra: 'mat' }, { xp: 0, coins: 0, extra: 'page' }];
   const deferred = rollRoom(p, 'normal', 1, 1, 'salt');
   deferred.r = { ...emptyReward(), dust: 1, seals: 1 };
   Object.assign(p, { ore: 2, dust: 1, scrolls: 2, seals: 1, horns: 1, leaves: 2, tongues: 3, blueprints: ['salt'], notices: [{ key: 'blueprint:salt' }],
-    run: { route: 'ricochet', roll: pending, pending: [{ node: 1, roll: deferred }], total: { ...emptyReward(), horns: 2, dust: 4 } } });
+    run: { route: 'ricochet', schoolBuild: { id: 'mark', power: 50 }, roll: pending, pending: [{ node: 1, roll: deferred }], total: { ...emptyReward(), horns: 2, dust: 4 } } });
   const q = restore(p);
-  assert.deepEqual([q.coins, q.pages], [575, 8]);
+  assert.deepEqual(q.coins, 655);
   assert.deepEqual(q.items[0], item);
   assert.deepEqual(q.notices, []);
   assert.ok(!('horns' in q) && !('blueprints' in q));
-  assert.deepEqual([q.run.roll.r.coins, q.run.roll.r.pages], [200, 1]);
+  assert.deepEqual(q.run.roll.r.coins, 210);
   assert.equal(q.run.roll.vis[0].extra, undefined);
-  assert.equal(q.run.roll.vis[1].extra, 'page');
+  assert.equal(q.run.roll.vis[1].extra, undefined);
+  assert.ok(!('schoolBuild' in q.run) && !('school' in q) && !('books' in q));
+  assert.ok(!('firstBook' in q.flags) && !('learn' in q.run.roll.eff));
+  assert.deepEqual(q.run.roll.r.notes, []);
   assert.equal(q.run.pending[0].roll.r.coins, 155);
   assert.deepEqual(game.gearProgress(q, item.base), { level: 12, xp: 252 });
   for (const obj of [q, q.run.roll.r, q.run.pending[0].roll.r, q.run.total])
-    for (const key of ['dust', 'scrolls', 'seals', 'ore']) assert.ok(!Object.hasOwn(obj, key));
+    for (const key of ['dust', 'scrolls', 'seals', 'ore', 'pages']) assert.ok(!Object.hasOwn(obj, key));
   let raw = JSON.stringify(p);
   const storage = globalThis.localStorage;
   globalThis.localStorage = { getItem: () => raw, setItem: (_, value) => { raw = value; } };
@@ -900,7 +911,7 @@ test('Миграция один раз компенсирует материал
   assert.deepEqual(restore(q), q);
   commitRoom(q, q.run.roll, q.activeHero);
   commitRoom(q, q.run.roll, q.activeHero);
-  assert.deepEqual([q.coins, q.pages], [775, 9]);
+  assert.deepEqual(q.coins, 865);
 });
 
 test('Боссы не выдают легендарные вещи на любом этаже и сложности', () => {
@@ -913,7 +924,7 @@ test('Боссы не выдают легендарные вещи на любо
         assert.ok(Math.abs(r.coins - expected.coins) < 1);
         assert.ok(r.items.length >= 1 && r.items.length <= 2);
         assert.ok(r.items.every((item) => item.q <= 3));
-        assert.ok(vis[0].item <= 3);
+        assert.deepEqual(vis[0].gear, r.items.map(({ base, q }) => ({ base, q })));
       }
     }
   }
@@ -927,13 +938,13 @@ test('Старый поход теряет только невыданный т�
   p.items.push(owned);
   boss.r.items.push({ ...owned, id: 'pending-trophy' });
   boss.r.notes.push('Именной трофей: Рог-оберег!');
-  boss.vis[0].item = 4; boss.eff.pity = 'hit';
+  delete boss.vis[0].gear; boss.vis[0].item = 4; boss.eff.pity = 'hit';
   Object.assign(p, { pity: 23, contract: 'wall', cProg: {}, records: 1, patterns: [], run: { h: 1, node: 9, roll: boss, total: emptyReward() } });
   const q = restore(p);
   assert.ok(['pity', 'contract', 'cProg', 'records', 'patterns'].every((key) => !(key in q)));
   assert.deepEqual(q.items.at(-1), owned);
   assert.deepEqual(q.run.roll.r.items, [retained]);
-  assert.equal(q.run.roll.vis[0].item, retained.q);
+  assert.deepEqual(q.run.roll.vis[0].gear, [{ base: retained.base, q: retained.q }]);
   assert.ok(!('pity' in q.run.roll.eff));
   const reward = game.finishFloor(q, q.run.roll, 1, q.activeHero, 1);
   assert.deepEqual(reward.items, [retained]);
@@ -1175,7 +1186,6 @@ test('Старое сохранение сохраняет обычные эта
 test('Награды босса возрастают со сложностью', () => {
   const routes = ['standard', 'heroic', 'epic'];
   const p = newProfile();
-  p.flags.firstBook = true;
   game.bindRng(p);
   for (const depth of [1, 10, 25, 45, 99]) {
     const rolls = routes.map((route) => rollRoom(p, 'boss', 1, 9, game.biomeOf(depth), false, depth, route));
@@ -1411,7 +1421,7 @@ test('Добыча плавно растёт на этажах 1–99 на вс�
 
 test('Средняя добыча босса соответствует предпросмотру на ранних, средних и поздних этажах', () => {
   for (const depth of [1, 12, 30, 60, 99]) {
-    const p = newProfile(); p.rng = 4242; p.flags.firstBook = true; game.bindRng(p);
+    const p = newProfile(); p.rng = 4242; game.bindRng(p);
     const expected = game.floorLoot(depth).boss;
     const n = 3000;
     const total = { coins: 0, gear: 0, epics: 0 };

@@ -1,5 +1,5 @@
 import { HEROES, HERO_IDS, heroProgress, MAX_HERO_RANK, rankGoal, rankShardCost } from './heroes';
-import { BIOMES, biomeOf, engravingsOpen, isAtlas, lawsOf, LAWS, SCHOOL_IDS, SCHOOLS, SKINS, skinFeatOk, type Profile } from './model';
+import { BIOMES, biomeOf, engravingsOpen, isAtlas, lawsOf, LAWS, SKINS, skinFeatOk, type Profile } from './model';
 
 export type Notice = NonNullable<Profile['notices']>[number];
 
@@ -14,7 +14,6 @@ export function milestones(p: Profile): Notice[] {
     const first = law === 'bell' ? 4 : 7;
     if (p.maxHorizon >= first && lawsOf(first).includes(law)) add(`law:${law}`, LAWS[law].name, LAWS[law].desc, 'run');
   }
-  for (const school of SCHOOL_IDS) if (p.books[school].rank > 0) add(`book:${school}`, `Изучен навык «${SCHOOLS[school].name}»`, 'Выбери или улучши его на вкладке «Навыки».', 'school');
   for (const [biome, info] of Object.entries(BIOMES)) {
     if (p.flags[info.seen]) add(`training:${biome}`, `Тренировка: ${info.boss}`, 'Бой без потери ресурсов доступен в «Монстрах».', 'bestiary');
   }

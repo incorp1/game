@@ -97,29 +97,7 @@ function recordRouteClear(p: Profile, route: RunRoute, depth: number) {
     if (p.horizon === depth) p.horizon = p.maxHorizon;
   }
 }
-export interface RunSave { gearBases?: string[]; angelUsed?: boolean; weaponProgress?: { swordHits: number; painCrit: number }; combatVersion?: 2; pending?: PendingRoom[]; inv?: number; schoolBuild?: { id: School; power: number; branch: string | null }; hero?: HeroBuild; heroFocus?: HeroId; junction?: 'elite' | 'rest'; route?: RunRoute; seed?: number; h: number; node: number; cleared: boolean; perks: string[]; hp: number; max: number; flask?: number; potionRegen?: { left: number; rate: number }[]; roll: Roll | null; total: Reward }
-
-export type School = 'mark' | 'echo' | 'watch';
-export const SCHOOL_IDS: School[] = ['mark', 'echo', 'watch'];
-export interface Book { rank: number; branch: string | null; notches: number }
-export const SCHOOLS: Record<School, { name: string; desc: (v: number) => string; notch: string; branches: [string, string, string][] }> = {
-  mark: {
-    name: 'Серия', notch: '+4 п. п. к урону срабатывания', desc: (v) => `Каждое 4-е прямое попадание по цели: дополнительный урон ${v}% от силы атаки.`,
-    branches: [['hunt', 'Охота', 'Бонус каждый 3-й удар; промах сбрасывает.'], ['trail', 'След', 'Счётчик переходит на соседа после убийства.']],
-  },
-  echo: {
-    name: 'Цепная молния', notch: '+5 п. п. к урону молнии', desc: (v) => `Раз в 2,4 с прямое попадание бьёт до двух соседей: ${v}% ATK первому и половина второму.`,
-    branches: [['arc', 'Дуга', 'Третий сосед получает 35% урона молнии.'], ['fork', 'Камертон', 'Без соседей цель получает 55% урона молнии.']],
-  },
-  watch: {
-    name: 'Щит', notch: '+2 к прочности', desc: (v) => `Остановись после 1,5 клетки движения: щит ${v} на 2 с. Перезарядка 4 с.`,
-    branches: [['bulwark', 'Оплот', 'Щит на 35% прочнее, но движение его снимает.'], ['step', 'Дозорный шаг', 'Щит держится 3 с, даже при отходе.']],
-  },
-};
-export function schoolPower(p: Profile, s: School) {
-  const b = p.books[s]; const r = Math.max(0, b.rank - 1);
-  return s === 'mark' ? 48 + 5 * r + 4 * b.notches : s === 'echo' ? 82 + 8 * r + 5 * b.notches : 15 + 3 * r + 2 * b.notches;
-}
+export interface RunSave { gearBases?: string[]; angelUsed?: boolean; weaponProgress?: { swordHits: number; painCrit: number }; combatVersion?: 2; pending?: PendingRoom[]; inv?: number; hero?: HeroBuild; heroFocus?: HeroId; junction?: 'elite' | 'rest'; route?: RunRoute; seed?: number; h: number; node: number; cleared: boolean; perks: string[]; hp: number; max: number; flask?: number; potionRegen?: { left: number; rate: number }[]; roll: Roll | null; total: Reward }
 
 import { grantRelicDrop, normalizeRelics, relicBonuses, relicFraction, rollRelicDrop, type RelicBonuses, type RelicDrop, type RelicState } from './relics';
 
@@ -132,19 +110,18 @@ export interface Profile extends RelicState {
   heroChestMisses?: Partial<Record<HeroId, number>>;
   gearProgressVersion?: 2;
   gearProgress?: Record<string, GearProgress>;
-  coins: number; pages: number; specialStones: number;
+  coins: number; specialStones: number;
   maxHorizon: number;
   items: Item[]; equip: Record<EquipSlot, string | null>; nextId: number;
-  horizon: number; bookRank?: number; branch?: string | null; notches?: number;
+  horizon: number;
   route: Route;
   routeClears: Record<Route, number[]>;
   shake: boolean; sound: boolean; chestAnimation: boolean;
   run?: RunSave | null; lastEnc?: string; trail: string; cosmetics: string[];
-  books: Record<School, Book>; school: School;
-  flags: { gift: boolean; forge: boolean; firstBook: boolean; seenBull: boolean; seenMother?: boolean; seenBell?: boolean };
+  flags: { gift: boolean; forge: boolean; seenBull: boolean; seenMother?: boolean; seenBell?: boolean };
   stats: { runs: number; wins: number; bossKills: number; kills?: number };
   lastLesson: string;
-  notices?: { key: string; title: string; detail: string; tab?: 'run' | 'forge' | 'school' | 'hero' | 'bestiary' | 'shop' }[];
+  notices?: { key: string; title: string; detail: string; tab?: 'run' | 'forge' | 'hero' | 'bestiary' | 'shop' }[];
 }
 
 export const MAX_LEVEL = 30;
@@ -186,14 +163,12 @@ function mkItem(p: Profile, base: string, q: number, props: PropKey[] = []): Ite
 export function newProfile(): Profile {
   const p: Profile = {
     v: 1, activeHero: STARTER.id, level: 1, xp: 0, mastery: 0, attr: { str: 0, vit: 0, dex: 0, guard: 0, aim: 0, reach: 0, accuracy: 0, dodge: 0, impact: 0 },
-    coins: 0, gearProgressVersion: 2, pages: 0, specialStones: 0, maxHorizon: 1,
+    coins: 0, gearProgressVersion: 2, specialStones: 0, maxHorizon: 1,
     items: [], equip: { weapon: null, armor: null, bracelet: null, ring: null, ring2: null, amulet: null }, nextId: 1,
     horizon: 1,
     route: 'standard', routeClears: { standard: [], heroic: [], epic: [] },
     shake: true, sound: true, chestAnimation: true, trail: '#ece6da', cosmetics: [], run: null,
-    books: { mark: { rank: 0, branch: null, notches: 0 }, echo: { rank: 0, branch: null, notches: 0 }, watch: { rank: 0, branch: null, notches: 0 } },
-    school: 'mark',
-    flags: { gift: false, forge: false, firstBook: false, seenBull: false },
+    flags: { gift: false, forge: false, seenBull: false },
     stats: { runs: 0, wins: 0, bossKills: 0 }, lastLesson: '',
   };
   const bow = mkItem(p, 'bow', 0); const jacket = mkItem(p, 'golden_chestplate', 0);
@@ -250,13 +225,15 @@ function migrate(p: Profile): Profile {
   for (const roll of [p.run?.roll, ...(p.run?.pending ?? []).map((room) => room.roll)]) {
     if (!roll || roll.kind !== 'boss') continue;
     roll.r = withoutBossTrophies(roll.r);
-    const top = roll.r.items.reduce<number | undefined>((max, item) => max === undefined ? item.q : Math.max(max, item.q), undefined);
-    roll.vis = roll.vis.map((drop) => (drop.item ?? 0) >= 4 ? { ...drop, item: top } : drop);
     delete (roll.eff as Roll['eff'] & { pity?: unknown }).pity;
   }
   migrateEquipment(p);
   migrateGearProgress(p);
   const obsolete = p as Profile & LegacyMaterials & { blueprints?: unknown; legendTarget?: unknown; ore?: number; dust?: number; scrolls?: number; seals?: number; sharpFails?: unknown };
+  const oldSkills = p as Profile & { pages?: number; books?: unknown; school?: unknown; bookRank?: unknown; branch?: unknown; notches?: unknown };
+  p.coins += pageCompensation(oldSkills.pages);
+  delete oldSkills.pages; delete oldSkills.books; delete oldSkills.school;
+  delete oldSkills.bookRank; delete oldSkills.branch; delete oldSkills.notches;
   const compensation = legacyMaterialCount(obsolete);
   p.coins += (gearInteger(obsolete.ore, Number.MAX_SAFE_INTEGER / 10) + compensation * 4) * 10;
   delete obsolete.ore;
@@ -269,19 +246,23 @@ function migrate(p: Profile): Profile {
     const routeMaterials = roll.kind === 'boss' && legacyMaterialCount(old) > 0
       ? p.run?.route === 'siege' ? 2 : p.run?.route === 'ricochet' ? 1 : 0 : 0;
     roll.r = convertLegacyReward(old, routeMaterials);
-    roll.vis = (roll.vis ?? []).map((drop: DropVis & { ore?: number }) => {
-      const { extra, ...remaining } = drop;
-      delete remaining.ore;
-      return extra === 'page' || extra === 'potion' ? { ...remaining, extra } : remaining;
+    const legacyGear = [...roll.r.items];
+    roll.vis = (roll.vis ?? []).map((drop, index) => {
+      const { item, extra, ore, gear, ...remaining } = drop as DropVis & { item?: number; extra?: unknown; ore?: number };
+      const matching = item === undefined ? -1 : legacyGear.findIndex(({ q }) => q === item);
+      const items = gear ?? (roll.kind === 'boss' && index === 0 ? legacyGear : matching >= 0 ? legacyGear.splice(matching, 1) : []);
+      return items.length ? { ...remaining, gear: items.map(({ base, q }) => ({ base, q })) } : remaining;
     });
+    const effects = (roll.eff ??= {}) as Roll['eff'] & { firstBook?: unknown; learn?: unknown };
+    delete effects.firstBook; delete effects.learn;
   }
   if (p.run?.total) p.run.total = convertLegacyReward(p.run.total);
-  p.notices = p.notices?.filter(({ key }) => !key.startsWith('blueprint:') && !key.startsWith('level:') && !key.startsWith('talent:'));
+  p.notices = p.notices?.filter(({ key }) => !key.startsWith('blueprint:') && !key.startsWith('level:') && !key.startsWith('talent:') && !key.startsWith('book:'));
   const legacy = p as Profile & { bowStyle?: unknown; takePotion?: unknown; potions?: unknown; respecs?: unknown };
   delete legacy.bowStyle; delete legacy.takePotion; delete legacy.potions; delete legacy.respecs;
   if (p.run) {
-    const oldRun = p.run as RunSave & { flaskUsed?: unknown; wallKills?: unknown };
-    delete oldRun.flask; delete oldRun.flaskUsed; delete oldRun.wallKills;
+    const oldRun = p.run as RunSave & { schoolBuild?: unknown; flaskUsed?: unknown; wallKills?: unknown };
+    delete oldRun.schoolBuild; delete oldRun.flask; delete oldRun.flaskUsed; delete oldRun.wallKills;
     if (p.run.potionRegen !== undefined) p.run.potionRegen = Array.isArray(p.run.potionRegen)
       ? p.run.potionRegen.filter((effect) => effect && Number.isFinite(effect.left) && effect.left > 0 && effect.left <= 5 && Number.isFinite(effect.rate) && effect.rate > 0)
       : [];
@@ -293,6 +274,7 @@ function migrate(p: Profile): Profile {
     return [id, Number.isFinite(level) ? Math.max(0, Math.min(TALENTS[id].max, Math.floor(level))) : 0];
   })) as Profile['attr'];
   p.maxHorizon = Math.max(p.maxHorizon || 1, p.horizon); p.flags = { ...d.flags, ...p.flags };
+  delete (p.flags as Profile['flags'] & { firstBook?: unknown }).firstBook;
   const savedClears = p.routeClears;
   const cleanFloors = (values: unknown): number[] => Array.isArray(values)
     ? [...new Set(values.filter((n): n is number => Number.isInteger(n) && n >= 1 && n <= Math.min(p.maxHorizon, MAX_OPEN_HORIZON)))] : [];
@@ -303,11 +285,6 @@ function migrate(p: Profile): Profile {
   if (!routeUnlocked(p, p.route, p.horizon)) p.route = 'standard';
   if (p.run && !['standard', 'heroic', 'epic', 'ricochet', 'siege'].includes(p.run.route ?? 'standard')) p.run.route = 'standard';
 
-  if (!p.books || !p.books.mark) {
-    p.books = d.books; p.books.mark = { rank: p.bookRank ?? 0, branch: p.branch ?? null, notches: p.notches ?? 0 };
-  }
-  for (const s of SCHOOL_IDS) p.books[s] = { ...d.books[s], ...p.books[s] };
-  delete p.bookRank; delete p.branch; delete p.notches;
   migrateHeroes(p);
   if (p.legendaryChestMisses !== undefined || p.heroChestMisses) {
     p.legendaryChestMisses = chestMisses(p);
@@ -340,11 +317,12 @@ type RemovedResources = { dust?: number; scrolls?: number; seals?: number };
 function obsoleteCoins(old: RemovedResources) {
   return gearInteger(old.dust, 1e9) * 5 + gearInteger(old.scrolls, 1e9) * 50 + gearInteger(old.seals, 1e9) * 150;
 }
-function convertLegacyReward(r: Reward & LegacyMaterials & RemovedResources & { ore?: number; gearXp?: unknown }, extra = 0): Reward {
+const pageCompensation = (pages: unknown) => gearInteger(pages, 1e9) * 10;
+function convertLegacyReward(r: Reward & LegacyMaterials & RemovedResources & { ore?: number; pages?: number; gearXp?: unknown }, extra = 0): Reward {
   const count = legacyMaterialCount(r) + extra;
-  const reward = { ...r, notes: (r.notes ?? []).map((note) => note.replace('Открыты кузница и разбор', 'Открыта кузница')), coins: r.coins + (gearInteger(r.ore, Number.MAX_SAFE_INTEGER / 10) + count * 4) * 10 + obsoleteCoins(r) + count * 10 };
+  const reward = { ...r, notes: (r.notes ?? []).filter((note) => !/^(Навык «|Повторная книга «)/.test(note)).map((note) => note.replace('Открыты кузница и разбор', 'Открыта кузница')), coins: r.coins + (gearInteger(r.ore, Number.MAX_SAFE_INTEGER / 10) + count * 4) * 10 + obsoleteCoins(r) + count * 10 + pageCompensation(r.pages) };
   delete reward.dust; delete reward.scrolls; delete reward.seals; delete reward.gearXp;
-  delete reward.ore;
+  delete reward.ore; delete reward.pages;
   delete reward.horns; delete reward.leaves; delete reward.tongues;
   return reward;
 }
@@ -580,14 +558,14 @@ export function genItem(p: Profile, row: keyof typeof QROWS, quality = rollQ(row
 }
 
 export interface Reward {
-  coins: number; pages: number;
+  coins: number;
   relicDrops?: RelicDrop[];
   xp: number; items: Item[]; notes: string[]; heroXp?: number; heroShards?: number; shardHero?: HeroId;
 }
-export const emptyReward = (): Reward => ({ coins: 0, pages: 0, xp: 0, items: [], notes: [] });
+export const emptyReward = (): Reward => ({ coins: 0, xp: 0, items: [], notes: [] });
 export function mergeReward(a: Reward, b: Reward): Reward {
   return {
-    coins: a.coins + b.coins, pages: a.pages + b.pages,
+    coins: a.coins + b.coins,
     xp: a.xp + b.xp,
     heroXp: (a.heroXp ?? 0) + (b.heroXp ?? 0),
     heroShards: (a.heroShards ?? 0) + (b.heroShards ?? 0), shardHero: b.shardHero ?? a.shardHero,
@@ -597,10 +575,10 @@ export function mergeReward(a: Reward, b: Reward): Reward {
 }
 
 /** Что видно на полу после смерти конкретного врага. */
-export interface DropVis { relic?: RelicDrop; coins: number; xp: number; item?: number; extra?: 'page' | 'potion' }
+export interface DropVis { relic?: RelicDrop; coins: number; xp: number; gear?: Pick<Item, 'base' | 'q'>[] }
 export interface Roll {
   enc: string; r: Reward; vis: DropVis[]; biome: Biome; kind: 'fight' | 'elite' | 'boss'; shardRoll?: number; challenge?: true; challengeVersion?: 2;
-  eff: { gift?: boolean; forge?: boolean; firstBook?: boolean; learn?: School };
+  eff: { gift?: boolean; forge?: boolean; };
 }
 
 /** Предопределяет добычу комнаты на её границе (повторная попытка не перебрасывает). */
@@ -612,10 +590,10 @@ export function floorLoot(depth: number, route: RunRoute = 'standard') {
   const bonus = ROUTE_BOSS_BONUS[route];
   return {
     enemy: { coins: 2 + 5 * t, coinChance: MOB_COIN_CHANCE, gearChance: .02 + .09 * t },
-    elite: { coins: 15 + 31 * t, coinChance: MOB_COIN_CHANCE, gearChance: .25 + .35 * t, pageChance: .25 + .36 * t },
+    elite: { coins: 15 + 31 * t, coinChance: MOB_COIN_CHANCE, gearChance: .25 + .35 * t },
     junction: { coins: 20 + 55 * t, gearChance: .30 + .47 * t, epicChance: .03 + .27 * t },
     boss: { coins: 70 + 230 * t + bonus.coins,
-      pages: 1 + 6 * t + bonus.pages, extraGearChance: .80 * t, bookChance: .10 + .10 * t },
+      extraGearChance: .80 * t },
   };
 }
 
@@ -633,7 +611,7 @@ export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: nu
     const density = Math.min(1, 5 / kills);
     for (let i = 0; i < kills; i++) {
       const d: DropVis = { coins: rnd() < enemy.coinChance * density ? lootAmount(enemy.coins) : 0, xp: killXp(i) }; r.coins += d.coins;
-      if (rnd() < enemy.gearChance * density) { const it = genItem(p, 'enemy', rollQ('enemy', depth)); r.items.push(it); d.item = it.q; }
+      if (rnd() < enemy.gearChance * density) { const it = genItem(p, 'enemy', rollQ('enemy', depth)); r.items.push(it); d.gear = [{ base: it.base, q: it.q }]; }
       vis.push(d);
     }
   } else if (kind === 'elite') {
@@ -641,8 +619,7 @@ export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: nu
       if (challenge) { vis.push({ coins: 0, xp: killXp(i) }); continue; }
       const d: DropVis = { coins: rnd() < elite.coinChance ? lootAmount(elite.coins) : 0, xp: killXp(i) };
       r.coins += d.coins;
-      if (rnd() < elite.gearChance) { const it = genItem(p, 'elite', rollQ('elite', depth)); r.items.push(it); d.item = it.q; }
-      if (rnd() < elite.pageChance) r.pages++;
+      if (rnd() < elite.gearChance) { const it = genItem(p, 'elite', rollQ('elite', depth)); r.items.push(it); d.gear = [{ base: it.base, q: it.q }]; }
       vis.push(d);
     }
     if (challenge) {
@@ -653,26 +630,17 @@ export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: nu
       const item = qualityRoll < gearChance ? genItem(p, 'elite', qualityRoll < epicChance ? 3 : 2) : undefined;
       if (item) r.items.push(item);
       const last = vis[vis.length - 1];
-      if (last) Object.assign(last, { coins, item: item?.q });
+      if (last) Object.assign(last, { coins, gear: item ? [{ base: item.base, q: item.q }] : undefined });
     }
     if (!p.flags.forge && !p.run?.pending?.some(({ roll }) => roll.eff.forge)) { eff.forge = true; r.notes.push('Открыта кузница'); }
   } else {
     r.coins = lootAmount(boss.coins);
-    r.pages = lootAmount(boss.pages);
     const it = genItem(p, 'boss', rollQ('boss', depth)); r.items.push(it);
-    let top = it.q;
     if (boss.extraGearChance > 0 && rnd() < boss.extraGearChance) {
       const extra = genItem(p, 'boss', rollQ('boss', depth));
-      r.items.push(extra); top = Math.max(top, extra.q);
+      r.items.push(extra);
     }
-    let learn: School | null = null;
-    if (!p.flags.firstBook) { eff.firstBook = true; learn = p.school; }
-    else if (rnd() < boss.bookChance) learn = pick(SCHOOL_IDS);
-    if (learn) {
-      if (p.books[learn].rank === 0) { eff.learn = learn; r.notes.push(`Навык «${SCHOOLS[learn].name}» изучен`); }
-      else { r.pages += 3; r.notes.push(`Повторная книга «${SCHOOLS[learn].name}» → 3 страницы`); }
-    }
-    vis.push({ coins: r.coins, xp: r.xp, item: top });
+    vis.push({ coins: r.coins, xp: r.xp, gear: r.items.map(({ base, q }) => ({ base, q })) });
   }
   const enc = `${Date.now().toString(36)}-${Math.floor(rnd() * 1e9).toString(36)}`;
   const difficulty = relicDifficulty(route);
@@ -722,9 +690,8 @@ export function commitRoom(p: Profile, roll: Roll, hero: HeroId, depth = p.horiz
   r.heroXp = awardHeroMastery(p, hero, roll.kind, depth);
   delete r.heroShards; delete r.shardHero;
   if (eff.gift) p.flags.gift = true; if (eff.forge) p.flags.forge = true;
-  if (eff.firstBook) p.flags.firstBook = true; if (eff.learn && p.books[eff.learn].rank === 0) p.books[eff.learn].rank = 1;
   if (roll.kind === 'boss') p.stats.bossKills++;
-  p.coins += r.coins; p.pages += r.pages;
+  p.coins += r.coins;
   if (Array.isArray(r.relicDrops)) for (const drop of r.relicDrops) grantRelicDrop(p, drop);
   p.items.push(...r.items); addXp(p, r.xp);
   return r;
@@ -732,13 +699,12 @@ export function commitRoom(p: Profile, roll: Roll, hero: HeroId, depth = p.horiz
 
 // ——— Мастерская ———
 export type Err = string | null;
-type Cost = { coins?: number; pages?: number };
+type Cost = { coins?: number };
 const pay = (p: Profile, c: Cost): Err => {
   const lack: string[] = [];
   if ((c.coins ?? 0) > p.coins) lack.push('монет');
-  if ((c.pages ?? 0) > p.pages) lack.push('страниц');
   if (lack.length) return `Не хватает: ${lack.join(', ')}`;
-  p.coins -= c.coins ?? 0; p.pages -= c.pages ?? 0;
+  p.coins -= c.coins ?? 0;
   return null;
 };
 
@@ -977,36 +943,4 @@ export function fuseAllItems(p: Profile): number {
   }
   if (steps.length) p.items = p.items.filter(({ id }) => !spent.has(id));
   return steps.length;
-}
-
-
-
-// ——— Школы ———
-export const BOOK_STUDY = { pages: 3, coins: 100 };
-const BOOK_RANKS = [BOOK_STUDY, { floor: 4, pages: 4, coins: 180 }, { floor: 8, pages: 8, coins: 380 },
-  { floor: 13, pages: 14, coins: 720 }, { floor: 19, pages: 22, coins: 1250 }] as const;
-export function bookUpgradeCost(p: Profile, s: School) { return BOOK_RANKS[p.books[s].rank] as { floor?: number; pages: number; coins: number }; }
-export function bookUpgrade(p: Profile, s: School): Err {
-  const b = p.books[s]; if (b.rank === 0) return 'Книга не изучена'; if (b.rank >= 5) return 'Ранг 5 достигнут';
-  const cost = bookUpgradeCost(p, s);
-  if (p.maxHorizon < (cost.floor ?? 1)) return `Ранг ${b.rank + 1} доступен с этажа ${cost.floor}`;
-  const e = pay(p, cost); if (e) return e; b.rank++; return null;
-}
-export function bookBind(p: Profile, s: School): Err {
-  if (p.books[s].rank > 0) return 'Навык уже изучен';
-  const e = pay(p, BOOK_STUDY); if (e) return e;
-  p.books[s].rank = 1; return null;
-}
-export function setBranch(p: Profile, s: School, br: string): Err {
-  if (!SCHOOLS[s].branches.some(([id]) => id === br)) return 'Неизвестная специализация';
-  const b = p.books[s]; if (b.rank < 3) return 'Специализация на ранге 3'; if (b.branch === br) return null;
-  if (b.branch) { const e = pay(p, { pages: 3 }); if (e) return e; }
-  b.branch = br; return null;
-}
-export const NOTCH = [{ floor: 24, pages: 34, coins: 1950 }, { floor: 32, pages: 46, coins: 2850 }, { floor: 42, pages: 62, coins: 4100 }];
-export function notch(p: Profile, s: School): Err {
-  const b = p.books[s]; if (b.rank < 5) return 'Мастерство после ранга 5'; if (b.notches >= 3) return 'Все насечки сделаны';
-  const cost = NOTCH[b.notches];
-  if (p.maxHorizon < cost.floor) return `Мастерство ${b.notches + 1} доступно с этажа ${cost.floor}`;
-  const e = pay(p, cost); if (e) return e; b.notches++; return null;
 }

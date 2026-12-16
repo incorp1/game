@@ -21,11 +21,9 @@ function loadRoomSprites(spec: RoomSpec, hero: HeroBuild) {
   loadSprite('arena', './assets/spr/salt-arena.webp');
   loadSprite(hero.id, `./assets/spr/${hero.id}-battle.webp`);
   for (const wave of spec.waves) for (const enemy of wave) loadSprite(enemy.type, `./assets/spr/${enemy.type}.png`);
-  for (const icon of ['coin', 'page', 'horn', 'livepage', 'tongue']) loadSprite(`i_${icon}`, `./assets/ui/${icon}.png`);
 }
 const ok = (i?: HTMLImageElement) => !!i && i.complete && i.naturalWidth > 0;
-interface Pickup { x: number; y: number; vx: number; vy: number; kind: string; q?: number; age: number; got?: boolean }
-const Q_LABEL = ['Простая вещь', 'Добротная вещь', 'Редкая вещь!', 'ЭПИЧЕСКАЯ ВЕЩЬ!', 'ЛЕГЕНДА!'];
+interface Pickup { x: number; y: number; vx: number; vy: number; art: { kind: 'gear'; base: string; q: number } | { kind: 'relic'; icon: number; color: string }; age: number; got?: boolean }
 
 export const COLS = 12, CELL = 30, W = COLS * CELL;
 /** Высота мира подстраивается под экран (16–22 клетки), ширина всегда 12. */
@@ -113,14 +111,14 @@ interface Enemy {
   windup?: number; dashEnd?: number; spawnTime?: number; st: 'spawn' | 'pos' | 'sig' | 'atk' | 'rec' | 'stun'; t: number; cd: number;
   fx: number; fy: number; dash: number; mod?: 'echo' | 'sealed'; elite: boolean;
   nav?: { point: Point; goal: Point; t: number; pillars: Rect[] };
-  shield: number; attacks: number; marks: number; dot: number; dotT: number;
+  shield: number; attacks: number; dot: number; dotT: number;
   flash?: number; reverse?: boolean; charges: number; back: boolean; ax: number; ay: number; hitHero: boolean; slow: number; link: number;
 }
 type ElementBurst = 'boltArrow' | 'darkArrow' | 'holyArrow';
 interface Arrow { x: number; y: number; vx: number; vy: number; dist: number; dmg: number; crit: boolean; pierce: number; hit: Set<number>; target: number; ranged: number; heroBonus?: number; chargedShot?: boolean; melee?: boolean; twoHand?: boolean; passesCover?: boolean; bounce?: number; homing?: boolean; perkBounce?: boolean; ricochet?: boolean; banked?: boolean; elementalOnly?: boolean; maxRange?: number; volleyBursts?: Set<ElementBurst> }
 interface Shot { owner?: Enemy; x: number; y: number; vx: number; vy: number; dmg: number; src: string; bounce?: number; ribbon?: boolean }
 interface Hazard { owner?: Enemy; warn?: number; w?: number; h?: number; label?: string; kind: 'arc' | 'circle' | 'ring' | 'rect'; x: number; y: number; r: number; dir: number; half: number; t: number; dmg: number; src: string; echo?: boolean; R?: number; gap?: number; fired?: boolean; threatened?: boolean }
-interface Fx { x: number; y: number; t: number; text: string; color: string; reward?: 'coin' | 'xp' }
+interface Fx { x: number; y: number; t: number; text: string; color: string; }
 
 export const PERK_RARITY = {
   common: { name: 'Обычное', color: '#d0c1af' }, rare: { name: 'Редкое', color: '#8fc5f6' }, epic: { name: 'Эпическое', color: '#dcb2f1' },
@@ -273,9 +271,9 @@ export class Engine {
   private gearRank(id: string) { return this.stats?.gearRanks?.[id] ?? -1; }
   private roomClock = 0; private junctionClock = 0; private pulseClock = 0;
   private waveIdx = 0; private kills = 0; private nextId = 1; private cleared = false; private clearT = 0;
-  hero = { regenCd: 0, stopCd: 0, watchCd: 0, echoCd: 0, reloadCd: 0, shotN: 0, frag: false, x: 6, y: 13, vx: 0, vy: 0, hp: 120, max: 120, inv: 0, still: 0, cd: 0, shield: 0, shieldT: 0, run: 0, soleCd: 0, pierceCd: 0, aim: -Math.PI / 2, target: -1, dead: false };
+  hero = { regenCd: 0, stopCd: 0, reloadCd: 0, shotN: 0, x: 6, y: 13, vx: 0, vy: 0, hp: 120, max: 120, inv: 0, still: 0, cd: 0, shield: 0, shieldT: 0, run: 0, soleCd: 0, pierceCd: 0, aim: -Math.PI / 2, target: -1, dead: false };
   perks = new Set<string>(); dmgBy: Record<string, number> = {};
-  school: string = 'mark'; schoolPow = 0; laws: Law[] = []; sound = true;
+  laws: Law[] = []; sound = true;
   private tempoReady = false; private tempoCd = 0;
   private charged = false; private zaps: Zap[] = [];
   private parts: { x: number; y: number; vx: number; vy: number; t: number; c: string }[] = [];
@@ -295,7 +293,13 @@ export class Engine {
   private impacts: { x: number; y: number; r: number; dir: number; half: number; arc: boolean; t: number; c: string }[] = [];
   private shakeT = 0; private hudT = 0;
   biome: Biome = 'salt'; private drops: Pickup[] = []; private dropQueue: DropVis[] = []; private delayed: { t: number; fn: () => void }[] = [];
-  setDrops(v: DropVis[]) { this.dropQueue = [...v]; }
+  setDrops(v: DropVis[]) {
+    this.dropQueue = [...v];
+    for (const drop of v) {
+      for (const { base } of drop.gear ?? []) loadSprite(`loot:${base}`, `./assets/item/${base}.webp`);
+      if (drop.relic) loadSprite('loot:relics', './assets/relic-atlas.webp');
+    }
+  }
 
   private readonly ability: HeroAbility;
 
@@ -415,7 +419,7 @@ export class Engine {
       this.enemies.push({
         id: this.nextId++, type: w.type, x, y, r, hp: max, max, aura,
         st: 'spawn', t: this.laws.includes('bell') ? 3 : 1, spawnTime: this.laws.includes('bell') ? 3 : 1, cd: (w.type === 'copper' ? 2.4 : 1) + this.roomRandom(), fx: 0, fy: 1, dash: 0, mod: w.mod, elite, shield: this.spec.challengeVersion === 2 && w.mod === 'sealed' ? 25 : 0, attacks: 0,
-        marks: 0, dot: 0, dotT: 0, charges: 0, back: false, ax: 0, ay: 0, hitHero: false, slow: 0, link: 0,
+        dot: 0, dotT: 0, charges: 0, back: false, ax: 0, ay: 0, hitHero: false, slow: 0, link: 0,
       });
     }
     this.auraIndex -= wave.length;
@@ -586,7 +590,7 @@ export class Engine {
     const h = this.hero; if (h.dead) return;
     this.ability.tick(dt); this.tempoCd = Math.max(0, this.tempoCd - dt);
     h.inv = h.inv > dt + 1e-8 ? h.inv - dt : 0; h.cd = Math.max(0, h.cd - dt);
-    h.soleCd -= dt; h.pierceCd -= dt; h.watchCd -= dt; h.echoCd -= dt; h.reloadCd -= dt; h.regenCd -= dt; h.stopCd -= dt;
+    h.soleCd -= dt; h.pierceCd -= dt; h.reloadCd -= dt; h.regenCd -= dt; h.stopCd -= dt;
     retain(this.impacts, (f) => (f.t -= dt) > 0);
     retain(this.nova, (n) => (n.t -= dt) > 0);
     retain(this.zaps, (z) => (z.t -= dt) > 0);
@@ -613,15 +617,9 @@ export class Engine {
       this.ability.walk(walked);
       if (this.stats.weapon === 'crossbow' && walked > 1e-6) this.arsenal.charge = Math.min(CROSSBOW_CHARGE_TIME, this.arsenal.charge + dt);
       h.run += walked; h.still = 0; h.aim = Math.atan2(ty, tx);
-      if (h.frag && h.shield > 0) { h.shield = 0; h.shieldT = 0; } h.frag = false;
     } else {
       if (h.still === 0 && h.run >= 2 && this.perks.has('sole') && h.soleCd <= 0) { this.giveShield(8, 1); h.soleCd = 4; }
       if (h.still === 0 && h.run >= 2 && this.perks.has('tempo') && this.tempoCd <= 0) this.tempoReady = true;
-      if (h.still === 0 && h.run >= 1.5 && this.school === 'watch' && this.schoolPow > 0 && h.watchCd <= 0) {
-        const bul = this.branch === 'bulwark';
-        h.frag = this.giveShield(Math.round(this.schoolPow * (bul ? 1.35 : 1)), this.branch === 'step' ? 3 : 2) && bul; h.watchCd = 4;
-        this.addFx(h.x, h.y - 0.8, 'дозор', '#7fb3d9');
-      }
       if (h.still === 0 && h.run >= 2 && this.stats.pierceMove && h.pierceCd <= 0) h.pierceCd = -99;
       if (h.still === 0 && h.run >= 2 && this.stats.epics.includes('regen') && h.regenCd <= 0) { h.hp = Math.min(h.max, h.hp + 4); h.regenCd = 4; this.addFx(h.x, h.y - 0.8, '+4', '#6fbf73'); }
       if (h.still === 0 && h.run >= 2 && this.stats.epics.includes('toll') && h.stopCd <= 0) { this.stopBuff = true; h.stopCd = 4; }
@@ -664,7 +662,7 @@ export class Engine {
         this.cleared = true; this.potion = null; this.shots = []; this.hazards = []; this.clearT = 0.85;
       }
     } else if (this.clearT > 0) {
-      this.clearT -= dt; if (this.clearT <= 0 || (this.drops.length === 0 && !this.fx.some((f) => f.reward && f.t > 0.2) && this.clearT < 0.42)) { this.clearT = 0; this.emitHud(); this.cb.onClear(this.kills); }
+      this.clearT -= dt; if (this.clearT <= 0 || (this.drops.length === 0 && this.clearT < 0.42)) { this.clearT = 0; this.emitHud(); this.cb.onClear(this.kills); }
     }
   }
 
@@ -866,10 +864,8 @@ export class Engine {
     });
   }
   private miss(a: Arrow) {
-    if (a.ranged === 0 && !a.banked && a.hit.size === 0 && this.spec && this.branch === 'hunt') { const e = this.enemies.find((x) => x.id === a.target); if (e) e.marks = 0; }
   }
 
-  branch: string | null = null; markDmg = 0;
 
   private hitEnemy(e: Enemy, a: Arrow) {
     const primary = a.ranged === 0 && a.hit.size === 1 && !a.banked;
@@ -884,10 +880,6 @@ export class Engine {
       if (dot < -0.2) { dmg *= 0.4; if (this.sound) sfx('block'); }
     }
     if (this.perks.has('finisher') && !isBoss(e.type) && e.hp < e.max * .30) dmg *= 1.4;
-    if (this.markDmg > 0 && primary) {
-      e.marks++; const need = this.branch === 'hunt' ? 3 : 4;
-      if (e.marks % need === 0) { dmg += this.attackPower() * this.markDmg / 100 * this.elementalExposure(e); this.addFx(e.x + 0.3, e.y - 0.9, 'БОНУС', '#f2b544'); }
-    }
     if (e.type === 'binder' && e.st === 'sig') { e.st = 'rec'; e.t = 0.6; e.cd = 6; e.link = 0; this.addFx(e.x, e.y - 1, 'ЛЕЧЕНИЕ СОРВАНО', '#f2b544'); }
     const nm = this.stats.named;
     if (primary && a.crit && nm.includes('critReload') && this.hero.reloadCd <= 0) { this.hero.cd = 0; this.hero.reloadCd = 3; this.addFx(this.hero.x, this.hero.y - 0.8, 'отдача', '#f2b544'); }
@@ -948,7 +940,7 @@ export class Engine {
       }
       this.applyArrowElements(e, a, gearElements);
     } else this.applyArrowElements(e, a);
-    if (primary) this.spark(e);
+    if (primary) this.triggerBell();
   }
 
   private elementTargets(origin: Enemy, radius: number, limit: number, visited?: Set<number>, eligible?: (enemy: Enemy) => boolean) {
@@ -1018,27 +1010,9 @@ export class Engine {
     });
   }
 
-  private spark(e: Enemy) {
-    const h = this.hero, nm = this.stats.named;
-    if (this.school === 'echo' && this.schoolPow > 0 && h.echoCd <= 0) {
-      const dmg = this.attackPower() * this.schoolPow / 100;
-      const others = this.enemies.filter((o) => o !== e && o.st !== 'spawn' && dist(o.x, o.y, e.x, e.y) <= 4.5)
-        .sort((p, q) => dist(p.x, p.y, e.x, e.y) - dist(q.x, q.y, e.x, e.y));
-      if (others.length) {
-        h.echoCd = 2.4;
-        const scales = this.branch === 'arc' ? [1, .5, .35] : [1, .5];
-        scales.forEach((scale, i) => { if (others[i]) this.zap(others[i - 1] ?? e, others[i], dmg * scale); });
-        this.bellFx();
-      } else if (this.branch === 'fork' && this.enemies.includes(e)) {
-        h.echoCd = 2.4;
-        this.zap({ ...e, y: e.y - 1.2 }, e, dmg * .55);
-        this.bellFx();
-      }
-    } else if (this.school !== 'echo' || this.schoolPow === 0) {
-      if (nm.includes('bellDmg') || nm.includes('bellShield')) {
-        h.shotN++; if (h.shotN % 5 === 0) this.bellFx();
-      }
-    }
+  private triggerBell() {
+    const named = this.stats.named;
+    if ((named.includes('bellDmg') || named.includes('bellShield')) && ++this.hero.shotN % 5 === 0) this.bellFx();
   }
   private elementalExposure(e: Enemy) { return (e.exposedUntil ?? 0) > this.roomClock ? 1 + .12 * (e.exposureStacks ?? 1) : 1; }
 
@@ -1100,10 +1074,6 @@ export class Engine {
       }
       this.kills++; if (this.sound) sfx('kill'); this.killFx(e.x, e.y);
       if (this.stats.named.includes('killShield')) this.giveShield(6, 1.5);
-      if (this.branch === 'trail' && e.marks > 0) {
-        const n = this.enemies.filter((o) => o !== e && o.st !== 'spawn').sort((p, q) => dist(p.x, p.y, e.x, e.y) - dist(q.x, q.y, e.x, e.y))[0];
-        if (n && dist(n.x, n.y, e.x, e.y) <= 3) n.marks = e.marks;
-      }
       this.enemies = this.enemies.filter((o) => o !== e);
       this.spawnDrops(e);
       if (this.hero.hp > 0 && this.stats.named.includes('killHeal')) { this.hero.hp = Math.min(this.hero.max, this.hero.hp + 3); }
@@ -1111,19 +1081,16 @@ export class Engine {
   }
 
   private spawnDrops(e: Enemy) {
-    const d = this.dropQueue.shift(); if (!d) return;
-    const big = isBoss(e.type);
-    const burst = (kind: string, q?: number) => {
-      const a = Math.random() * Math.PI * 2, sp = 2 + Math.random() * (big ? 5 : 3);
-      this.drops.push({ x: e.x, y: e.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, kind, q, age: 0 });
-    };
-    if (d.item !== undefined) burst('item', d.item);
-    if (d.extra) burst(d.extra);
-    if (d.coins) this.addFx(e.x, e.y - 0.1, `+${d.coins}`, '#f2ce93', 'coin');
-    const relic = d.relic && RELIC_BY_ID.get(d.relic.id);
-    if (relic && d.relic) this.addFx(e.x, e.y - 1.85, d.relic.complete ? '◇ Реликвия!' : `◇ Осколки ×${d.relic.amount}`, RELIC_RARITIES[relic.tier].color);
-    if (d.xp) this.addFx(e.x, e.y + 0.38, `+${d.xp}exp`, '#a5c9bb', 'xp');
-    if (d.item !== undefined) this.addFx(e.x, e.y - 1.2, Q_LABEL[d.item], Q_COLORS[d.item]);
+    const drop = this.dropQueue.shift();
+    if (!drop) return;
+    const icons: Pickup['art'][] = (drop.gear ?? []).map(({ base, q }) => ({ kind: 'gear', base, q }));
+    const relic = drop.relic && RELIC_BY_ID.get(drop.relic.id);
+    if (relic) icons.push({ kind: 'relic', icon: relic.icon, color: RELIC_RARITIES[relic.tier].color });
+    icons.forEach((art, index) => {
+      const offset = index - (icons.length - 1) / 2;
+      const x = Math.max(.55, Math.min(COLS - .55, e.x + offset * .8));
+      this.drops.push({ x, y: e.y, vx: offset * 1.5, vy: -.8, art, age: 0 });
+    });
   }
 
   private updateDrops(dt: number) {
@@ -1131,7 +1098,7 @@ export class Engine {
     for (const p of this.drops) {
       p.age += dt;
       const dx = h.x - p.x, dy = h.y - p.y, dd = Math.hypot(dx, dy) || 0.01;
-      if ((this.cleared && p.age > 0.35) || (dd < 1.4 && p.age > 0.6)) {
+      if ((this.cleared && p.age > 0.65) || (dd < 1.4 && p.age > 0.65)) {
         const sp = 7 + p.age * 4, st = Math.min(dd, sp * dt);
         p.x += (dx / dd) * st; p.y += (dy / dd) * st; if (dd < 0.3) p.got = true;
       } else {
@@ -1142,7 +1109,7 @@ export class Engine {
     this.drops = this.drops.filter((p) => !p.got);
   }
 
-  private giveShield(v: number, t: number) { const h = this.hero; if (v < h.shield) return false; h.shield = v; h.shieldT = t; h.frag = false; return true; }
+  private giveShield(v: number, t: number) { const h = this.hero; if (v < h.shield) return false; h.shield = v; h.shieldT = t; return true; }
 
   private hurt(raw: number, src: string, attacker?: Enemy, origin?: { x: number; y: number }) {
     const h = this.hero; if (h.inv > 1e-8 || h.dead || this.cleared) return;
@@ -1605,7 +1572,7 @@ export class Engine {
     if (k === 'flame') { this.burst(x, y, '#ff8a3d', 5); this.burst(x, y, '#ffd36b', 4); this.nova.push({ x, y, t: 0.25, c: '#ff8a3d' }); return; }
     this.burst(x, y, c, 6); this.burst(x, y, '#ffffff', 3); this.nova.push({ x, y, t: 0.4, c });
   }
-  private addFx(x: number, y: number, text: string, color: string, reward?: Fx['reward']) { this.fx.push({ x, y, t: 0.8, text, color, reward }); }
+  private addFx(x: number, y: number, text: string, color: string) { this.fx.push({ x, y, t: 0.8, text, color }); }
 
   // ——— Отрисовка ———
   private getArenaLayer() {
@@ -1748,16 +1715,21 @@ export class Engine {
     for (const e of this.enemies) this.drawEnemy(e, alpha, ts);
     for (const p of this.drops) {
       const X = drawX(p, alpha) * C, Y = drawY(p, alpha) * C + Math.sin(p.age * 7) * 1.5;
-      if (p.kind === 'item') {
-        const col = Q_COLORS[p.q ?? 0];
-        g.fillStyle = col + '25'; g.fillRect(X - 4, Y - 29, 8, 29);
-        g.fillStyle = col + '55'; g.fillRect(X - 2, Y - 21, 4, 21);
-        g.fillStyle = col; g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath();
-        g.moveTo(X, Y - 8); g.lineTo(X + 7, Y); g.lineTo(X, Y + 8); g.lineTo(X - 7, Y); g.closePath(); g.fill(); g.stroke();
+      const art = p.art;
+      g.fillStyle = '#161419';
+      g.fillRect(X - 10, Y - 10, 20, 20);
+      g.strokeStyle = art.kind === 'gear' ? Q_COLORS[art.q] ?? Q_COLORS[0] : art.color;
+      g.lineWidth = 1;
+      g.strokeRect(X - 10, Y - 10, 20, 20);
+      if (art.kind === 'gear') {
+        const image = SPR[`loot:${art.base}`];
+        if (ok(image)) g.drawImage(image, X - 9, Y - 9, 18, 18);
       } else {
-        const img = SPR['i_' + p.kind];
-        if (ok(img)) g.drawImage(img, X - 7, Y - 7, 14, 14);
-        else { g.fillStyle = '#a59d92'; g.beginPath(); g.arc(X, Y, 4, 0, Math.PI * 2); g.fill(); }
+        const atlas = SPR['loot:relics'];
+        if (ok(atlas)) {
+          const tile = atlas.naturalWidth / 10;
+          g.drawImage(atlas, (art.icon % 10) * tile, Math.floor(art.icon / 10) * tile, tile, tile, X - 9, Y - 9, 18, 18);
+        }
       }
     }
     if (this.potion) {
@@ -1847,21 +1819,11 @@ export class Engine {
     g.strokeStyle = '#121014';
     for (const f of this.fx) {
       g.globalAlpha = Math.min(1, f.t * 3); g.fillStyle = f.color;
-      g.font = f.reward ? '600 11px Rubik, sans-serif' : '700 13px Rubik, sans-serif';
-      g.lineWidth = f.reward ? 2 : 3;
+      g.font = '700 13px Rubik, sans-serif';
+      g.lineWidth = 3;
       const y = Math.max(13, (f.y - (0.8 - f.t)) * C);
       const x = Math.max(26, Math.min(W - 26, f.x * C));
-      const coin = f.reward === 'coin' ? SPR.i_coin : undefined;
-      if (coin && ok(coin)) {
-        const amount = f.text.slice(1), plusWidth = g.measureText('+').width;
-        const start = x - (plusWidth + 12 + g.measureText(amount).width) / 2;
-        g.textAlign = 'left';
-        g.strokeText('+', start, y); g.fillText('+', start, y);
-        g.drawImage(coin, start + plusWidth + 1, y - 9, 10, 10);
-        g.strokeText(amount, start + plusWidth + 12, y); g.fillText(amount, start + plusWidth + 12, y);
-      } else {
-        g.textAlign = 'center'; g.strokeText(f.text, x, y); g.fillText(f.text, x, y);
-      }
+      g.textAlign = 'center'; g.strokeText(f.text, x, y); g.fillText(f.text, x, y);
     }
     g.globalAlpha = 1;
     g.restore();
@@ -1969,10 +1931,7 @@ export class Engine {
       g.fillStyle = '#121014'; g.fillRect(x - 14, y - r - 7, 28, 4);
       g.fillStyle = '#d9543f'; g.fillRect(x - 14, y - r - 7, 28 * Math.max(0, e.hp / e.max), 4);
     }
-    if (e.marks > 0 && this.markDmg > 0) {
-      const need = this.branch === 'hunt' ? 3 : 4;
-      for (let i = 0; i < need; i++) { g.fillStyle = i < e.marks % need ? '#f2b544' : '#3a3440'; g.fillRect(x - 10 + i * 6, y + r + 4, 4, 4); }
-    }
+
   }
 
   getStick() { return this.stick; }

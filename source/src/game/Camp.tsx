@@ -7,7 +7,6 @@ import RelicVault from './RelicVault';
 import { Gem as RelicGem } from 'lucide-react';
 import * as Popover from '@radix-ui/react-popover';
 import { HeroShop } from './HeroShop';
-import { AbilityIcon } from './AbilityIcon';
 import HeroRoster from './HeroRoster';
 import { NoticeContext, NoticeMark } from './NoticeMark';
 import { collectNotices, milestones } from './notices';
@@ -21,8 +20,8 @@ import { ArrowDownWideNarrow, ChevronLeft, ChevronRight, Clock3, Wind, Zap, Cros
 import { Fragment, useState } from 'react';
 import {
   ROUTES, routeUnlocked, ROUTE_BOSS_BONUS, type Biome, type Route,  BASES, SLOTS, gearSlotFor, toggleEquipment, slotKind, type EquipSlot, SLOT_NAMES, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
-  setInscription, NAMED_FX, SCHOOLS, SCHOOL_IDS, schoolPower, BOOK_STUDY, lawsOf, LAWS, isAtlas, floorLoot, gearQualityWeights, type School, gearProgress, GEAR_UPGRADES, upgradeGear, fuseItem, previewFusion, fuseAllItems, fusionCopies, fusionRecipes, fusionRule, compareGearByRarity,
-  bookUpgrade, bookUpgradeCost, bookBind, setBranch, notch, NOTCH, TALENTS, TALENT_IDS, TALENT_RARITIES, talentPrice, talentBonus, talentFloor, talentPool, trainTalent, type Talent,
+  setInscription, NAMED_FX, lawsOf, LAWS, isAtlas, floorLoot, gearQualityWeights, gearProgress, GEAR_UPGRADES, upgradeGear, fuseItem, previewFusion, fuseAllItems, fusionCopies, fusionRecipes, fusionRule, compareGearByRarity,
+  TALENTS, TALENT_IDS, TALENT_RARITIES, talentPrice, talentBonus, talentFloor, talentPool, trainTalent, type Talent,
   saveProfile, importProfile, newProfile, replaceProfile, biomeOf, BIOMES, MAX_OPEN_HORIZON, type Profile, type Item, type Err, type Slot,
 } from './model';
 import { ENAMES, LESSONS, ATTACK_NAMES } from './engine';
@@ -34,13 +33,12 @@ import { drawArrow } from './engine';
 import { useRef } from 'react';
 import { createContext, useContext } from 'react';
 
-type Tab = 'run' | 'gear' | 'forge' | 'school' | 'hero' | 'bestiary' | 'shop' | 'relic';
-const TABS: [Tab, string][] = [['run', 'Бой'], ['gear', 'Инвентарь'], ['school', 'Навыки'], ['bestiary', 'Монстры'], ['shop', 'Магазин']];
+type Tab = 'run' | 'gear' | 'forge' | 'hero' | 'bestiary' | 'shop' | 'relic';
+const TABS: [Tab, string][] = [['run', 'Бой'], ['gear', 'Инвентарь'], ['bestiary', 'Монстры'], ['shop', 'Магазин']];
 const INVENTORY_TABS = [['gear', 'Снаряжение'], ['forge', 'Кузница'], ['hero', 'Герои'], ['relic', 'Реликвии']] as const;
 const mainTab = (tab: Tab) => tab === 'forge' || tab === 'hero' || tab === 'relic' ? 'gear' : tab;
 const RES_INFO: Record<string, [string, string, string]> = {
-  coin: ['Монеты', 'Оплата талантов, улучшений и навыков.', 'монстр 2, элита 15, босс 70.'],
-  page: ['Страница', 'Изучение и ранги навыков.', 'элита 25%, босс 1.'],
+  coin: ['Монеты', 'Оплата талантов, улучшений и покупки.', 'монстр 2, элита 15, босс 70.'],
 };
 type Act = (fn: () => Err | string | null, ok?: string) => void;
 
@@ -153,7 +151,7 @@ export default function Camp({ profile, onStart }: { profile: Profile; onStart: 
           <span>Ур. {p.level}{pwa.offline && ' · офлайн'}</span>
         </div>
         <div className="flex items-center gap-0.5 text-[11.5px] font-semibold">
-          {([['coin', p.coins], ['page', p.pages]] as [string, number][]).map(([k, v]) => (
+          {([['coin', p.coins]] as [string, number][]).map(([k, v]) => (
             <button key={k} aria-label={RES_INFO[k][0]} onClick={() => setTip(tip === k ? null : k)}
               className={`flex min-h-[36px] items-center gap-0.5 rounded px-1 ${tip === k ? 'bg-[#27232b]' : ''}`}><Ico n={k} s={14} />{v}</button>
           ))}
@@ -184,7 +182,6 @@ export default function Camp({ profile, onStart }: { profile: Profile; onStart: 
         {tab === 'relic' && <RelicVault profile={p} act={act} />}
         {tab === 'gear' && <GearTab p={p} act={act} initialItem={gearPreview ? p.equip.weapon : null} />}
         {tab === 'forge' && <ForgeTab p={p} act={act} />}
-        {tab === 'school' && <SchoolTab p={p} act={act} />}
         {tab === 'hero' && <HeroTab p={p} act={act} onShop={() => { setShopPage('chest'); openTab('shop'); }} />}
         {tab === 'shop' && <>
           <header className="market-header"><h1 className="font-display">Магазин</h1><span><Ico n="coin" /> {p.coins.toLocaleString('ru-RU')}</span></header>
@@ -197,7 +194,7 @@ export default function Camp({ profile, onStart }: { profile: Profile; onStart: 
         {tab === 'bestiary' && <BestiaryTab p={p} onStart={onStart} />}
       </main>
       {msg && <div className="pointer-events-none absolute left-1/2 top-12 z-50 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#27232b]/95 px-3 py-1 text-[11.5px] font-semibold shadow ring-1 ring-[#3a3440]">{msg}</div>}
-      <nav className="camp-nav grid grid-cols-5 border-t border-[#2a2530] bg-[#17141a] px-1">
+      <nav className="camp-nav grid grid-cols-4 border-t border-[#2a2530] bg-[#17141a] px-1">
         {TABS.map(([k, n]) => {
           const selected = mainTab(tab) === k;
           const count = k === 'run' ? 0 : queued.filter((notice) => notice.tab && mainTab(notice.tab) === k).length;
@@ -515,21 +512,6 @@ function GearTab({ p, act, initialItem = null }: { p: Profile; act: Act; initial
         <ItemImg base={item.base} s={39} /><GearXpMark p={p} item={item} />
       <RarityMarks q={item.q} /></button>)}</div> : <p className="inv-empty">{filter === 'all' ? 'Новые предметы появятся здесь после боя или получения трофея.' : 'В этой категории пока пусто.'}</p>}
     </div>
-    <section className="inv-bag inv-materials" aria-labelledby="inventory-materials"><h2 id="inventory-materials" className="font-display">Материалы и расходники</h2>
-      <div className="inv-grid">{([
-        ['page', p.pages, 'Страницы'],
-      ] as const).map(([key, count, label]) => {
-        const [name, use, source] = RES_INFO[key];
-        return <Popover.Root key={key}>
-          <Popover.Trigger className="inv-item inv-material" aria-label={`${name}: ${count}, подробнее`}>
-            <Ico n={key} s={29} /><em>{count}</em><span className="sr-only">{label}</span>
-          </Popover.Trigger>
-          <Popover.Portal><Popover.Content className="inv-resource-tip" side="top" sideOffset={8} collisionPadding={10} aria-label={name}>
-            <h3>{name}</h3><p>{use}</p><p>Где взять: {source}</p><Popover.Arrow className="fill-[#31262b]" />
-          </Popover.Content></Popover.Portal>
-        </Popover.Root>;
-      })}</div>
-    </section>
     <Dialog.Root open={!!it} onOpenChange={(open) => { if (!open) closeItem(); }}>
       {it && <Dialog.Portal>
         <Dialog.Overlay className="inv-overlay" />
@@ -712,57 +694,6 @@ function ForgeTab({ p, act }: { p: Profile; act: Act }) {
   </section>;
 }
 
-const SCHOOL_ROLE = { mark: 'Одиночная цель', echo: 'Группы врагов', watch: 'Выживание' } as const;
-function SchoolTab({ p, act }: { p: Profile; act: Act }) {
-  const [s, setS] = useState<School>(p.school);
-  const bk = p.books[s]; const S = SCHOOLS[s];
-  const c = bk.rank < 5 ? bookUpgradeCost(p, s) : null;
-  const mastery = NOTCH[bk.notches];
-  return (<>
-    <section className="skill-book" aria-label="Книга навыков">
-      <header className="skill-book-heading">
-        <div className="flex items-center justify-between gap-2"><h1 className="font-display text-lg text-[#f4ddb1]">Книга навыков</h1><Res n="page" v={p.pages} /></div>
-      </header>
-      <div className="skill-tiles" role="group" aria-label="Выбор навыка для просмотра">{SCHOOL_IDS.map((k, icon) => (
-        <button key={k} type="button" className="skill-tile" aria-pressed={s === k} onClick={() => setS(k)}>
-          <AbilityIcon icon={icon} />
-          <strong>{SCHOOLS[k].name}<NoticeMark match={`book:${k}`} compact /></strong>
-          <span className="skill-tile-status" data-active={p.school === k && p.books[k].rank > 0}>{p.books[k].rank ? `Ранг ${p.books[k].rank}/5${p.school === k ? ' · ✓' : ''}` : 'Не изучен'}</span>
-        </button>
-      ))}</div>
-      <div className="px-2 pb-2">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-          <h2 className="font-display text-[15px] text-[#f2ce93]">{S.name} <NoticeMark match={`book:${s}`} /></h2>
-          <span className="text-xs text-[#cbbdaf]">{SCHOOL_ROLE[s]}</span>
-        </div>
-        <p className="mt-1 text-[13px] leading-snug text-[#ece6da]">{S.desc(schoolPower(p, s))}</p>
-        <p className="mt-1 text-xs text-[#cbbdaf]">Один активный навык на поход.</p>
-        <div className="my-1.5 flex gap-1" aria-hidden="true">{[1, 2, 3, 4, 5].map((r) => <span key={r} className={`h-1.5 flex-1 rounded ${r <= bk.rank ? 'bg-[#f2b544]' : 'bg-[#453840]'}`} />)}</div>
-        {bk.rank > 0 && p.school !== s && <button className="btn-primary mb-2 w-full" onClick={() => act(() => { p.school = s; return null; }, `Активен навык «${S.name}»`)}>Выбрать для похода</button>}
-        {bk.rank === 0 && <button className="btn-primary w-full" onClick={() => act(() => bookBind(p, s), 'Навык изучен')}>Изучить · <Cost c={[["page", BOOK_STUDY.pages], ["coin", BOOK_STUDY.coins]]} /></button>}
-        {bk.rank > 0 && c && <button className="btn-sec w-full" disabled={p.maxHorizon < (c.floor ?? 1)} onClick={() => act(() => bookUpgrade(p, s), 'Ранг повышен')}>{p.maxHorizon < (c.floor ?? 1) ? `Ранг ${bk.rank + 1} · этаж ${c.floor}` : `Повысить до ${bk.rank + 1}`} · <Cost c={[["page", c.pages], ["coin", c.coins]]} /></button>}
-      </div>
-    </section>
-    <Card>
-      <Title right={bk.rank < 3 ? 'С ранга 3' : bk.branch ? 'Смена: 3 страницы' : 'Первый выбор бесплатный'}>Специализация</Title>
-      <div className="grid grid-cols-2 gap-1.5">
-        {S.branches.map(([id, n, d]) => (
-          <button key={id} disabled={bk.rank < 3} onClick={() => act(() => setBranch(p, s, id), 'Ветка выбрана')}
-            className={`rounded-lg bg-[#27232b] p-2 text-left disabled:opacity-40 ${bk.branch === id ? 'ring-2 ring-[#f2b544]' : ''}`}>
-            <div className="text-[12.5px] font-semibold text-[#f2b544]">{n}</div>
-            <div className="text-[10.5px] leading-tight text-[#a59d92]">{d}</div>
-          </button>
-        ))}
-      </div>
-    </Card>
-    <Card>
-      <Title right={`${bk.notches}/3`}>Мастерство</Title>
-      <p className="text-xs text-[#cbbdaf]">Каждая насечка: {S.notch}.</p>
-      {mastery && <button className="btn-sec mt-2 w-full" disabled={bk.rank < 5 || p.maxHorizon < mastery.floor} onClick={() => act(() => notch(p, s), 'Мастерство повышено')}>{bk.rank < 5 ? 'Требуется ранг 5' : p.maxHorizon < mastery.floor ? `Насечка ${bk.notches + 1} · этаж ${mastery.floor}` : `Насечка ${bk.notches + 1}`} · <Cost c={[["page", mastery.pages], ["coin", mastery.coins]]} /></button>}
-    </Card>
-  </>);
-}
-
 function TrainingPanel({ p, act }: { p: Profile; act: Act }) {
   const [result, setResult] = useState<Talent | null>(null);
   const pool = talentPool(p);
@@ -888,15 +819,15 @@ function DropTable({ b, depth, route }: { b: Biome; depth: number; route: Route 
   const amount = (x: number) => Number.isInteger(x) ? String(x) : `${Math.floor(x)}–${Math.ceil(x)}`;
   const rows = [
     { name: 'Враг', art: 'salt', entries: [['coin', amount(enemy.coins), `До ${pct(enemy.coinChance)} за врага`], ['tab-gear', `≤${pct(enemy.gearChance)}`]], quality: 'enemy' },
-    { name: 'Элита', art: { salt: 'watcher', archive: 'root', bronze: 'copper' }[b], entries: [['coin', amount(elite.coins), `${pct(elite.coinChance)} за врага`], ['page', pct(elite.pageChance)], ['tab-gear', pct(elite.gearChance)]], quality: 'elite' },
+    { name: 'Элита', art: { salt: 'watcher', archive: 'root', bronze: 'copper' }[b], entries: [['coin', amount(elite.coins), `${pct(elite.coinChance)} за врага`], ['tab-gear', pct(elite.gearChance)]], quality: 'elite' },
     { name: 'Развилка', art: '', entries: [['coin', amount(junction.coins)], ['tab-gear', pct(junction.gearChance), `${pct(junction.gearChance - junction.epicChance)} редкая · ${pct(junction.epicChance)} эпическая`]] },
-    { name: 'Босс', art: { salt: 'bull', archive: 'mother', bronze: 'bell' }[b], entries: [['coin', amount(boss.coins)], ['page', amount(boss.pages)], ['tab-gear', boss.extraGearChance > 0 ? '1–2' : '1', `Дополнительная вещь: ${pct(boss.extraGearChance)}`], ['tab-school', pct(boss.bookChance)]], quality: 'boss' },
+    { name: 'Босс', art: { salt: 'bull', archive: 'mother', bronze: 'bell' }[b], entries: [['coin', amount(boss.coins)], ['tab-gear', boss.extraGearChance > 0 ? '1–2' : '1', `Дополнительная вещь: ${pct(boss.extraGearChance)}`]], quality: 'boss' },
   ] as const;
   return <div className="floor-loot">
     {rows.map((row) => <section className="floor-loot-row" key={row.name}>
       <div className="floor-loot-source">{row.art ? <img src={`./assets/spr/${row.art}.png`} alt="" /> : <Swords size={22} aria-hidden="true" />}<strong>{row.name}</strong></div>
       <div className="floor-loot-items">{row.entries.map(([icon, value, ...note]: readonly [string, string, ...string[]]) => {
-        const name = RES_INFO[icon]?.[0] ?? (icon === 'tab-school' ? 'Книга навыка' : 'Экипировка');
+        const name = RES_INFO[icon]?.[0] ?? 'Экипировка';
         return <Popover.Root key={`${icon}-${value}`}><Popover.Trigger className="floor-loot-chip" aria-label={`${name}: ${value}`}><Ico n={icon} s={17} />{value}</Popover.Trigger>
           <Popover.Portal><Popover.Content className="inv-resource-tip" sideOffset={5} collisionPadding={10}><strong>{name} · {value}</strong>{note[0] && <p>{note[0]}</p>}</Popover.Content></Popover.Portal>
         </Popover.Root>;

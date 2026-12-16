@@ -10,7 +10,7 @@ import { HEROES, heroBuild, heroEffect, readHeroBuild } from './heroes';
 import { useEffect, useRef, useState } from 'react';
 import { Engine, H, W, ROWS, setRows, PERKS, PERK_RARITY, ATTACK_NAMES, LESSONS, makeRoom, NODE_KINDS, perkOptions, type Hud, type RoomSpec } from './engine';
 import { sfx, unlockAudio } from './sfx';
-import { rollRoom, finishFloor, biomeOf, BIOMES, lawsOf, LAWS, schoolPower, SCHOOLS, type Roll, heroStats, equippedGearBases, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward, type RunSave, type PendingRoom, routeUnlocked, floorLoot } from './model';
+import { rollRoom, finishFloor, biomeOf, BIOMES, lawsOf, LAWS, type Roll, heroStats, equippedGearBases, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward, type RunSave, type PendingRoom, routeUnlocked, floorLoot } from './model';
 import { skinOf, ENGRAVINGS } from './model';
 import { milestones, collectNotices } from './notices';
 
@@ -45,9 +45,6 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   const [gearBases] = useState(() => resume?.gearBases ?? equippedGearBases(profile));
   const [build] = useState(() => resume && !training ? readHeroBuild(resume.hero) : heroBuild(p, p.activeHero));
   const hero = HEROES[build.id];
-  const [schoolBuild] = useState(() => !training && resume?.schoolBuild ? resume.schoolBuild : {
-    id: p.school, power: p.books[p.school].rank > 0 ? schoolPower(p, p.school) : 0, branch: p.books[p.school].branch,
-  });
   const roll = useRef<Roll | null>(null);
   const [startingMaxHorizon] = useState(p.maxHorizon);
   const [horizon] = useState(training ? trainingHorizon ?? p.horizon : resume?.h ?? p.horizon);
@@ -68,7 +65,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   /** Снимок на границе комнаты: приёмы, здоровье и предопределённый дроп. */
   const snap = (n: number, cleared: boolean) => {
     if (training) return; const e = eng.current!;
-    p.run = { gearBases, combatVersion: legacyCombat ? undefined : 2, schoolBuild, hero: build, h: horizon, route, seed, junction: junction.current, pending: pending.current, inv: e.hero.inv, angelUsed: e.angelUsed, weaponProgress: e.weaponProgress, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, potionRegen: e.potionRegen.map((effect) => ({ ...effect })), roll: cleared || (n === 6 && junction.current !== 'elite') ? null : roll.current, total: resume?.total ?? emptyReward() };
+    p.run = { gearBases, combatVersion: legacyCombat ? undefined : 2, hero: build, h: horizon, route, seed, junction: junction.current, pending: pending.current, inv: e.hero.inv, angelUsed: e.angelUsed, weaponProgress: e.weaponProgress, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, potionRegen: e.potionRegen.map((effect) => ({ ...effect })), roll: cleared || (n === 6 && junction.current !== 'elite') ? null : roll.current, total: resume?.total ?? emptyReward() };
     saveProfile(p);
   };
   const startRoom = (spec: RoomSpec, saved?: Roll | null) => {
@@ -131,8 +128,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
         setOv({ k: 'end', win: false, src });
       },
     }, p.shake, build);
-    e.school = schoolBuild.id; e.schoolPow = schoolBuild.power * (1 + relicFraction(st.relic, 'skill')); e.branch = schoolBuild.branch; e.sound = p.sound;
-    e.markDmg = schoolBuild.id === 'mark' ? e.schoolPow : 0;
+    e.sound = p.sound;
     e.trail = p.trail; e.skin = skinOf(p.trail); { const en = ENGRAVINGS.find((x) => x.id === p.engraving); e.engr = en ? { c: en.c, rune: en.rune } : null; } eng.current = e;
     if (resume && !training) {
       e.weaponProgress = resume.weaponProgress;
@@ -372,7 +368,6 @@ function BattleLoot({ r, heroName }: { r: Reward; heroName: string }) {
   }
   const loot: { key: string; label: string; value: number; art: React.ReactNode; note?: string }[] = [
     { key: 'coins', label: 'Монеты', value: r.coins, art: <LootArt icon="coin" /> },
-    { key: 'pages', label: 'Страницы навыков', value: r.pages, art: <LootArt icon="page" /> },
     { key: 'xp', label: 'Опыт игрока', value: r.xp, art: <Award size={20} color="#b6db93" /> },
     ...r.items.map((item) => ({ key: `item-${item.id}`, label: itemName(item), note: Q_NAMES[item.q], value: 1,
       art: <span className="battle-loot-frame" style={{ borderColor: Q_COLORS[item.q] }}><LootArt base={item.base} /></span> })),

@@ -1,5 +1,5 @@
 const $=s=>document.querySelector(s);
-const groups={home:['Обзор','BookOpen'],heroes:['Герои','UserRound'],talents:['Таланты','Network'],skills:['Навыки','Zap'],perks:['Усиления','Sparkles'],gear:['Экипировка','Swords'],items:['Предметы','Backpack'],props:['Свойства','Gem'],forge:['Кузница','Hammer'],mobs:['Монстры','Skull'],bosses:['Боссы','Crown'],drops:['Добыча','PackageOpen'],world:['Мир','Map'],saved:['Избранное','Bookmark']};
+const groups={home:['Обзор','BookOpen'],heroes:['Герои','UserRound'],talents:['Таланты','Network'],perks:['Усиления','Sparkles'],gear:['Экипировка','Swords'],items:['Предметы','Backpack'],props:['Свойства','Gem'],forge:['Кузница','Hammer'],mobs:['Монстры','Skull'],bosses:['Боссы','Crown'],drops:['Добыча','PackageOpen'],world:['Мир','Map'],saved:['Избранное','Bookmark']};
 const sections={heroes:'Персонаж',gear:'Снаряжение',mobs:'Подземелье'};
 const icon=name=>icons[name];
 const all=Object.keys(groups).slice(1,-1), byId=id=>cards.find(c=>c.id===id);
