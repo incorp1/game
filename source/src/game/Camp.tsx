@@ -12,7 +12,7 @@ import { HeroShop } from './HeroShop';
 import HeroRoster from './HeroRoster';
 import { NoticeContext, NoticeMark } from './NoticeMark';
 import { collectNotices, milestones } from './notices';
-import { HEROES, heroArt } from './heroes';
+import { HEROES, heroBattleSprite } from './heroes';
 import * as Dialog from '@radix-ui/react-dialog';
 import './inventory.css';
 import './gear-detail.css';
@@ -486,7 +486,7 @@ function GearTab({ p, act, initialItem = null }: { p: Profile; act: Act; initial
       <div className="inv-title"><span>АКТИВНЫЙ ГЕРОЙ</span><h2 className="font-display">{HEROES[p.activeHero].name}</h2></div>
       <div className="inv-paperdoll">
         {slots(['weapon', 'armor', 'bracelet'], 'Оружие и доспехи')}
-        <div className="inv-stage"><div className="inv-pedestal" /><img src={heroArt(p.activeHero)} alt="" /></div>
+        <div className="inv-stage"><div className="inv-pedestal" /><img src={heroBattleSprite(p.activeHero)} alt="" /></div>
         {slots(['ring', 'ring2', 'amulet'], 'Украшения')}
       </div>
       <dl className="inv-stats">{([

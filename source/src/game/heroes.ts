@@ -70,6 +70,7 @@ export const heroOpen = (p: Profile, id: HeroId) => heroProgress(p, id).open;
 export const rankGoal = (rank: number) => RANK_XP[rank] ?? MAX_HERO_XP;
 export const rankShardCost = (rank: number, id?: HeroId) => (id && HEROES[id].gradeS ? [20, 30, 50, 80, 120, 180, 260, 400][rank - 1] : RANK_SHARDS[rank - 1]) ?? 0;
 export const heroArt = (id: HeroId) => `./assets/spr/hero-${id}.webp`;
+export const heroBattleSprite = (id: HeroId) => `./assets/spr/iso-hero-${id}.webp`;
 
 export function heroBuild(p: Profile, id: HeroId): HeroBuild {
   const { rank, spec, level, sun, courage } = heroProgress(p, id);

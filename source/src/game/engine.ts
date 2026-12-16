@@ -2,7 +2,7 @@ import type { GearBonus } from './gear-catalog';
 import { ARROW_TUNING, ELEMENTS, ELEMENT_IDS, ELEMENT_BOOST, ELEMENT_CRIT_CHANCE, ELEMENT_CRIT_POWER, extraArrowPattern, type Element } from './run-arrows';
 import { CROSSBOW_CHARGE_TIME } from './weapons';
 import { combatBalance, type RunRoute } from './difficulty';
-import { HeroAbility, HEROES, HERO_IDS, STARTER, type HeroBuild } from './heroes';
+import { HeroAbility, HEROES, HERO_IDS, heroBattleSprite, STARTER, type HeroBuild } from './heroes';
 // Боевой движок: один 2D-холст, мир 12×16 клеток, фиксированный шаг 1/30 с.
 import { dmgMulH, hpMul, BIOMES, biomeOf, lawsOf, Q_COLORS, type HeroStats, type DropVis, type Biome, type Law } from './model';
 import { sfx } from './sfx';
@@ -19,7 +19,7 @@ function loadSprite(key: string, src: string) {
 
 function loadRoomSprites(spec: RoomSpec, hero: HeroBuild) {
   loadSprite('arena', './assets/spr/slate-floor.webp');
-  loadSprite(hero.id, `./assets/spr/iso-hero-${hero.id}.webp`);
+  loadSprite(hero.id, heroBattleSprite(hero.id));
   for (const wave of spec.waves) for (const enemy of wave) loadSprite(enemy.type, `./assets/spr/iso-enemy-${enemy.type}.webp`);
 }
 const ok = (i?: HTMLImageElement) => !!i && i.complete && i.naturalWidth > 0;
@@ -1815,27 +1815,30 @@ export class Engine {
     }
     g.globalAlpha = 1;
     for (const e of this.enemies) this.drawEnemy(e, alpha, ts, view, true);
-    for (const p of this.drops) {
-      g.save(); view.upright(g, drawX(p, alpha) * C, drawY(p, alpha) * C);
-      const X = 0, Y = -9 + Math.sin(p.age * 7) * 1.5;
+    const drawDrop = (p: Pickup) => {
+      const x = drawX(p, alpha) * C, y = drawY(p, alpha) * C;
+      drawBattleShadow(g, x, y, 7);
+      g.save(); view.upright(g, x, y);
+      const Y = -10 + Math.sin(p.age * 7) * 1.5;
       const art = p.art;
-      g.fillStyle = '#161419';
-      g.fillRect(X - 10, Y - 10, 20, 20);
-      g.strokeStyle = art.kind === 'gear' ? Q_COLORS[art.q] ?? Q_COLORS[0] : art.color;
-      g.lineWidth = 1;
-      g.strokeRect(X - 10, Y - 10, 20, 20);
+      g.shadowColor = art.kind === 'gear' ? Q_COLORS[art.q] ?? Q_COLORS[0] : art.color;
+      g.shadowBlur = 5;
       if (art.kind === 'gear') {
         const image = SPR[`loot:${art.base}`];
-        if (ok(image)) g.drawImage(image, X - 9, Y - 9, 18, 18);
+        if (ok(image)) {
+          const scale = 20 / Math.max(image.naturalWidth, image.naturalHeight);
+          const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
+          g.drawImage(image, -w / 2, Y - h / 2, w, h);
+        }
       } else {
         const atlas = SPR['loot:relics'];
         if (ok(atlas)) {
           const tile = atlas.naturalWidth / 10;
-          g.drawImage(atlas, (art.icon % 10) * tile, Math.floor(art.icon / 10) * tile, tile, tile, X - 9, Y - 9, 18, 18);
+          g.drawImage(atlas, (art.icon % 10) * tile, Math.floor(art.icon / 10) * tile, tile, tile, -10, Y - 10, 20, 20);
         }
       }
       g.restore();
-    }
+    };
     if (this.potion) {
       const { x, y, left } = this.potion;
       g.save();
@@ -1916,6 +1919,7 @@ export class Engine {
     };
     const stone = BATTLE_STONE[this.biome] ?? BATTLE_STONE.salt;
     const layers = [
+      ...this.drops.map((p) => ({ depth: drawY(p, alpha), draw: () => drawDrop(p) })),
       ...this.arrows.map((a) => ({ depth: drawY(a, alpha), draw: () => drawBolt(a) })),
       ...this.shots.map((s) => ({ depth: drawY(s, alpha), draw: () => drawShot(s) })),
       ...this.pillars.map((p) => ({ depth: p.y + p.h, draw: () => drawBattleBlock(g, view, p, C, stone) })),
@@ -1955,10 +1959,6 @@ export class Engine {
       g.strokeStyle = '#ffd2a0'; g.lineWidth = 2;
       g.beginPath(); g.arc(x, y, r + 9, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress); g.stroke(); return;
     }
-    if ((e.frostUntil ?? 0) > this.roomClock || (e.darkUntil ?? 0) > this.roomClock) {
-      g.strokeStyle = (e.frostUntil ?? 0) > this.roomClock ? ELEMENTS.frostArrow.color : ELEMENTS.darkArrow.color;
-      g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, r + 3, 0, Math.PI * 2); g.stroke();
-    }
     // Предупреждения контактных атак и опасных зон.
     if (e.st === 'sig' && (e.type === 'watcher' || (e.type === 'bull' && e.dash !== -1))) {
       const len = e.type === 'bull' ? (e.dash === -2 ? 3 : 6) : e.dash;
@@ -1988,27 +1988,11 @@ export class Engine {
         g.lineTo(x + Math.cos(dir) * (r + 17 + charge * 14), y + Math.sin(dir) * (r + 17 + charge * 14));
       }
       g.stroke();
-      g.beginPath(); g.arc(x, y, r + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * charge); g.stroke();
       g.globalAlpha = 1;
     }
     if (e.st === 'sig' && e.type === 'binder' && e.link) {
       const a = this.enemies.find((o) => o.id === e.link);
       if (a) { g.strokeStyle = '#f2d27a'; g.lineWidth = 2; g.setLineDash([5, 3]); g.beginPath(); g.moveTo(x, y); g.lineTo(drawX(a, alpha) * C, drawY(a, alpha) * C); g.stroke(); g.setLineDash([]); }
-    }
-    if (e.aura) {
-      const epic = this.spec.route === 'epic';
-      g.save();
-      g.strokeStyle = epic ? '#e7aaff' : '#ffc979';
-      g.lineWidth = 2;
-      if (epic) g.setLineDash([4, 3]);
-      g.beginPath(); g.ellipse(x, y + r * .62, r * 1.32, r * .54, 0, 0, 2 * Math.PI); g.stroke();
-      g.restore();
-    }
-    if (this.heroicGuard(e)) {
-      g.save();
-      g.strokeStyle = '#ffd899'; g.lineWidth = 2.5; g.setLineDash([7, 3]);
-      g.beginPath(); g.arc(x, y, r * 1.38, 0, 2 * Math.PI); g.stroke();
-      g.restore();
     }
     return;
     }
@@ -2016,6 +2000,29 @@ export class Engine {
     const col = { salt: '#d9e2e6', moth: '#8a6fb0', watcher: '#7a8a96', root: '#6b8a4e', binder: '#c9a46a', bull: '#a8573f', mother: '#d8cfa8', copper: '#c87a48', bell: '#b08a4a' }[e.type];
     g.fillStyle = col;
     drawBattleShadow(g, x, y, r);
+    // Кольца лежат у ног: спрайт закрывает дальнюю дугу, а преграды закрывают дальних врагов целиком.
+    const ring = (radius: number, color: string, width: number, dash: number[] = [], start = 0, end = 2 * Math.PI) => {
+      g.save(); g.strokeStyle = color; g.lineWidth = width; g.setLineDash(dash);
+      g.beginPath(); g.ellipse(x, y, radius, radius * .55, 0, start, end); g.stroke(); g.restore();
+    };
+    if (e.aura) {
+      const epic = this.spec.route === 'epic';
+      ring(r * 1.32, epic ? '#e7aaff' : '#ffc979', 2, epic ? [4, 3] : []);
+    }
+    if (this.heroicGuard(e)) ring(r * 1.38, '#ffd899', 2.5, [7, 3]);
+    const frozen = (e.frostUntil ?? 0) > this.roomClock;
+    if (frozen || (e.darkUntil ?? 0) > this.roomClock) ring(r + 3, frozen ? ELEMENTS.frostArrow.color : ELEMENTS.darkArrow.color, 1.5);
+    if (e.elite) ring(r + 6, e.mod === 'echo' ? '#b27ad9' : '#7fb3d9', 2);
+    if (e.shield > 0) ring(r + 9, '#7fb3d9', 3);
+    if (e.type === 'watcher' && e.st !== 'stun') {
+      const angle = Math.atan2(e.fy, e.fx);
+      ring(r + 4, '#d9e2e6', 3, [], angle - .9, angle + .9);
+    }
+    if (e.st === 'sig' && (e.type === 'moth' || e.type === 'copper' || e.type === 'mother')) {
+      const charge = 1 - Math.max(0, e.t) / (e.windup ?? 1);
+      const color = e.type === 'copper' ? '#ff9b62' : e.type === 'mother' ? '#f9ab82' : '#d1a0ed';
+      if (charge > 0) ring(r + 6, color, 1 + charge * 1.5, [], -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * charge);
+    }
     if (ok(spr)) {
       const sc = (e.type === 'moth' && e.st === 'sig' ? 1.3 : 1) * (e.st === 'sig' ? 1.08 : 1);
       const sz = r * 2.9 * sc * (1 + Math.sin(ts / 220 + e.id) * 0.04);
@@ -2024,9 +2031,6 @@ export class Engine {
       drawBattleSprite(g, spr, 0, e.type === 'moth' ? -7 : 0, sz, e.fx < 0);
       g.restore();
       if ((e.flash ?? 0) > 0) { g.globalAlpha = 0.55; g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1; }
-      if (e.type === 'watcher' && e.st !== 'stun') {
-        g.strokeStyle = '#d9e2e6'; g.lineWidth = 3; g.beginPath(); const a = Math.atan2(e.fy, e.fx); g.arc(x, y, r + 4, a - 0.9, a + 0.9); g.stroke();
-      }
     } else if (e.type === 'moth') {
       const open = e.st === 'sig' ? 1.6 : 1;
       g.beginPath(); g.ellipse(x - r * 0.7 * open, y, r * 0.8 * open, r * 0.5, -0.4, 0, Math.PI * 2);
@@ -2040,14 +2044,8 @@ export class Engine {
     } else {
       g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
       if (e.type === 'bull') { g.fillStyle = '#ece6da'; g.beginPath(); g.moveTo(x - r, y - r * 0.5); g.lineTo(x - r * 1.4, y - r * 1.2); g.lineTo(x - r * 0.6, y - r * 0.8); g.moveTo(x + r, y - r * 0.5); g.lineTo(x + r * 1.4, y - r * 1.2); g.lineTo(x + r * 0.6, y - r * 0.8); g.fill(); }
-      if (e.type === 'watcher' && e.st !== 'stun') {
-        g.strokeStyle = '#d9e2e6'; g.lineWidth = 4; g.beginPath(); const a = Math.atan2(e.fy, e.fx);
-        g.arc(x, y, r + 3, a - 0.9, a + 0.9); g.stroke();
-      }
     }
     if (e.st === 'stun') { g.save(); view.upright(g, x, y); g.fillStyle = '#f2b544'; g.font = '700 11px Rubik'; g.textAlign = 'center'; g.fillText('★', 0, -r * 3 - 6); g.restore(); }
-    if (e.elite) { g.strokeStyle = e.mod === 'echo' ? '#b27ad9' : '#7fb3d9'; g.lineWidth = 2; g.beginPath(); g.arc(x, y, r + 6, 0, Math.PI * 2); g.stroke(); }
-    if (e.shield > 0) { g.strokeStyle = '#7fb3d9'; g.lineWidth = 3; g.beginPath(); g.arc(x, y, r + 9, 0, Math.PI * 2); g.stroke(); }
     if (!isBoss(e.type)) {
       g.save(); view.upright(g, x, y);
       const top = -r * 3 - (e.type === 'moth' ? 10 : 5);
