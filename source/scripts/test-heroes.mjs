@@ -495,7 +495,7 @@ test('Выбор усилений детерминирован, предлага
 
 const arrowTarget = (id, x, y, type = 'salt') => ({ id, x, y, type, hp: 1000, max: 1000, st: 'pos', r: .3 });
 const arrowEngine = (perks, enemies = []) => Object.assign(Object.create(Engine.prototype), {
-  perks: new Set(perks), enemies, pillars: [], arrows: [], weaponFollowup: [], darkMarks: [], zaps: [], nova: [],
+  perks: new Set(perks), enemies, pillars: [], arrows: [], weaponFollowup: [], darkMarks: [], zaps: [], nova: [], impacts: [],
   roomClock: 5, stats: { range: 10, arrowSpeed: 20 }, balance: { speed: 1 },
   attackPower: () => 100, addFx() {}, hitEnemy(e, a) { e.hp -= a.dmg; }, damageEnemy(e, dmg) { e.hp -= dmg; },
 });
@@ -675,6 +675,60 @@ test('Колонна останавливает рывок и защищает �
   assert.equal(e.st, 'stun'); assert.equal(e.t, 1.5); assert.ok(e.x < 3.5); assert.deepEqual(hits, []);
 });
 
+test('Быстрая стрела попадает в пересекающего траекторию моба или босса, но не за тонкой стеной', () => {
+  for (const type of ['salt', 'bull']) {
+    for (const covered of [false, true]) {
+      const target = { ...arrowTarget(1, 5, 5, type), prevX: 5, prevY: 3 };
+      const eng = arrowEngine([], [target]);
+      eng.impacts = [];
+      if (covered) eng.pillars = [{ x: 4.6, y: 2, w: .08, h: 4 }];
+      eng.arrows.push(testArrow(3, 4, 40, 0));
+      eng.updateArrows(.1);
+      assert.equal(target.hp, covered ? 1000 : 900);
+      assert.equal(eng.arrows.length, 0);
+    }
+  }
+});
+
+test('Рывок Варкана разбивает первую колонну без урона герою за ней', () => {
+  const e = { ...enemy('bull'), st: 'atk', dash: 6 };
+  const cover = { x: 4, y: 5, w: .09, h: 2 };
+  const { eng, hits } = arena(e, 4.35, 6, [cover]);
+  eng.attackStep(e, .25, 1);
+  assert.ok(e.x < 3.5);
+  assert.equal(e.st, 'stun');
+  assert.equal(eng.pillars.length, 0);
+  assert.deepEqual(hits, []);
+});
+
+test('Вражеские снаряды проверяют движение героя и останавливаются на стене', () => {
+  for (const src of ['moth', 'motherFan', 'copper']) {
+    for (const covered of [false, true]) {
+      const { eng, hits } = arena(enemy(), 5, 5, covered ? [{ x: 4.6, y: 2, w: .08, h: 4 }] : []);
+      Object.assign(eng.hero, { prevX: 5, prevY: 3 });
+      eng.shots = [{ x: 3, y: 4, vx: 40, vy: 0, dmg: 16, src }];
+      eng.updateShots(.1);
+      assert.deepEqual(hits, covered ? [] : [[16, src]]);
+      assert.equal(eng.shots.length, 0);
+    }
+  }
+});
+
+test('Герой не пересекает основание босса, а движение вдоль стены не застревает', () => {
+  const boss = { ...enemy('bull', 5, 6), r: .85 };
+  const { eng } = arena(boss, 2, 6);
+  eng.moveCircle(eng.hero, 6, 0, .25, [boss]);
+  assert.ok(Math.abs(eng.hero.x - 3.9) < 1e-7);
+  eng.moveCircle(eng.hero, -1, 0, .25, [boss]);
+  assert.ok(eng.hero.x < 3);
+  eng.pillars = [{ x: 4, y: 5, w: 1, h: 4 }];
+  Object.assign(eng.hero, { x: 3.75, y: 6 });
+  eng.moveCircle(eng.hero, 0, 2, .25);
+  assert.equal(eng.hero.y, 8);
+  eng.moveCircle(eng.hero, 4, -.5, .25);
+  assert.ok(eng.hero.x <= 3.75 && eng.hero.y < 8);
+});
+
 test('Касания не суммируются, учитывают паузу, укрытие и состояние врага', () => {
   const mob = enemy('salt'), elite = { ...enemy('watcher'), elite: true }, boss = enemy('bull');
   const { eng, hits } = arena(mob, 2.7, 6);
@@ -787,7 +841,7 @@ test('Моб и крупный босс обходят широкую опору
       eng.steer(e, 9, 6, 2.2, 1 / 60);
       assert.ok(!eng.inPillar(e.x, e.y, e.r));
     }
-    assert.ok(Math.hypot(e.x - 9, e.y - 6) < 0.5, JSON.stringify(e));
+    assert.ok(e.x > 6 + e.r && Math.abs(Math.hypot(e.x - 9, e.y - 6) - (e.r + .25)) < .001, JSON.stringify(e));
   }
 });
 
@@ -1107,7 +1161,7 @@ test('Враг выходит из опоры и добирается до ге�
       eng.steer(mob, 6.27, 6, 2.2, 1 / 60);
       assert.ok(!eng.inPillar(mob.x, mob.y, mob.r));
     }
-    assert.ok(mob.x > 6.85 && Math.abs(mob.y - 6) < 0.2, JSON.stringify(mob));
+    assert.ok(mob.x > 6.85 && Math.abs(Math.hypot(mob.x - 6.27, mob.y - 6) - 1.1) < .001, JSON.stringify(mob));
   }
 });
 

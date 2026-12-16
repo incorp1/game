@@ -31,7 +31,7 @@ export let ROWS = 16, H = ROWS * CELL;
 export function setRows(r: number) { ROWS = Math.max(16, Math.min(22, Math.floor(r))); H = ROWS * CELL; }
 const isBoss = (t: string) => t === 'bull' || t === 'mother' || t === 'bell';
 const STEP = 1 / 30;
-// Предыдущие координаты нужны только для отрисовки; коллизии используют текущие.
+// Начало шага для интерполяции и проверок столкновения в относительном движении.
 type RenderPosition = { x: number; y: number; prevX?: number; prevY?: number };
 function snapshotPosition(p: RenderPosition) { p.prevX = p.x; p.prevY = p.y; }
 const drawX = (p: RenderPosition, alpha: number) => p.x + ((p.prevX ?? p.x) - p.x) * (1 - alpha);
@@ -98,7 +98,7 @@ export interface RoomSpec {
   waves: { type: EType; mod?: 'echo' | 'sealed'; x?: number; y?: number }[][]; pillars: Rect[]; route?: RunRoute; seed?: number; name?: string;
 }
 
-interface Enemy {
+interface Enemy extends RenderPosition {
   aura?: boolean;
   elemental?: Partial<Record<Element, number>>;
   burns?: { id: 'ember' | 'poisonArrow'; next: number; remaining: number; damage: number }[];
@@ -108,7 +108,7 @@ interface Enemy {
   exposureStacks?: number;
   tacticAt?: number;
   id: number; type: EType; x: number; y: number; r: number; hp: number; max: number;
-  windup?: number; dashEnd?: number; spawnTime?: number; st: 'spawn' | 'pos' | 'sig' | 'atk' | 'rec' | 'stun'; t: number; cd: number;
+  windup?: number; spawnTime?: number; st: 'spawn' | 'pos' | 'sig' | 'atk' | 'rec' | 'stun'; t: number; cd: number;
   fx: number; fy: number; dash: number; mod?: 'echo' | 'sealed'; elite: boolean;
   nav?: { point: Point; goal: Point; t: number; pillars: Rect[] };
   shield: number; attacks: number; dot: number; dotT: number;
@@ -192,6 +192,18 @@ export interface EngineCb { onClear: (kills: number) => void; onDeath: (src: str
 const dist = (ax: number, ay: number, bx: number, by: number) => Math.hypot(ax - bx, ay - by);
 
 const HERO_RADIUS = 0.25;
+const ARROW_RADIUS = .07, SHOT_RADIUS = .1;
+const WALL_GAP = .0001, HIT_EPSILON = 1e-7;
+
+function movingHit(x: number, y: number, dx: number, dy: number, target: RenderPosition,
+  radius: number, start = 0, end = 1) {
+  const px = target.prevX ?? target.x, py = target.prevY ?? target.y;
+  const vx = target.x - px, vy = target.y - py;
+  return segCircle(x, y, dx - vx * (end - start), dy - vy * (end - start),
+    px + vx * start, py + vy * start, radius);
+}
+
+const positionAt = (p: RenderPosition, t: number) => ({ x: drawX(p, t), y: drawY(p, t) });
 
 function segRect(x0: number, y0: number, dx: number, dy: number, r: Rect, pad: number): number {
   let t0 = 0, t1 = 1;
@@ -219,23 +231,39 @@ function segCircle(x0: number, y0: number, dx: number, dy: number, cx: number, c
   const t = (-b - Math.sqrt(D)) / (2 * a); return t >= 0 && t <= 1 ? t : Infinity;
 }
 
-function firstWall(x: number, y: number, dx: number, dy: number, pillars: Rect[], pad = 0.1) {
-  let t = Infinity, flipX = false, flipY = false;
-  const contact = (v: number, fx: boolean, fy: boolean) => {
+function firstWall(x: number, y: number, dx: number, dy: number, pillars: Rect[], pad: number) {
+  let t = Infinity, flipX = false, flipY = false, pillar: Rect | undefined;
+  const contact = (v: number, fx: boolean, fy: boolean, p?: Rect) => {
     if (v < 0 || v > 1) return;
-    if (v < t - 1e-7) { t = v; flipX = fx; flipY = fy; }
-    else if (Math.abs(v - t) <= 1e-7) { flipX ||= fx; flipY ||= fy; }
+    if (v < t - HIT_EPSILON) { t = v; flipX = fx; flipY = fy; pillar = p; }
+    else if (Math.abs(v - t) <= HIT_EPSILON) { flipX ||= fx; flipY ||= fy; pillar ??= p; }
   };
-  if (dx) contact(((dx > 0 ? COLS - pad : pad) - x) / dx, true, false);
-  if (dy) contact(((dy > 0 ? ROWS - pad : pad) - y) / dy, false, true);
+  if (!dx && !dy) return null;
+  if (dx) contact(Math.max(0, ((dx > 0 ? COLS - pad : pad) - x) / dx), true, false);
+  if (dy) contact(Math.max(0, ((dy > 0 ? ROWS - pad : pad) - y) / dy), false, true);
   for (const p of pillars) {
     const v = segRect(x, y, dx, dy, p, pad);
     if (v > 1) continue;
     const ax = dx ? ((dx > 0 ? p.x - pad : p.x + p.w + pad) - x) / dx : -Infinity;
     const ay = dy ? ((dy > 0 ? p.y - pad : p.y + p.h + pad) - y) / dy : -Infinity;
-    contact(v, ax >= ay - 1e-7, ay >= ax - 1e-7);
+    const inside = x > p.x - pad && x < p.x + p.w + pad && y > p.y - pad && y < p.y + p.h + pad;
+    // С касательной или при движении от поверхности не должно быть удара в момент 0.
+    if (!inside && Math.max(ax, ay) < -HIT_EPSILON) continue;
+    if (!inside && ((!dx && (x === p.x - pad || x === p.x + p.w + pad)) ||
+        (!dy && (y === p.y - pad || y === p.y + p.h + pad)))) continue;
+    contact(v, ax >= ay - HIT_EPSILON, ay >= ax - HIT_EPSILON, p);
   }
-  return t <= 1 ? { t, flipX, flipY } : null;
+  return t <= 1 ? { t, flipX, flipY, pillar } : null;
+}
+
+function circleTouchesArc(dx: number, dy: number, reach: number, direction: number, half: number, radius: number) {
+  const angle = Math.atan2(dy, dx) - direction;
+  const offset = Math.atan2(Math.sin(angle), Math.cos(angle));
+  if (Math.abs(offset) <= half) return true; // Внешний радиус уже проверен.
+  const edge = direction + Math.sign(offset) * half;
+  const ux = Math.cos(edge), uy = Math.sin(edge);
+  const along = Math.max(0, Math.min(reach, dx * ux + dy * uy));
+  return Math.hypot(dx - ux * along, dy - uy * along) <= radius;
 }
 
 function rng(seed: number) {
@@ -525,33 +553,24 @@ export class Engine {
   private inPillar(x: number, y: number, pad: number) {
     return this.pillars.some((p) => x > p.x - pad && x < p.x + p.w + pad && y > p.y - pad && y < p.y + p.h + pad);
   }
-  private moveCircle(o: { x: number; y: number }, dx: number, dy: number, r: number): boolean {
-    let bumped = false;
+  private moveCircle(o: RenderPosition, dx: number, dy: number, r: number, bodies: readonly (Point & { r: number })[] = []) {
     for (let step = 0; step < 3 && (dx || dy); step++) {
-      let t = Infinity, blockX = false, blockY = false;
-      const contact = (at: number, x: boolean, y: boolean) => {
-        if (at < 0 || at > 1) return;
-        if (at < t - 1e-7) { t = at; blockX = x; blockY = y; }
-        else if (Math.abs(at - t) < 1e-7) { blockX ||= x; blockY ||= y; }
-      };
-      if (dx) contact(((dx > 0 ? COLS - r : r) - o.x) / dx, true, false);
-      if (dy) contact(((dy > 0 ? ROWS - r : r) - o.y) / dy, false, true);
-      for (const p of this.pillars) {
-        const hit = segRect(o.x, o.y, dx, dy, p, r);
-        if (hit > 1) continue;
-        const tx = dx ? ((dx > 0 ? p.x - r : p.x + p.w + r) - o.x) / dx : -Infinity;
-        const ty = dy ? ((dy > 0 ? p.y - r : p.y + p.h + r) - o.y) / dy : -Infinity;
-        if (Math.max(tx, ty) < -1e-7) continue;
-        contact(hit, tx >= ty - 1e-7, ty >= tx - 1e-7);
+      const wall = firstWall(o.x, o.y, dx, dy, this.pillars, r);
+      let contact = wall?.t ?? 1, bodyHit = false;
+      for (const body of bodies) {
+        const ox = o.x - body.x, oy = o.y - body.y, rr = r + body.r;
+        // Уже пересекающиеся тела могут разойтись, но не пройти друг сквозь друга.
+        if (ox * ox + oy * oy <= rr * rr + HIT_EPSILON && ox * dx + oy * dy >= -HIT_EPSILON) continue;
+        const t = segCircle(o.x, o.y, dx, dy, body.x, body.y, rr);
+        if (t < contact && this.los(o.x + dx * t, o.y + dy * t, body.x, body.y)) { contact = t; bodyHit = true; }
       }
-      if (t > 1) { o.x += dx; o.y += dy; break; }
-      bumped = true;
-      o.x += dx * t - (blockX ? Math.sign(dx) * 0.0001 : 0);
-      o.y += dy * t - (blockY ? Math.sign(dy) * 0.0001 : 0);
-      dx = blockX ? 0 : dx * (1 - t); dy = blockY ? 0 : dy * (1 - t);
+      if (bodyHit || !wall) { o.x += dx * contact; o.y += dy * contact; return; }
+      o.x += dx * contact - (wall.flipX ? Math.sign(dx) * WALL_GAP : 0);
+      o.y += dy * contact - (wall.flipY ? Math.sign(dy) * WALL_GAP : 0);
+      dx = wall.flipX ? 0 : dx * (1 - contact); dy = wall.flipY ? 0 : dy * (1 - contact);
     }
-    return bumped;
   }
+
   private steer(e: Enemy, x: number, y: number, speed: number, dt: number) {
     this.freeEnemy(e);
     const route = e.nav;
@@ -568,7 +587,7 @@ export class Engine {
     const d = Math.hypot(dx, dy);
     if (d > 0) {
       const f = Math.min(1, speed * dt / d);
-      this.moveCircle(e, dx * f, dy * f, e.r);
+      this.moveCircle(e, dx * f, dy * f, e.r, [{ x: this.hero.x, y: this.hero.y, r: HERO_RADIUS }]);
     }
   }
 
@@ -615,7 +634,8 @@ export class Engine {
       const response = Math.hypot(h.vx, h.vy) > 0.05 && h.vx * tx + h.vy * ty < 0 ? 0.043 : 0.09;
       const blend = Math.min(1, dt / response);
       h.vx += (tx - h.vx) * blend; h.vy += (ty - h.vy) * blend;
-      const ox = h.x, oy = h.y; this.moveCircle(h, h.vx * dt, h.vy * dt, HERO_RADIUS);
+      const ox = h.x, oy = h.y;
+      this.moveCircle(h, h.vx * dt, h.vy * dt, HERO_RADIUS, this.enemies.filter((e) => e.hp > 0 && e.st !== 'spawn'));
       const walked = dist(ox, oy, h.x, h.y);
       if (walked > 1e-6) h.target = -1;
       this.ability.walk(walked);
@@ -643,11 +663,11 @@ export class Engine {
       if (!this.cleared) this.arrows.push(shot.arrow);
       return false;
     });
+    this.updateEnemies(dt);
     this.updateArrows(dt);
     if (this.weaponFollowup?.length) this.arrows.push(...this.weaponFollowup.splice(0));
     this.emitArrowTrails();
     this.updateDarkMarks();
-    this.updateEnemies(dt);
     this.updateShots(dt);
     this.updateHazards(dt);
     this.fx = this.fx.filter((f) => (f.t -= dt) > 0).slice(-24);
@@ -826,16 +846,23 @@ export class Engine {
       const step = Math.min(dt, (range - a.dist) / speed);
       if (!(step > 0)) { this.miss(a); return false; }
       const dx = a.vx * step, dy = a.vy * step;
-      const wall = firstWall(a.x, a.y, dx, dy, a.passesCover ? [] : this.pillars, .07);
+      const wall = firstWall(a.x, a.y, dx, dy, a.passesCover ? [] : this.pillars, ARROW_RADIUS);
       const tw = wall?.t ?? Infinity;
       const nx = a.x + dx, ny = a.y + dy;
       let te = Infinity, hitE: Enemy | null = null;
       for (const e of this.enemies) {
-        if (e.st === 'spawn' || a.hit.has(e.id)) continue;
-        const t = segCircle(a.x, a.y, dx, dy, e.x, e.y, e.r + 0.07); if (t < te) { te = t; hitE = e; }
+        if (e.hp <= 0 || e.st === 'spawn' || a.hit.has(e.id)) continue;
+        const t = movingHit(a.x, a.y, dx, dy, e, e.r + ARROW_RADIUS, 0, step / dt);
+        if (t >= te) continue;
+        const at = positionAt(e, t * step / dt);
+        if (!a.passesCover && !this.los(a.x + dx * t, a.y + dy * t, at.x, at.y)) continue;
+        te = t; hitE = e;
       }
-      if (tw <= te && tw <= 1) {
-        if (!wall || !(a.bounce || a.perkBounce) || a.dist > range) { this.miss(a); return false; }
+      if (tw <= te + HIT_EPSILON && tw <= 1) {
+        if (!wall || !(a.bounce || a.perkBounce)) {
+          this.attackImpact(a.x + dx * tw, a.y + dy * tw, .2, 'arrow');
+          this.miss(a); return false;
+        }
         if (a.bounce) { a.bounce--; a.banked = true; a.dmg *= 1.13; }
         else { a.perkBounce = false; a.banked = true; a.dmg *= ARROW_TUNING.wallDamage; }
         a.homing = false;
@@ -843,6 +870,7 @@ export class Engine {
         a.x += dx * wall.t; a.y += dy * wall.t;
         if (wall.flipX) { a.vx *= -1; a.x += Math.sign(a.vx) * .002; }
         if (wall.flipY) { a.vy *= -1; a.y += Math.sign(a.vy) * .002; }
+        snapshotPosition(a);
         return true;
       } // при совпадении стена важнее
       if (hitE && te <= 1) {
@@ -1220,8 +1248,12 @@ export class Engine {
     if (this.contactCd || h.inv > 0 || h.dead || this.cleared) return;
     let raw = 0, src = 'contact', attacker: Enemy | undefined;
     for (const e of this.enemies) {
-      if (e.st === 'spawn' || e.st === 'stun' || e.st === 'atk') continue;
-      if (dist(h.x, h.y, e.x, e.y) > e.r + HERO_RADIUS || !this.los(e.x, e.y, h.x, h.y)) continue;
+      if (e.hp <= 0 || e.st === 'spawn' || e.st === 'stun' || e.st === 'atk') continue;
+      const px = e.prevX ?? e.x, py = e.prevY ?? e.y;
+      const touch = movingHit(px, py, e.x - px, e.y - py, h, e.r + HERO_RADIUS + HIT_EPSILON);
+      if (touch > 1) continue;
+      const enemyAt = positionAt(e, touch), heroAt = positionAt(h, touch);
+      if (!this.los(enemyAt.x, enemyAt.y, heroAt.x, heroAt.y)) continue;
       if (this.stats?.weapon === 'demon' && this.arsenal?.guardUntil > this.roomClock && Math.cos(h.aim) * (e.x - h.x) + Math.sin(h.aim) * (e.y - h.y) > 0) continue;
       const boss = isBoss(e.type), damage = (boss ? 12 : e.elite ? 8 : 6) * this.balance.damage * (e.aura ? this.balance.auraDamage : 1);
       if (damage > raw) { raw = damage; attacker = e; src = boss ? 'bossContact' : 'contact'; }
@@ -1342,7 +1374,6 @@ export class Engine {
         if (d > 3.55 && this.heroicFlank(e, nx, ny, d, 1.5 * move, dt)) break;
         if (sight && d < 4.5 && e.cd <= 0) {
           e.dash = Math.max(1, d + 0.35);
-          e.dashEnd = e.dash * (firstWall(e.x, e.y, e.fx * e.dash, e.fy * e.dash, this.pillars, e.r)?.t ?? 1);
           sig(0.85);
         } else if (d > 3.5 || !sight) chase(1.5);
         break;
@@ -1504,23 +1535,23 @@ export class Engine {
   private attackStep(e: Enemy, dt: number, em: number) {
     const sp = e.type === 'bull' ? 11 : 9, step = Math.min(e.dash, sp * dt * this.movementMultiplier(e));
     const ox = e.x, oy = e.y;
-    let bumped: boolean;
-    if (e.type === 'watcher') {
-      const wall = firstWall(ox, oy, e.fx * step, e.fy * step, this.pillars, e.r);
-      bumped = wall !== null;
-      const travel = wall ? Math.max(0, step * wall.t - 0.0001) : step;
-      e.x += e.fx * travel; e.y += e.fy * travel;
-    } else bumped = this.moveCircle(e, e.fx * step, e.fy * step, e.r);
+    const dx = e.fx * step, dy = e.fy * step;
+    const wall = firstWall(ox, oy, dx, dy, this.pillars, e.r);
+    const travel = wall ? Math.max(0, wall.t - WALL_GAP / Math.max(step, WALL_GAP)) : 1;
+    const h = this.hero;
+    const hit = e.hitHero ? Infinity : movingHit(ox, oy, dx, dy, h, e.r + HERO_RADIUS);
+    const heroAt = positionAt(h, Math.min(hit, 1));
+    const reachesHero = hit <= travel && (!wall || hit < wall.t - HIT_EPSILON) &&
+      this.los(ox + dx * hit, oy + dy * hit, heroAt.x, heroAt.y);
+    e.x += dx * (reachesHero ? hit : travel); e.y += dy * (reachesHero ? hit : travel);
     e.dash -= step;
-    const h = this.hero, dx = e.x - ox, dy = e.y - oy;
-    const hit = e.hitHero ? Infinity : segCircle(ox, oy, dx, dy, h.x, h.y, e.r + HERO_RADIUS);
-    if (hit <= 1 && (e.type === 'bull' || this.los(ox + dx * hit, oy + dy * hit, h.x, h.y))) {
-      e.hitHero = true; const back = e.reverse;
-      this.hurt((e.type === 'bull' ? 30 : 24) * em, e.type === 'bull' ? (back ? 'bullBack' : 'bullCharge') : 'watcher', e);
+    if (reachesHero) {
+      e.hitHero = true; e.dash = 0;
+      this.hurt((e.type === 'bull' ? 30 : 24) * em, e.type === 'bull' ? (e.reverse ? 'bullBack' : 'bullCharge') : 'watcher', e);
     }
-    if (bumped) {
+    if (wall && !reachesHero) {
       if (e.type === 'watcher') { e.st = 'stun'; e.t = 1.5; e.cd = 2.5; this.addFx(e.x, e.y - 0.8, 'УЯЗВИМ!', '#f2b544'); return; }
-      const hitP = this.pillars.find((p) => e.x + e.fx * (e.r + 0.2) > p.x - 0.1 && e.x + e.fx * (e.r + 0.2) < p.x + p.w + 0.1 && e.y + e.fy * (e.r + 0.2) > p.y - 0.1 && e.y + e.fy * (e.r + 0.2) < p.y + p.h + 0.1);
+      const hitP = wall.pillar;
       if (hitP) { this.pillars = this.pillars.filter((p) => p !== hitP); e.st = 'stun'; e.t = 1.8; this.addFx(e.x, e.y - 1, 'ОГЛУШЁН!', '#f2b544'); }
       else { e.st = 'rec'; e.t = 1.25; this.addFx(e.x, e.y - 1, 'ОКНО ДЛЯ ВЫСТРЕЛА', '#f2b544'); }
       this.endCharge(e); return;
@@ -1543,9 +1574,17 @@ export class Engine {
       let time = dt;
       for (let i = 0; i < 3 && time > 0; i++) {
         const dx = s.vx * time, dy = s.vy * time;
-        const wall = firstWall(s.x, s.y, dx, dy, this.pillars);
-        const hit = segCircle(s.x, s.y, dx, dy, h.x, h.y, 0.37);
-        if (hit <= 1 && (!wall || hit < wall.t)) { this.attackImpact(s.x + dx * hit, s.y + dy * hit, 0.38, s.src); this.hurt(s.dmg, s.src, s.owner, s); return false; }
+        const wall = firstWall(s.x, s.y, dx, dy, this.pillars, SHOT_RADIUS);
+        const start = 1 - time / dt;
+        const hit = movingHit(s.x, s.y, dx, dy, h, HERO_RADIUS + SHOT_RADIUS, start);
+        if (hit <= 1 && (!wall || hit < wall.t - HIT_EPSILON)) {
+          const at = positionAt(h, start + hit * (1 - start));
+          const x = s.x + dx * hit, y = s.y + dy * hit;
+          if (this.los(x, y, at.x, at.y)) {
+            s.x = x; s.y = y;
+            this.attackImpact(x, y, .38, s.src); this.hurt(s.dmg, s.src, s.owner, s); return false;
+          }
+        }
         if (!wall) { s.x += dx; s.y += dy; return true; }
         this.attackImpact(s.x + dx * wall.t, s.y + dy * wall.t, 0.28, s.src);
         if (!s.bounce) return false;
@@ -1553,6 +1592,7 @@ export class Engine {
         s.x += dx * wall.t; s.y += dy * wall.t;
         if (wall.flipX) { s.vx = -s.vx; s.x += Math.sign(s.vx) * 0.001; }
         if (wall.flipY) { s.vy = -s.vy; s.y += Math.sign(s.vy) * 0.001; }
+        snapshotPosition(s);
       }
       return true;
     });
@@ -1574,9 +1614,10 @@ export class Engine {
       z.t -= dt;
       if (z.t > 0.65) return true;
       const dx = h.x - z.x, dy = h.y - z.y;
-      const exposed = z.kind === 'rect' ? dx > 0 && dx < z.w! && dy > 0 && dy < z.h!
-        : dx * dx + dy * dy < (z.r + 0.25) ** 2 &&
-          (z.kind !== 'arc' || dx * Math.cos(z.dir) + dy * Math.sin(z.dir) > Math.hypot(dx, dy) * Math.cos(z.half));
+      const exposed = z.kind === 'rect'
+        ? Math.hypot(dx - Math.max(0, Math.min(z.w!, dx)), dy - Math.max(0, Math.min(z.h!, dy))) <= HERO_RADIUS
+        : dx * dx + dy * dy <= (z.r + HERO_RADIUS) ** 2 && (z.kind !== 'arc' ||
+          (circleTouchesArc(dx, dy, z.r, z.dir, z.half, HERO_RADIUS) && this.los(z.x, z.y, h.x, h.y)));
       if (exposed && z.t <= 0.65) z.threatened = true;
       if (z.t > 0) return true;
       if (z.kind !== 'rect') this.attackImpact(z.x, z.y, z.r, z.src, z.kind === 'arc', z.dir, z.half);
@@ -1830,7 +1871,7 @@ export class Engine {
         for (let i = 0; i < 4; i++) { const a = t + (i * Math.PI) / 2; g.fillText(this.engr.rune, Math.cos(a) * 20, Math.sin(a) * 20); }
         g.restore(); g.globalAlpha = 1; g.textBaseline = 'alphabetic';
       }
-      drawBattleShadow(g, hx * C, hy * C, 12);
+      drawBattleShadow(g, hx * C, hy * C, HERO_RADIUS * C);
       const outfit = SPR[this.ability.build.id];
       if (ok(outfit)) {
         const bob = h.still === 0 ? Math.sin(ts / 78) * 1.4 : 0;
@@ -1857,23 +1898,10 @@ export class Engine {
       g.restore();
     }
     };
-    const stone = BATTLE_STONE[this.biome] ?? BATTLE_STONE.salt;
-    const props = this.pillars.map((p) => ({ depth: p.y + p.h, draw: () => drawBattleBlock(g, view, p, C, stone) }));
-    const actors = this.enemies.filter((e) => e.st !== 'spawn').map((e) => ({ depth: drawY(e, alpha), draw: () => this.drawEnemy(e, alpha, ts, view, false) }));
-    for (const item of [...props, ...actors, { depth: hy, draw: drawHero }].sort((a, b) => a.depth - b.depth)) item.draw();
-    for (const q of this.parts) { g.globalAlpha = Math.max(0, q.t / 0.35); g.fillStyle = q.c; g.fillRect(q.x * C - 1.5, q.y * C - 1.5, 3, 3); }
-    g.globalAlpha = 1;
-    for (const a of this.arrows) {
+    const drawBolt = (a: Arrow) => {
       drawArrow(g, drawX(a, alpha) * C, drawY(a, alpha) * C, Math.atan2(a.vy, a.vx), a.elementalOnly ? { ...this.skin, c: ELEMENTS.holyArrow.color, shape: 'line' } : this.skin, !!a.crit);
-    }
-    for (const n of this.nova) { g.globalAlpha = Math.max(0, n.t * 2); g.strokeStyle = n.c; g.lineWidth = 3; g.beginPath(); g.arc(n.x * C, n.y * C, (0.45 - n.t) * C * 3, 0, Math.PI * 2); g.stroke(); }
-    g.globalAlpha = 1;
-    for (const z of this.zaps) {
-      g.globalAlpha = Math.min(1, z.t * 4); g.strokeStyle = z.color ?? '#7fe0ff'; g.lineWidth = 2; g.beginPath(); g.moveTo(z.x1 * C, z.y1 * C);
-      g.lineTo(((z.x1 + z.x2) / 2 + 0.2) * C, ((z.y1 + z.y2) / 2 - 0.2) * C); g.lineTo(z.x2 * C, z.y2 * C); g.stroke();
-    }
-    g.globalAlpha = 1;
-    for (const s of this.shots) {
+    };
+    const drawShot = (s: Shot) => {
       const x = drawX(s, alpha) * C, y = drawY(s, alpha) * C, speed = Math.hypot(s.vx, s.vy) || 1;
       const dx = s.vx / speed, dy = s.vy / speed;
       const copper = s.src === 'copper', ash = s.src === 'motherFan';
@@ -1882,10 +1910,28 @@ export class Engine {
       g.strokeStyle = color; g.lineWidth = 2; g.globalAlpha = 0.55;
       g.beginPath(); g.moveTo(x - dx * tail, y - dy * tail); g.lineTo(x, y); g.stroke();
       g.globalAlpha = 1; g.fillStyle = color;
-      g.beginPath(); g.moveTo(x + dx * 6, y + dy * 6); g.lineTo(x - dy * 4, y + dx * 4);
-      g.lineTo(x - dx * 7, y - dy * 7); g.lineTo(x + dy * 4, y - dx * 4); g.closePath(); g.fill();
+      g.beginPath(); g.moveTo(x + dx * 3, y + dy * 3); g.lineTo(x - dy * 3, y + dx * 3);
+      g.lineTo(x - dx * 7, y - dy * 7); g.lineTo(x + dy * 3, y - dx * 3); g.closePath(); g.fill();
       g.fillStyle = '#fff0dc'; g.fillRect(x - 1, y - 1, 3, 3);
+    };
+    const stone = BATTLE_STONE[this.biome] ?? BATTLE_STONE.salt;
+    const layers = [
+      ...this.arrows.map((a) => ({ depth: drawY(a, alpha), draw: () => drawBolt(a) })),
+      ...this.shots.map((s) => ({ depth: drawY(s, alpha), draw: () => drawShot(s) })),
+      ...this.pillars.map((p) => ({ depth: p.y + p.h, draw: () => drawBattleBlock(g, view, p, C, stone) })),
+      ...this.enemies.filter((e) => e.st !== 'spawn').map((e) => ({ depth: drawY(e, alpha) + e.r, draw: () => this.drawEnemy(e, alpha, ts, view, false) })),
+      { depth: hy + HERO_RADIUS, draw: drawHero },
+    ];
+    for (const item of layers.sort((a, b) => a.depth - b.depth)) item.draw();
+    for (const q of this.parts) { g.globalAlpha = Math.max(0, q.t / 0.35); g.fillStyle = q.c; g.fillRect(q.x * C - 1.5, q.y * C - 1.5, 3, 3); }
+    g.globalAlpha = 1;
+    for (const n of this.nova) { g.globalAlpha = Math.max(0, n.t * 2); g.strokeStyle = n.c; g.lineWidth = 3; g.beginPath(); g.arc(n.x * C, n.y * C, (0.45 - n.t) * C * 3, 0, Math.PI * 2); g.stroke(); }
+    g.globalAlpha = 1;
+    for (const z of this.zaps) {
+      g.globalAlpha = Math.min(1, z.t * 4); g.strokeStyle = z.color ?? '#7fe0ff'; g.lineWidth = 2; g.beginPath(); g.moveTo(z.x1 * C, z.y1 * C);
+      g.lineTo(((z.x1 + z.x2) / 2 + 0.2) * C, ((z.y1 + z.y2) / 2 - 0.2) * C); g.lineTo(z.x2 * C, z.y2 * C); g.stroke();
     }
+    g.globalAlpha = 1;
     g.strokeStyle = '#121014';
     for (const f of this.fx) {
       g.globalAlpha = Math.min(1, f.t * 3); g.fillStyle = f.color;
@@ -1916,14 +1962,13 @@ export class Engine {
     // Предупреждения контактных атак и опасных зон.
     if (e.st === 'sig' && (e.type === 'watcher' || (e.type === 'bull' && e.dash !== -1))) {
       const len = e.type === 'bull' ? (e.dash === -2 ? 3 : 6) : e.dash;
-      const end = (e.type === 'watcher' ? e.dashEnd ?? len : len) * C, radius = r + HERO_RADIUS * C;
+      const wall = firstWall(e.x, e.y, e.fx * len, e.fy * len, this.pillars, e.r);
+      const end = len * (wall?.t ?? 1) * C, radius = r + HERO_RADIUS * C;
       g.save(); g.translate(x, y); g.rotate(Math.atan2(e.fy, e.fx));
       g.fillStyle = (e.dash === -2 ? this.hatchV : this.hatch) ?? '#d9543f55';
       g.strokeStyle = e.dash === -2 ? '#b27ad9' : '#d9543f';
-      if (e.type === 'watcher') {
-        g.beginPath(); g.arc(0, 0, radius, Math.PI / 2, Math.PI * 1.5);
-        g.arc(end, 0, radius, -Math.PI / 2, Math.PI / 2); g.closePath(); g.fill(); g.stroke();
-      } else { g.fillRect(0, -r, end, r * 2); g.strokeRect(0, -r, end, r * 2); }
+      g.beginPath(); g.arc(0, 0, radius, Math.PI / 2, Math.PI * 1.5);
+      g.arc(end, 0, radius, -Math.PI / 2, Math.PI / 2); g.closePath(); g.fill(); g.stroke();
       g.restore();
       if (e.type === 'bull') { g.fillStyle = '#ffd2a0'; g.font = '700 11px Rubik'; g.textAlign = 'center'; g.fillText(e.dash === -2 ? 'ОБРАТНЫЙ РЫВОК' : 'РЫВОК', x, y - r - 9); }
     }
@@ -1970,11 +2015,11 @@ export class Engine {
     const spr = SPR[e.type];
     const col = { salt: '#d9e2e6', moth: '#8a6fb0', watcher: '#7a8a96', root: '#6b8a4e', binder: '#c9a46a', bull: '#a8573f', mother: '#d8cfa8', copper: '#c87a48', bell: '#b08a4a' }[e.type];
     g.fillStyle = col;
+    drawBattleShadow(g, x, y, r);
     if (ok(spr)) {
       const sc = (e.type === 'moth' && e.st === 'sig' ? 1.3 : 1) * (e.st === 'sig' ? 1.08 : 1);
       const sz = r * 2.9 * sc * (1 + Math.sin(ts / 220 + e.id) * 0.04);
       if (e.st === 'sig') { g.fillStyle = 'rgba(217,84,63,0.25)'; g.beginPath(); g.arc(x, y, r + 5, 0, Math.PI * 2); g.fill(); }
-      drawBattleShadow(g, x, y, r);
       g.save(); view.upright(g, x, y);
       drawBattleSprite(g, spr, 0, e.type === 'moth' ? -7 : 0, sz, e.fx < 0);
       g.restore();
