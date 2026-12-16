@@ -26,14 +26,16 @@ test('Проекция боя сохраняет направление джой
   const view = await import('../src/game/battle-view.ts');
   for (const height of [480, 540, 660]) {
     const camera = view.battleView(360, height);
-    for (const [x, y] of [[0, 0], [360, 0], [360, height], [0, height]]) {
-      assert.ok(camera.x(x, y) >= 11 && camera.x(x, y) <= 349);
-      assert.ok(camera.y(x, y) >= 35 && camera.y(x, y) <= height - 35);
-    }
-    for (const [dx, dy] of [[1, 0], [0, 1], [-1, -1]]) {
+    for (const x of [0, 360]) assert.ok(camera.x(x) >= 12 && camera.x(x) <= 348);
+    for (const y of [0, height]) assert.ok(camera.y(y) >= 24 && camera.y(y) <= height - 24);
+    let matrix;
+    camera.ground({ transform: (...args) => { matrix = args; } });
+    assert.equal(matrix[1], 0, 'горизонтальные линии не наклонены');
+    assert.equal(matrix[2], 0, 'вертикальные линии не наклонены');
+    for (const [dx, dy] of [[1, 0], [0, 1], [-1, -1], [2, -1]]) {
       const world = view.screenToBattle(dx, dy);
-      const x = camera.x(world.x, world.y) - camera.x(0, 0);
-      const y = camera.y(world.x, world.y) - camera.y(0, 0);
+      const x = camera.x(world.x) - camera.x(0);
+      const y = camera.y(world.y) - camera.y(0);
       assert.ok(Math.abs(x * dy - y * dx) < 1e-9);
       assert.ok(x * dx + y * dy > 0);
     }

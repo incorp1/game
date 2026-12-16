@@ -9,7 +9,7 @@ import { sfx } from './sfx';
 import { RELIC_BY_ID, RELIC_RARITIES, relicFraction } from './relics';
 
 import { nearestOpenPoint, nextWaypoint, type Point } from './navigation';
-import { battleView, drawBattleBlock, drawBattleSprite, screenToBattle, type BattleView } from './battle-view';
+import { BATTLE_STONE, battleView, drawBattleBlock, drawBattleShadow, drawBattleSprite, screenToBattle, type BattleView } from './battle-view';
 
 const SPR: Record<string, HTMLImageElement> = {};
 function loadSprite(key: string, src: string) {
@@ -18,7 +18,7 @@ function loadSprite(key: string, src: string) {
 }
 
 function loadRoomSprites(spec: RoomSpec, hero: HeroBuild) {
-  loadSprite('arena', './assets/spr/salt-arena.webp');
+  loadSprite('arena', './assets/spr/slate-floor.webp');
   loadSprite(hero.id, `./assets/spr/iso-hero-${hero.id}.webp`);
   for (const wave of spec.waves) for (const enemy of wave) loadSprite(enemy.type, `./assets/spr/iso-enemy-${enemy.type}.webp`);
 }
@@ -1624,27 +1624,59 @@ export class Engine {
     layer.width = W; layer.height = H;
     this.arenaHasTexture = textured; this.arenaLayerBiome = this.biome;
     this.view = battleView(W, H);
-    const g = layer.getContext('2d', { alpha: false })!, C = CELL;
+    const g = layer.getContext('2d', { alpha: false })!;
     const voidLight = g.createRadialGradient(W * .5, H * .49, 20, W * .5, H * .49, H * .65);
     voidLight.addColorStop(0, this.biome === 'archive' ? '#253a36' : this.biome === 'bronze' ? '#3d2a27' : '#2b283e');
     voidLight.addColorStop(1, '#100e18');
     g.fillStyle = voidLight; g.fillRect(0, 0, W, H);
-    this.view.ground(g);
-    // Низкий борт сохраняет видимость героя у самой границы.
-    const rim = ['#171621', '#22202d', '#534b5d', '#746679'];
-    drawBattleBlock(g, this.view, { x: 0, y: 0, w: COLS, h: ROWS }, C, rim, 0);
-    g.fillStyle = '#322c3b'; g.fillRect(0, 0, W, H);
-    if (textured) g.drawImage(stone, 0, 0, W, H);
-    g.fillStyle = this.biome === 'archive' ? '#18332870' : this.biome === 'bronze' ? '#49291566' : '#21192950';
-    g.fillRect(0, 0, W, H);
-    for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
-      const shade = (x * 23 + y * 31 + x * y * 13) % 7;
-      g.fillStyle = shade < 3 ? '#150e2230' : shade > 4 ? '#b8a6cb15' : '#30263a18';
-      g.fillRect(x * C + 1, y * C + 1, C - 2, C - 2);
+    const view = this.view;
+    const stonePalette = BATTLE_STONE[this.biome] ?? BATTLE_STONE.salt;
+    const left = view.x(0), right = view.x(W), top = view.y(0), bottom = view.y(H);
+    g.save(); view.ground(g);
+    g.fillStyle = '#6e6681'; g.fillRect(0, 0, W, H);
+    if (textured) {
+      for (let y = 0; y < H; y += W) {
+        const slice = Math.min(W, H - y);
+        g.drawImage(stone, 0, 0, stone.naturalWidth, stone.naturalHeight * slice / W, 0, y, W, slice);
+      }
+    } else {
+      const colors = ['#746b89', '#7c748f', '#69647d', '#807591', '#716c86'];
+      for (let row = 0; row * 52 < H; row++) {
+        for (let col = -1; col * 58 < W; col++) {
+          const x = col * 58 + (row % 2) * 29, y = row * 52;
+          const c = (col * 13 + row * 7 + 40) % colors.length;
+          const w = Math.min(W, x + 57) - Math.max(0, x);
+          if (w <= 0) continue;
+          g.fillStyle = colors[c]; g.fillRect(Math.max(0, x), y, w, Math.min(51, H - y));
+          g.fillStyle = '#c3b8d62c'; g.fillRect(Math.max(0, x) + 1, y + 1, Math.max(0, w - 3), 2);
+        }
+      }
     }
-    g.strokeStyle = '#a795b638'; g.lineWidth = 2; g.strokeRect(1, 1, W - 2, H - 2);
-    drawBattleBlock(g, this.view, { x: 0, y: 0, w: COLS, h: .18 }, C, rim, 14);
-    drawBattleBlock(g, this.view, { x: 0, y: .18, w: .18, h: ROWS - .18 }, C, rim, 9);
+    const light = g.createRadialGradient(W * .50, H * .46, W * .12, W * .50, H * .46, H * .65);
+    light.addColorStop(0, this.biome === 'archive' ? '#355b4e38' : this.biome === 'bronze' ? '#784d3b44' : '#45405718');
+    light.addColorStop(1, '#191325a0');
+    g.fillStyle = light; g.fillRect(0, 0, W, H);
+    g.restore();
+    // Борта стоят за границей коллизий, поэтому не закрывают героя и снаряды.
+    g.fillStyle = stonePalette[0]; g.fillRect(left - 9, top - 23, right - left + 18, 23);
+    g.fillRect(left - 9, bottom, right - left + 18, 11);
+    g.fillStyle = stonePalette[1];
+    g.fillRect(left - 8, top - 18, right - left + 16, 18);
+    g.fillRect(left - 8, bottom, right - left + 16, 9);
+    for (let x = left - 8; x < right + 7; x += 29) {
+      const cap = Math.min(28, right + 8 - x);
+      g.fillStyle = stonePalette[2]; g.fillRect(x, top - 23, cap, 7);
+      g.fillStyle = stonePalette[3]; g.fillRect(x + 1, top - 22, Math.max(0, cap - 2), 1);
+      g.fillStyle = stonePalette[0]; g.fillRect(x, top - 15, 1, 14);
+    }
+    for (const x of [left - 8, right]) {
+      g.fillStyle = stonePalette[1]; g.fillRect(x, top - 10, 8, bottom - top + 13);
+      for (let y = top - 10; y < bottom; y += 25) {
+        g.fillStyle = stonePalette[2]; g.fillRect(x, y, 7, Math.min(23, bottom - y));
+        g.fillStyle = stonePalette[3]; g.fillRect(x + 1, y + 1, 5, 1);
+      }
+    }
+    g.strokeStyle = '#b9abc74a'; g.beginPath(); g.moveTo(left, bottom + .5); g.lineTo(right, bottom + .5); g.stroke();
     return layer;
   }
 
@@ -1673,7 +1705,7 @@ export class Engine {
 
   private render(alpha: number, ts: number) {
     const g = this.ctx, C = CELL;
-    g.save(); g.imageSmoothingEnabled = false;
+    g.save(); g.imageSmoothingEnabled = true;
     if (this.shakeT > 0) g.translate((Math.random() - 0.5) * 4, (Math.random() - 0.5) * 4);
     if (this.shakeT > 0) { g.fillStyle = '#211b2a'; g.fillRect(-4, -4, W + 8, H + 8); }
     g.drawImage(this.getArenaLayer(), 0, 0);
@@ -1798,12 +1830,12 @@ export class Engine {
         for (let i = 0; i < 4; i++) { const a = t + (i * Math.PI) / 2; g.fillText(this.engr.rune, Math.cos(a) * 20, Math.sin(a) * 20); }
         g.restore(); g.globalAlpha = 1; g.textBaseline = 'alphabetic';
       }
-      g.fillStyle = '#08070cc0'; g.beginPath(); g.arc(hx * C, hy * C, 10, 0, 2 * Math.PI); g.fill();
+      drawBattleShadow(g, hx * C, hy * C, 12);
       const outfit = SPR[this.ability.build.id];
       if (ok(outfit)) {
         const bob = h.still === 0 ? Math.sin(ts / 78) * 1.4 : 0;
         g.save(); view.upright(g, hx * C, hy * C);
-        const flip = view.x(Math.cos(facing), Math.sin(facing)) < view.x(0, 0);
+        const flip = Math.cos(facing) < 0;
         drawBattleSprite(g, outfit, 0, bob, 49, flip);
         g.restore();
       } else {
@@ -1825,10 +1857,10 @@ export class Engine {
       g.restore();
     }
     };
-    const stone = this.biome === 'archive' ? ['#292821', '#36392e', '#505846', '#7f8660'] : this.biome === 'bronze' ? ['#302525', '#4d352b', '#76533c', '#a8734d'] : ['#2b2636', '#3e3548', '#65576e', '#867994'];
-    const props = this.pillars.map((p) => ({ depth: view.y((p.x + p.w) * C, (p.y + p.h) * C), draw: () => drawBattleBlock(g, view, p, C, p.leaf ? ['#293724', '#3d4a2a', '#586744', '#91a269'] : stone, p.leaf ? 10 : Math.min(28, 13 + 5 * Math.min(p.w, p.h))) }));
-    const actors = this.enemies.filter((e) => e.st !== 'spawn').map((e) => ({ depth: view.y(drawX(e, alpha) * C, drawY(e, alpha) * C), draw: () => this.drawEnemy(e, alpha, ts, view, false) }));
-    for (const item of [...props, ...actors, { depth: view.y(hx * C, hy * C), draw: drawHero }].sort((a, b) => a.depth - b.depth)) item.draw();
+    const stone = BATTLE_STONE[this.biome] ?? BATTLE_STONE.salt;
+    const props = this.pillars.map((p) => ({ depth: p.y + p.h, draw: () => drawBattleBlock(g, view, p, C, stone) }));
+    const actors = this.enemies.filter((e) => e.st !== 'spawn').map((e) => ({ depth: drawY(e, alpha), draw: () => this.drawEnemy(e, alpha, ts, view, false) }));
+    for (const item of [...props, ...actors, { depth: hy, draw: drawHero }].sort((a, b) => a.depth - b.depth)) item.draw();
     for (const q of this.parts) { g.globalAlpha = Math.max(0, q.t / 0.35); g.fillStyle = q.c; g.fillRect(q.x * C - 1.5, q.y * C - 1.5, 3, 3); }
     g.globalAlpha = 1;
     for (const a of this.arrows) {
@@ -1942,9 +1974,9 @@ export class Engine {
       const sc = (e.type === 'moth' && e.st === 'sig' ? 1.3 : 1) * (e.st === 'sig' ? 1.08 : 1);
       const sz = r * 2.9 * sc * (1 + Math.sin(ts / 220 + e.id) * 0.04);
       if (e.st === 'sig') { g.fillStyle = 'rgba(217,84,63,0.25)'; g.beginPath(); g.arc(x, y, r + 5, 0, Math.PI * 2); g.fill(); }
-      g.fillStyle = '#08070caa'; g.beginPath(); g.arc(x, y, r * .83, 0, 2 * Math.PI); g.fill();
+      drawBattleShadow(g, x, y, r);
       g.save(); view.upright(g, x, y);
-      drawBattleSprite(g, spr, 0, e.type === 'moth' ? -7 : 0, sz, view.x(e.fx, e.fy) < view.x(0, 0));
+      drawBattleSprite(g, spr, 0, e.type === 'moth' ? -7 : 0, sz, e.fx < 0);
       g.restore();
       if ((e.flash ?? 0) > 0) { g.globalAlpha = 0.55; g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1; }
       if (e.type === 'watcher' && e.st !== 'stun') {

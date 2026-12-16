@@ -1,52 +1,70 @@
-// Проекция влияет только на отрисовку и направление экранного ввода.
-const A = .94, B = .35, C = -.38, D = .76;
-const determinant = A * D - B * C;
+// Камера смотрит вдоль оси комнаты: объём даёт высота объектов, а не поворот пола.
+const DEPTH = .84;
+const WALL = 12;
 
 export function screenToBattle(dx: number, dy: number) {
-  return { x: (D * dx - C * dy) / determinant, y: (-B * dx + A * dy) / determinant };
+  return { x: dx, y: dy / DEPTH };
 }
 
 export function battleView(width: number, height: number) {
-  const spanX = A * width - C * height, spanY = B * width + D * height;
-  const s = Math.min((width - 24) / spanX, (height - 92) / spanY);
-  const tx = (width - spanX * s) / 2 - C * height * s;
-  const ty = (height - spanY * s) / 2 - 5;
+  const scale = Math.min((width - WALL * 2) / width, (height - 56) / (height * DEPTH));
+  const sy = scale * DEPTH;
+  const tx = (width - width * scale) / 2;
+  const ty = (height - height * sy) / 2 + 3;
   return {
-    ground(g: CanvasRenderingContext2D) { g.transform(s * A, s * B, s * C, s * D, tx, ty); },
-    x(x: number, y: number) { return tx + s * (A * x + C * y); },
-    y(x: number, y: number) { return ty + s * (B * x + D * y); },
-    // Вызов внутри ground: экранные размеры вокруг заданной точки мира.
+    ground(g: CanvasRenderingContext2D) { g.transform(scale, 0, 0, sy, tx, ty); },
+    x(x: number) { return tx + scale * x; },
+    y(y: number) { return ty + sy * y; },
     upright(g: CanvasRenderingContext2D, x: number, y: number) {
       g.translate(x, y);
-      g.transform(D / (s * determinant), -B / (s * determinant), -C / (s * determinant), A / (s * determinant), 0, 0);
+      g.scale(1 / scale, 1 / sy);
     },
   };
 }
 export type BattleView = ReturnType<typeof battleView>;
 
 export type BattleBox = { x: number; y: number; w: number; h: number; leaf?: boolean };
+type Stone = readonly [shadow: string, front: string, top: string, edge: string];
+export const BATTLE_STONE: Record<string, Stone> = {
+  salt: ['#29263c', '#4f4764', '#80758f', '#a499b4'],
+  archive: ['#242f30', '#405654', '#687c70', '#90a08b'],
+  bronze: ['#38292d', '#654742', '#936e5e', '#b99279'],
+};
+const LEAF: Stone = ['#2a3330', '#435448', '#6a8060', '#9aa880'];
 
-export function drawBattleBlock(g: CanvasRenderingContext2D, view: BattleView, p: BattleBox, cell: number, palette: readonly string[], height: number) {
-  const x = p.x * cell, y = p.y * cell, right = x + p.w * cell, bottom = y + p.h * cell;
-  const a = [view.x(x, y), view.y(x, y)], b = [view.x(right, y), view.y(right, y)];
-  const c = [view.x(right, bottom), view.y(right, bottom)], d = [view.x(x, bottom), view.y(x, bottom)];
-  const lift = ([sx, sy]: number[]) => [sx, sy - height];
-  const face = (color: string, ...points: number[][]) => {
-    g.beginPath(); g.moveTo(points[0][0], points[0][1]);
-    for (let i = 1; i < points.length; i++) g.lineTo(points[i][0], points[i][1]);
-    g.closePath(); g.fillStyle = color; g.fill(); g.stroke();
-  };
+export function drawBattleBlock(g: CanvasRenderingContext2D, view: BattleView, box: BattleBox, cell: number, stone: Stone) {
+  const x = box.x * cell, y = box.y * cell;
+  const w = view.x(x + box.w * cell) - view.x(x), d = view.y(y + box.h * cell) - view.y(y);
+  const h = box.leaf ? 11 : Math.min(25, 12 + 5 * Math.min(box.w, box.h));
+  const [shadow, front, top, edge] = box.leaf ? LEAF : stone;
+  const bevel = Math.min(4, w / 5, d / 5);
   g.save();
-  view.upright(g, 0, 0);
-  g.translate(-view.x(0, 0), -view.y(0, 0));
-  g.strokeStyle = '#101016'; g.lineWidth = 1;
-  const al = lift(a), bl = lift(b), cl = lift(c), dl = lift(d);
-  face(palette[0], bl, b, c, cl);
-  face(palette[1], dl, d, c, cl);
-  face(palette[2], al, bl, cl, dl);
-  g.strokeStyle = palette[3];
-  g.beginPath(); g.moveTo(dl[0] + 1, dl[1]); g.lineTo(cl[0] - 1, cl[1]); g.stroke();
+  view.upright(g, x, y);
+  // Тень остаётся у основания, границы препятствия совпадают с мировой геометрией.
+  g.fillStyle = '#17122436'; g.fillRect(2, 0, w + 3, d + 4);
+  g.fillStyle = shadow;
+  g.beginPath(); g.moveTo(0, -h + bevel); g.lineTo(w, -h + bevel);
+  g.lineTo(w, d - bevel); g.lineTo(w - bevel, d); g.lineTo(bevel, d); g.lineTo(0, d - bevel); g.fill();
+  g.fillStyle = front; g.fillRect(bevel, d - h, w - 2 * bevel, h - 2);
+  g.fillStyle = top;
+  g.beginPath(); g.moveTo(bevel, -h); g.lineTo(w - bevel, -h); g.lineTo(w, -h + bevel);
+  g.lineTo(w, d - h - bevel); g.lineTo(w - bevel, d - h); g.lineTo(bevel, d - h);
+  g.lineTo(0, d - h - bevel); g.lineTo(0, -h + bevel); g.closePath(); g.fill();
+  g.strokeStyle = edge; g.lineWidth = 1.4;
+  g.beginPath(); g.moveTo(2, -h + bevel); g.lineTo(bevel + 1, -h + 1); g.lineTo(w - bevel - 1, -h + 1); g.stroke();
+  g.globalAlpha = .3; g.strokeStyle = shadow;
+  g.beginPath(); g.moveTo(bevel, d - h - 3); g.lineTo(w - bevel, d - h - 3); g.stroke();
+  for (let joint = 32; joint < w - 10; joint += 33) {
+    g.beginPath(); g.moveTo(joint, d - h + 1); g.lineTo(joint, d - 2); g.stroke();
+  }
   g.restore();
+}
+
+export function drawBattleShadow(g: CanvasRenderingContext2D, x: number, y: number, radius: number) {
+  g.fillStyle = '#1a132b42';
+  g.beginPath(); g.ellipse(x + radius * .18, y + 2, radius * 1.13, radius * .73, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#1a132b46';
+  g.beginPath(); g.ellipse(x, y + 1, radius * .77, radius * .48, 0, 0, Math.PI * 2); g.fill();
 }
 
 export function drawBattleSprite(g: CanvasRenderingContext2D, image: HTMLImageElement, x: number, y: number, size: number, flip: boolean) {
