@@ -75,7 +75,7 @@ export default function Camp({ profile, onStart }: { profile: Profile; onStart: 
   useEffect(() => subscribePwa(setPwa), []);
   const [shopPage, setShopPage] = useState<'chest' | 'skins'>('chest');
   const [gearPreview] = useState(() => window.location.hash === '#gear-card');
-  const [tab, setTab] = useState<Tab>(gearPreview ? 'gear' : 'run');
+  const [tab, setTab] = useState<Tab>(() => window.location.hash === '#relics' ? 'relic' : gearPreview ? 'gear' : 'run');
   const [avatarPage, setAvatarPage] = useState<'training' | 'settings' | 'notices' | null>(null);
   const [, force] = useState(0);
   const [msg, setMsg] = useState('');

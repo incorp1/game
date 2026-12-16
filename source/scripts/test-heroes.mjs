@@ -54,42 +54,49 @@ test('Карточка брони и старого именного трофе�
   assert.match(trophy[5].effects[0], /Вторая надпись «Обратный звон»/);
 });
 
-test('Реликвии: каталог, отсечки этажей и вес целевого поиска', async () => {
-  const { RELICS, rollRelicDrop } = await relicModule;
+test('Реликвии: выпадение без цели поиска, редкость и целые находки', () => {
+  const { RELICS, RELIC_BY_ID, rollRelicDrop } = relicModule;
   assert.equal(RELICS.length, 110);
   assert.deepEqual([0, 1, 2, 3].map((tier) => RELICS.filter((r) => r.tier === tier).length), [23, 45, 37, 5]);
-  const p = { maxHorizon: 12, dust: 0 };
-  assert.equal(rollRelicDrop(p, 5, 'boss', 1, 0, () => 0), undefined);
-  assert.deepEqual(rollRelicDrop(p, 6, 'boss', 1, 0, () => 0), { id: 'precision-slingshot', amount: 3 });
-  assert.equal(rollRelicDrop(p, 12, 'fight', 10, 0, () => .02), undefined);
-  assert.equal(rollRelicDrop(p, 12, 'elite', 10, 0, () => .04, false), undefined);
-  assert.equal(rollRelicDrop(p, 13, 'boss', 1, 0, () => 0).amount, 5);
-  assert.equal(rollRelicDrop(p, 25, 'boss', 1, 2, () => 0).amount, 6);
+  const p = { maxHorizon: 40, coins: 0, relicFocus: RELICS[0].id };
+  const sequence = (...rolls) => () => rolls.shift();
+  assert.equal(rollRelicDrop(p, 2, 'boss', 1, 0, () => 0), undefined);
+  assert.deepEqual(rollRelicDrop(p, 3, 'boss', 1, 0, sequence(0, .5, .99)), { id: RELICS[11].id, amount: 8 });
+  assert.equal(rollRelicDrop(p, 12, 'fight', 10, 0, () => .08), undefined);
+  assert.equal(RELIC_BY_ID.get(rollRelicDrop(p, 25, 'elite', 1, 2, () => 0).id).tier, 1);
+  assert.equal(rollRelicDrop(p, 13, 'boss', 1, 0, () => 0).amount, 30);
+  assert.equal(rollRelicDrop(p, 25, 'boss', 1, 2, () => 0).amount, 60);
 });
 
-test('Реликвии: сборка, звёзды и пассивные бонусы всех собранных реликвий', async () => {
-  const { RELICS, relicCost, relicProgress, upgradeRelic, grantRelicDrop, relicBonuses } = await relicModule;
-  const p = newProfile(); p.dust = 500;
+test('Реликвии: сборка, личные осколки, монеты, звёзды и сохранения', () => {
+  const { RELICS, relicCost, relicProgress, upgradeRelic, grantRelicDrop, relicBonuses, relicLevelCap, RESONANCES, resonanceProgress } = relicModule;
+  const p = newProfile(); p.dust = 500; p.coins = 1000;
   const r = RELICS[0];
-  assert.ok(upgradeRelic(p, r.id));
-  for (const [index, item] of RELICS.slice(0, 4).entries()) {
-    const before = relicBonuses(p);
-    grantRelicDrop(p, { id: item.id, amount: 12 });
-    assert.deepEqual(relicBonuses(p), before);
-    assert.equal(upgradeRelic(p, item.id), null);
-    const key = ['air', 'ground', 'melee', 'hp'][index];
-    assert.ok(relicBonuses(p)[key] > (before[key] ?? 0));
-  }
-  assert.equal(relicCost(r, { shards: 8, level: 4, stars: 0 }).kind, 'star');
+  assert.match(upgradeRelic(p, r.id), /осколков/);
+  assert.deepEqual(relicBonuses(p), {});
+  grantRelicDrop(p, { id: r.id, amount: 30 });
+  assert.equal(upgradeRelic(p, r.id), null);
+  assert.equal(relicLevelCap(0), 7);
+  assert.equal(relicCost(r, { shards: 9, level: 7, stars: 0 }), null);
   const beforeUpgrade = relicBonuses(p).air;
-  for (let i = 0; i < 5; i++) assert.equal(upgradeRelic(p, r.id), null);
-  assert.deepEqual(relicProgress(p, r.id), { shards: 2, level: 4, stars: 1 });
+  grantRelicDrop(p, { id: r.id, amount: 30, complete: true });
+  const cost = relicCost(r, relicProgress(p, r.id));
+  const beforeCoins = p.coins;
+  assert.equal(upgradeRelic(p, r.id), null);
+  assert.equal(p.coins, beforeCoins - cost.coins);
+  assert.equal(p.dust, 500);
+  const starCost = relicCost(r, relicProgress(p, r.id), 'star');
+  assert.equal(upgradeRelic(p, r.id, 'star'), null);
+  assert.deepEqual(relicProgress(p, r.id), { shards: 30 - starCost.shards - cost.shards, level: 1, stars: 1 });
   assert.ok(relicBonuses(p).air > beforeUpgrade);
-  const restored = importProfile(JSON.stringify({ ...p, relicSlots: [r.id] }));
+  const set = RESONANCES[0];
+  assert.equal(resonanceProgress(p, set).value, 0);
+  for (const id of set.ids) grantRelicDrop(p, { id, amount: 30, complete: true });
+  assert.equal(resonanceProgress(p, set).value, set.value);
+  const restored = importProfile(JSON.stringify({ ...p, relicSlots: [r.id], relicFocus: r.id }));
   assert.deepEqual(restored.relics, p.relics);
-  assert.equal('relicSlots' in restored, false);
+  assert.equal('relicSlots' in restored || 'relicFocus' in restored, false);
   assert.deepEqual(relicBonuses(restored), relicBonuses(p));
-  assert.ok(game.heroStats(restored).maxHp > game.heroStats(newProfile()).maxHp);
 });
 
 test('Реликвии: у полной коллекции каждый эффект ниже потолка, но ещё растёт', async () => {
@@ -110,15 +117,16 @@ test('Реликвии: добыча сохраняется только при 
   const { relicProgress } = await relicModule;
   const p = newProfile(); p.maxHorizon = 3; p.horizon = 3; game.bindRng(p);
   const boss = rollRoom(p, 'boss', 1, 9, 'salt');
-  const { id, amount } = boss.r.relicDrops[0];
+  const { id, amount, complete } = boss.r.relicDrops[0];
   assert.equal(relicProgress(p, id).shards, 0);
   assert.equal(game.finishFloor(p, boss, 1, 'marksman', 3), null);
   p.run = { node: 9, h: 3, roll: boss, total: emptyReward() };
   const total = game.finishFloor(p, boss, 1, 'marksman', 3);
   assert.equal(total.relicDrops[0].amount, amount);
-  assert.equal(relicProgress(p, id).shards, amount);
+  const granted = complete ? { level: 0, stars: 0, shards: 0 } : { level: -1, stars: 0, shards: amount };
+  assert.deepEqual(relicProgress(p, id), granted);
   assert.equal(game.finishFloor(p, boss, 1, 'marksman', 3), null);
-  assert.equal(relicProgress(p, id).shards, amount);
+  assert.deepEqual(relicProgress(p, id), granted);
 });
 
 test('Подсказки показывают суммарный бонус с учётом знака и дробной части', () => {

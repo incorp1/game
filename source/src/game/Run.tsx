@@ -361,7 +361,8 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
 
 function BattleLoot({ r, heroName }: { r: Reward; heroName: string }) {
   const relics = new Map<string, number>();
-  for (const { id, amount } of r.relicDrops ?? []) relics.set(id, (relics.get(id) ?? 0) + amount);
+  const found = (r.relicDrops ?? []).filter((drop) => drop.complete);
+  for (const { id, amount, complete } of r.relicDrops ?? []) if (!complete) relics.set(id, (relics.get(id) ?? 0) + amount);
   const relicCount = [...relics.values()].reduce((sum, count) => sum + count, 0);
   const loot = [
     { label: 'Монеты', value: r.coins, Icon: Coins, color: '#f2b544' },
@@ -375,6 +376,7 @@ function BattleLoot({ r, heroName }: { r: Reward; heroName: string }) {
       const relic = RELIC_BY_ID.get(id);
       return <li key={id} style={{ color: relic ? RELIC_RARITIES[relic.tier].color : undefined }}>{relic?.name ?? 'Реликвия'} · +{amount}</li>;
     })}</ul> },
+    { label: 'Целые реликвии', value: found.length, Icon: Gem, color: '#f2ce89', detail: <ul>{found.map((drop, index) => <li key={`${drop.id}-${index}`}>{RELIC_BY_ID.get(drop.id)?.name} · дубликат даёт {drop.amount} осколков</li>)}</ul> },
     { label: 'Мастерство героя', value: r.heroXp ?? 0, Icon: Trophy, color: '#e9c377', detail: <p>{heroName}</p> },
     { label: 'Осколки героя', value: r.heroShards ?? 0, Icon: Gem, color: '#8fd5d2', detail: r.shardHero && <p>{HEROES[r.shardHero].name}</p> },
   ].filter(({ value }) => value > 0);

@@ -1,62 +1,120 @@
 import { useState } from 'react';
-import { Gem, Search, X } from 'lucide-react';
+import * as Dialog from '@radix-ui/react-dialog';
+import { Coins, Gem, LockKeyhole, X } from 'lucide-react';
 import type { Profile } from './model';
-import { BONUS, focusRelic, RELICS, RELIC_BY_ID, RELIC_RARITIES, relicBonuses, relicCost, relicEffects, relicProgress, upgradeRelic, type Bonus, type Relic, type Tier } from './relics';
-import { GameTip } from './GameTip';
+import { BONUS, RELICS, RELIC_BY_ID, RELIC_RARITIES, RESONANCES, relicBonuses, relicCost, relicEffects, relicLevelCap, relicProgress, relicTrial, resonanceProgress, upgradeRelic, type Bonus, type Relic, type RelicTrack } from './relics';
 import './relics.css';
 
-const PAGE_SIZE = 15;
 export const RelicIcon = ({ relic, size = 40 }: { relic: Relic; size?: number }) => (
   <span aria-hidden="true" className="relic-icon" style={{ width: size, height: size, backgroundSize: `${size * 10}px ${size * 11}px`,
     backgroundPosition: `-${(relic.icon % 10) * size}px -${Math.floor(relic.icon / 10) * size}px` }} />
 );
-const amountText = (value: number, key: keyof typeof BONUS) => `+${value.toLocaleString('ru-RU', { maximumFractionDigits: 2 })}${['armor', 'crit', 'critPower', 'dodge'].includes(key) ? '' : '%'}`;
+const amountText = (value: number, key: Bonus) => `+${value.toLocaleString('ru-RU', { maximumFractionDigits: 2 })}${['armor', 'crit', 'critPower', 'dodge'].includes(key) ? '' : '%'}`;
+const number = (v: number) => v.toLocaleString('ru-RU');
+const groups = RELIC_RARITIES.map((rarity, tier) => ({ ...rarity, cards: RELICS.filter((item) => item.tier === tier) })).reverse();
 
-export default function RelicVault({ profile: p, act }: { profile: Profile; act: (fn: () => string | null, ok?: string) => void }) {
-  const [filter, setFilter] = useState<Tier | 'all' | 'owned'>('all');
-  const [search, setSearch] = useState('');
-  const [limit, setLimit] = useState(PAGE_SIZE);
-  const [selected, setSelected] = useState<string | null>(null);
-  const owned = RELICS.filter((relic) => relicProgress(p, relic.id).level >= 0).length;
+type Act = (fn: () => string | null, ok?: string) => void;
+export default function RelicVault({ profile: p, act }: { profile: Profile; act: Act }) {
+  const [onlyOwned, setOnlyOwned] = useState(false);
+  const owned = RELICS.filter((item) => relicProgress(p, item.id).level >= 0).length;
   const bonuses = Object.entries(relicBonuses(p)) as [Bonus, number][];
-  const cards = RELICS.filter((relic) => (filter === 'all' || (filter === 'owned' ? relicProgress(p, relic.id).level >= 0 : relic.tier === filter)) &&
-    `${relic.name} ${relicEffects(relic, 0, 0).map(({ key }) => BONUS[key][0]).join(' ')}`.toLowerCase().includes(search.trim().toLowerCase()));
-  const relic = RELIC_BY_ID.get(selected ?? '');
-  const progress = relic && relicProgress(p, relic.id);
-  const planned = RELIC_BY_ID.get(p.relicFocus ?? '') ?? RELICS[0];
-  const cost = relic && progress && relicCost(relic, progress);
-  const rarity = relic && RELIC_RARITIES[relic.tier];
   return <section className="relic-vault">
-    <header className="relic-header"><div><Gem size={15} aria-hidden="true" /> <span>КОЛЛЕКЦИЯ МАЯКА</span></div><h2>Реликвии</h2></header>
+    <header className="relic-header">
+      <div className="relic-emblem"><Gem size={25} aria-hidden="true" /></div>
+      <div><small>АРХИВ МАЯКА</small><h2 className="font-display">Реликвии</h2></div>
+      <span className="relic-count" aria-label={`Собрано ${owned} из ${RELICS.length}`}><b>{owned}</b> / {RELICS.length}</span>
+    </header>
     <details className="relic-bonuses">
-      <summary className="game-disclosure"><span>Бонусы коллекции <b>{owned} / {RELICS.length}</b></span></summary>
+      <summary>Бонусы коллекции</summary>
       {bonuses.length ? <dl>{bonuses.map(([key, value]) => <div key={key}><dt>{BONUS[key][0]}</dt><dd>{amountText(value, key)}</dd></div>)}</dl>
-        : <p className="relic-hint">Соберите первую реликвию, чтобы получить бонус.</p>}
+        : <p>Собранные реликвии действуют постоянно. Экипировать их не нужно.</p>}
     </details>
-    <div className="game-info-row"><p className="relic-hint">Поиск: <b>{planned.name}</b></p><GameTip label="Как работают реликвии"><p>Все собранные реликвии дают бонусы. Одинаковые эффекты складываются с убывающей отдачей.</p><p>Осколки сохраняются после победы над боссом. На этажах более чем на 6 ниже открытого они не выпадают.</p></GameTip></div>
-    <div className="relic-toolbar"><label className="relic-search"><Search size={16} aria-hidden="true" /><input aria-label="Поиск реликвии" placeholder="Название, эффект" value={search} onChange={(e) => { setSearch(e.target.value); setLimit(PAGE_SIZE); }} /></label>
-      <select aria-label="Фильтр реликвий" value={filter} onChange={(e) => {
-      const value = e.target.value; setFilter(value === 'all' || value === 'owned' ? value : Number(value) as Tier); setLimit(PAGE_SIZE);
-    }}><option value="all">Все редкости</option><option value="owned">Собранные</option>{RELIC_RARITIES.map((r, tier) => <option key={r.short} value={tier}>{r.short}</option>)}</select></div>
-    <div className="relic-cards">{cards.slice(0, limit).map((item) => {
-      const current = relicProgress(p, item.id), quality = RELIC_RARITIES[item.tier];
-      return <button type="button" key={item.id} className="relic-card" style={{ borderInlineStartColor: quality.color }} onClick={() => setSelected(item.id)}>
-        <RelicIcon relic={item} size={30} /><b>{item.name}</b><span style={{ color: quality.color }}>{current.level >= 0 ? `Ур. ${current.level} · ${current.stars}★` : `${current.shards}/${quality.unlock} оск.`}</span>
-      </button>;
-    })}</div>
-    {!cards.length && <p className="relic-hint">Подходящих реликвий нет.</p>}
-    {cards.length > limit && <button className="btn-sec w-full" onClick={() => setLimit((value) => value + PAGE_SIZE)}>Показать ещё · {cards.length - limit}</button>}
-    {relic && progress && rarity && <div className="relic-backdrop" onClick={() => setSelected(null)}>
-      <section role="dialog" aria-modal="true" aria-label={relic.name} className="relic-detail" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === 'Escape') setSelected(null); }}>
-        <button className="relic-close" autoFocus aria-label="Закрыть карточку" onClick={() => setSelected(null)}><X size={19} /></button>
-        <header><RelicIcon relic={relic} size={48} /><div><span style={{ color: rarity.color }}>{rarity.name} · с этажа {rarity.floor}</span><h3>{relic.name}</h3><p>{progress.level < 0 ? 'Не собрана' : `Уровень ${progress.level}/30 · ${progress.stars}/8 ★`}</p></div></header>
-        <dl>{relicEffects(relic, Math.max(0, progress.level), progress.stars).filter(({ value }) => value > 0).map(({ key, value, label }) => <div key={label}><dt><small>{label}</small>{BONUS[key][0]}</dt><dd>{amountText(value, key)}</dd></div>)}</dl>
-        <div className="game-info-row"><p className="relic-hint">Осколки: <b>{progress.shards}</b> · Пыль: <b>{p.dust}</b></p><GameTip label="Как считаются эффекты">В карточке показаны номинальные эффекты. Фактические значения — в бонусах коллекции.</GameTip></div>
-        {cost ? <button type="button" className="btn-primary w-full" disabled={progress.shards < cost.shards || p.dust < cost.dust} onClick={() => act(() => upgradeRelic(p, relic.id), 'Реликвия обновлена')}>
-          {cost.kind === 'unlock' ? 'Собрать' : cost.kind === 'star' ? 'Добавить звезду' : 'Повысить уровень'} · {[cost.shards ? `${cost.shards} оск.` : '', cost.dust ? `${cost.dust} пыли` : ''].filter(Boolean).join(' + ')}
-        </button> : <p className="relic-hint">Максимальный уровень и звёзды.</p>}
-        <button type="button" className="btn-sec w-full" disabled={p.maxHorizon < rarity.floor} onClick={() => act(() => focusRelic(p, relic.id), 'Цель поиска обновлена')}>{p.relicFocus === relic.id ? 'Снять цель поиска' : `Искать осколки${p.maxHorizon < rarity.floor ? ` · с этажа ${rarity.floor}` : ''}`}</button>
-      </section>
-    </div>}
+    <details className="relic-bonuses">
+      <summary>Резонанс комплектов</summary>
+      <dl>{RESONANCES.map((set) => {
+        const { collected, value } = resonanceProgress(p, set);
+        return <div key={set.name}><dt>{set.name}<small>{set.ids.map((id) => RELIC_BY_ID.get(id)?.name).join(' · ')}</small></dt>
+          <dd>{collected} / {set.ids.length}{value > 0 && <small>{BONUS[set.key][0]} {amountText(value, set.key)}</small>}</dd></div>;
+      })}</dl>
+    </details>
+    <div className="relic-toolbar"><span>КОЛЛЕКЦИЯ</span><button type="button" aria-pressed={onlyOwned} onClick={() => setOnlyOwned(!onlyOwned)}>Только собранные</button></div>
+    {onlyOwned && !owned && <p className="relic-empty">Пока ничего не собрано. Осколки выпадают в походах с 3-го этажа.</p>}
+    {groups.map(({ short, color, cards }) => {
+      const acquired = cards.filter((item) => relicProgress(p, item.id).level >= 0);
+      const visible = onlyOwned ? acquired : cards;
+      return visible.length > 0 && <section className="relic-group" key={short} style={{ borderTopColor: color }}>
+        <h3>{short}<span>{acquired.length} / {cards.length}</span></h3>
+        <div className="relic-grid">{visible.map((item) => <RelicCard key={item.id} relic={item} profile={p} act={act} />)}</div>
+      </section>;
+    })}
   </section>;
+}
+
+function RelicCard({ relic, profile, act }: { relic: Relic; profile: Profile; act: Act }) {
+  const progress = relicProgress(profile, relic.id);
+  const rarity = RELIC_RARITIES[relic.tier];
+  const owned = progress.level >= 0;
+  const ready = (['level', 'star'] as const).some((track) => {
+    const cost = relicCost(relic, progress, track);
+    return cost && cost.shards <= progress.shards && cost.coins <= profile.coins;
+  });
+  return <Dialog.Root>
+    <Dialog.Trigger className="relic-card" data-owned={owned} aria-label={`${relic.name}: ${owned ? `уровень ${progress.level}, звёзд ${progress.stars}` : `${progress.shards} из ${rarity.unlock} осколков`}`}>
+      <span className="relic-tile" style={{ borderColor: rarity.color }}>
+        <RelicIcon relic={relic} size={43} />
+        {owned ? <span className="relic-level">+{progress.level}</span> : <LockKeyhole className="relic-lock" size={12} aria-hidden="true" />}
+        {ready && <i className="relic-ready" title="Доступно улучшение" />}
+      </span>
+      <span className="relic-card-meta">{owned ? <span className="relic-stars">★ {progress.stars}</span> : <>
+        <span className="relic-progress"><i style={{ width: `${Math.min(100, progress.shards * 100 / rarity.unlock)}%` }} /></span>
+        <span>{progress.shards}/{rarity.unlock}</span>
+      </>}</span>
+    </Dialog.Trigger>
+    <Dialog.Portal><Dialog.Overlay className="relic-backdrop" /><Dialog.Content className="relic-detail">
+      <RelicDetail relic={relic} profile={profile} act={act} />
+    </Dialog.Content></Dialog.Portal>
+  </Dialog.Root>;
+}
+
+function RelicDetail({ relic, profile, act }: { relic: Relic; profile: Profile; act: Act }) {
+  const rarity = RELIC_RARITIES[relic.tier];
+  const progress = relicProgress(profile, relic.id);
+  const owned = progress.level >= 0;
+  const [track, setTrack] = useState<RelicTrack>(() => progress.level >= relicLevelCap(progress.stars) && progress.stars < rarity.stars ? 'star' : 'level');
+  const [status, setStatus] = useState('');
+  const cost = relicCost(relic, progress, track);
+  const affordable = !!cost && cost.shards <= progress.shards && cost.coins <= profile.coins;
+  const label = !owned ? 'Собрать' : track === 'level' ? 'Усилить' : 'Добавить звезду';
+  const trial = relicTrial(profile, relic.id, progress.level);
+  const effects = relicEffects(relic, Math.max(0, progress.level), progress.stars, profile);
+  const next = cost && owned ? relicEffects(relic, progress.level + Number(track === 'level'), progress.stars + Number(track === 'star'), profile) : null;
+  return <>
+    <Dialog.Close className="relic-close" aria-label="Закрыть карточку"><X size={21} /></Dialog.Close>
+    <header className="relic-detail-header">
+      <div className="relic-plinth" style={{ borderColor: rarity.color }}><RelicIcon relic={relic} size={78} /></div>
+      <small style={{ color: rarity.color }}>{rarity.name}</small>
+      <Dialog.Title className="font-display">{relic.name}</Dialog.Title>
+      <Dialog.Description>{owned ? `Уровень +${progress.level} / +${relicLevelCap(progress.stars)} · ★ ${progress.stars} / ${Math.max(rarity.stars, progress.stars)}` : `Не собрана · добыча с ${rarity.floor}-го этажа`}</Dialog.Description>
+    </header>
+    {owned && <div className="relic-tracks" role="group" aria-label="Способ улучшения">
+      <button type="button" aria-pressed={track === 'level'} onClick={() => { setStatus(''); setTrack('level'); }}>Усиление</button>
+      <button type="button" aria-pressed={track === 'star'} onClick={() => { setStatus(''); setTrack('star'); }}>Звёзды</button>
+    </div>}
+    <dl className="relic-effects">{effects.map(({ key, value, label: effect }, i) => value > 0 || (next?.[i].value ?? 0) > 0 ? <div key={effect}>
+      <dt><small>{effect}</small>{BONUS[key][0]}</dt><dd>{amountText(value, key)}{next && next[i].value > value && <b> → {amountText(next[i].value, key)}</b>}</dd>
+    </div> : null)}</dl>
+    {trial && <p className="relic-trial"><span>{trial.label}</span><b>{trial.count * trial.step} / {trial.cap * trial.step}</b></p>}
+    {cost ? <>
+      <div className="relic-prices">
+        <div data-short={progress.shards < cost.shards}><Gem size={16} aria-hidden="true" /><span>Осколки <b>{number(progress.shards)} / {number(cost.shards)}</b></span></div>
+        {!!cost.coins && <div data-short={profile.coins < cost.coins}><Coins size={16} aria-hidden="true" /><span>Монеты <b>{number(profile.coins)} / {number(cost.coins)}</b></span></div>}
+      </div>
+      <button type="button" className="btn-primary relic-action" disabled={!affordable} onClick={() => {
+        const success = !owned ? 'Реликвия собрана' : track === 'level' ? 'Уровень повышен' : 'Звезда добавлена';
+        act(() => { const error = upgradeRelic(profile, relic.id, track); setStatus(error ?? success); return error; }, success);
+      }}>{label}</button>
+      {!affordable && <p className="relic-note">{progress.shards < cost.shards ? `Не хватает осколков: ${number(cost.shards - progress.shards)}` : `Не хватает монет: ${number(cost.coins - profile.coins)}`}</p>}
+    </> : <p className="relic-note">{track === 'level' && progress.level < 30 ? 'Добавьте звезду, чтобы поднять предел уровня.' : 'Достигнут максимум.'}</p>}
+    {status && <p className="relic-feedback" role="status">{status}</p>}
+  </>;
 }

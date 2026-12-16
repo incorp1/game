@@ -1122,7 +1122,7 @@ export class Engine {
     if (d.extra) burst(d.extra === 'mat' ? 'dust' : d.extra);
     if (d.coins) this.addFx(e.x, e.y - 0.1, `+${d.coins}`, '#f2ce93', 'coin');
     const relic = d.relic && RELIC_BY_ID.get(d.relic.id);
-    if (relic && d.relic) this.addFx(e.x, e.y - 1.85, `◇ Осколки ×${d.relic.amount}`, RELIC_RARITIES[relic.tier].color);
+    if (relic && d.relic) this.addFx(e.x, e.y - 1.85, d.relic.complete ? '◇ Реликвия!' : `◇ Осколки ×${d.relic.amount}`, RELIC_RARITIES[relic.tier].color);
     if (d.xp) this.addFx(e.x, e.y + 0.38, `+${d.xp}exp`, '#a5c9bb', 'xp');
     if (d.item !== undefined) this.addFx(e.x, e.y - 1.2, Q_LABEL[d.item], Q_COLORS[d.item]);
   }

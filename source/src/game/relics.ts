@@ -2,11 +2,23 @@ import { RELIC_LEVEL_GROWTH, RELIC_ROWS, RELIC_STAR_MULT } from './relic-catalog
 
 export const RELIC_FLOOR = 3;
 export const RELIC_RARITIES = [
-  { name: 'Добротная', short: 'Добротные', color: '#8bc679', floor: 3, unlock: 4 },
-  { name: 'Эпическая', short: 'Эпические', color: '#c09ae4', floor: 7, unlock: 8 },
-  { name: 'Легендарная', short: 'Легендарные', color: '#f2b544', floor: 13, unlock: 12 },
-  { name: 'Высшая', short: 'Высшие', color: '#ec897d', floor: 25, unlock: 18 },
+  { name: 'Добротная', short: 'Добротные', color: '#8bc679', floor: 3, unlock: 30, stars: 8 },
+  { name: 'Эпическая', short: 'Эпические', color: '#c09ae4', floor: 7, unlock: 30, stars: 6 },
+  { name: 'Легендарная', short: 'Легендарные', color: '#f2b544', floor: 13, unlock: 30, stars: 6 },
+  { name: 'Высшая', short: 'Высшие', color: '#ec897d', floor: 25, unlock: 60, stars: 6 },
 ] as const;
+const LEVEL_CAPS = [7, 12, 17, 21, 25, 29, 30, 30, 30];
+const STAR_SHARDS = [
+  [25, 50, 75, 120, 180, 250, 360, 480], [20, 40, 60, 100, 160, 240],
+  [20, 40, 60, 100, 160, 240], [60, 80, 110, 150, 220, 320],
+];
+// Стоимость по ступеням из вики в масштабе нашей экономики (~1:250).
+const LEVEL_COINS = [
+  [47000, 105000, 300000, 520000, 920000, 1428000, 500000],
+  [52500, 162000, 450000, 780000, 1380000, 2130000, 750000],
+  [64000, 210000, 600000, 1040000, 1840000, 2840000, 1000000],
+  [222000, 450000, 950000, 1600000, 2600000, 4000000, 1400000],
+];
 export type Tier = 0 | 1 | 2 | 3;
 export const RELICS = RELIC_ROWS.map(([id, name, rarity, base, baseValue, advanced, stars, exclusive, milestones], icon) =>
   ({ id, name, tier: rarity as Tier, base, baseValue, advanced, stars, exclusive, milestones, icon }));
@@ -14,83 +26,111 @@ export type Relic = typeof RELICS[number];
 export const RELIC_BY_ID = new Map(RELICS.map((relic) => [relic.id, relic]));
 const POOLS = RELIC_RARITIES.map((_, tier) => RELICS.filter((relic) => relic.tier === tier));
 
-export type RelicProgress = { shards: number; level: number; stars: number };
-export type RelicDrop = { id: string; amount: number };
+export type RelicProgress = { shards: number; level: number; stars: number; trialStart?: number };
+const TRIALS: Record<string, { stat: 'kills' | 'bossKills'; label: string; step: number; caps: number[] }> = {
+  'giant-greatsword': { stat: 'kills', label: 'Побеждённые враги', step: 20, caps: [8, 20, 30, 40] },
+  'bloom-of-eternity': { stat: 'kills', label: 'Побеждённые враги', step: 20, caps: [12, 20, 30, 45] },
+  dragonscale: { stat: 'bossKills', label: 'Побеждённые боссы', step: 1, caps: [6, 10, 18, 32] },
+  'whirlwind-mauler': { stat: 'bossKills', label: 'Побеждённые боссы', step: 1, caps: [5, 10, 15, 25] },
+  'archmage-s-robe': { stat: 'bossKills', label: 'Побеждённые боссы', step: 1, caps: [6, 10, 18, 32] },
+  'spirit-snake-gemcore': { stat: 'bossKills', label: 'Побеждённые боссы', step: 2, caps: [5, 10, 16, 24] },
+};
+const trialCount = (p: RelicState, id: string) => p.stats?.[TRIALS[id]?.stat] ?? 0;
+const startTrial = (p: RelicState, id: string) => TRIALS[id] ? { trialStart: trialCount(p, id) } : {};
+export function relicTrial(p: RelicState, id: string, level: number) {
+  const trial = TRIALS[id], start = relicProgress(p, id).trialStart;
+  if (!trial || start === undefined) return;
+  const cap = trial.caps[level >= 25 ? 3 : level >= 15 ? 2 : level >= 5 ? 1 : 0];
+  return { label: trial.label, count: Math.min(cap, Math.floor(Math.max(0, trialCount(p, id) - start) / trial.step)), cap, step: trial.step };
+}
+export type RelicDrop = { id: string; amount: number; complete?: boolean };
 export type RelicState = {
   relics?: Record<string, RelicProgress>;
-  relicFocus?: string;
   maxHorizon: number;
-  dust: number;
+  coins: number;
+  stats?: { kills?: number; bossKills?: number };
 };
 const EMPTY: Readonly<RelicProgress> = Object.freeze({ shards: 0, level: -1, stars: 0 });
 const integer = (value: unknown, min: number, max: number, fallback = min) =>
   typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, Math.floor(value))) : fallback;
 export const relicProgress = (p: RelicState, id: string): Readonly<RelicProgress> => p.relics?.[id] ?? EMPTY;
-export const relicLevelCap = (stars: number) => Math.min(30, 4 + stars * 5);
+export const relicLevelCap = (stars: number) => LEVEL_CAPS[stars] ?? 30;
 export function normalizeRelics(p: RelicState) {
   const clean: Record<string, RelicProgress> = {};
   for (const relic of RELICS) {
     const old = p.relics?.[relic.id];
     if (!old || typeof old !== 'object') continue;
     const level = integer(old.level, -1, 30, -1);
+    const cap = RELIC_RARITIES[relic.tier].stars;
     const stars = level < 0 ? 0 : integer(old.stars, 0, 8);
     const shards = integer(old.shards, 0, 9999);
-    if (level >= 0 || shards) clean[relic.id] = { level: Math.min(level, relicLevelCap(stars)), stars, shards };
+    // Уже заработанные уровни и звёзды не отнимаем, в том числе из старых сохранений.
+    if (level >= 0 || shards) clean[relic.id] = {
+      level: Math.min(level, relicLevelCap(Math.min(stars, cap))), stars, shards,
+      ...(level >= 0 && TRIALS[relic.id] ? { trialStart: integer(old.trialStart, 0, trialCount(p, relic.id), 0) } : {}),
+    };
   }
   p.relics = clean;
-  // Старый список экипировки больше не влияет на собранные реликвии.
-  delete (p as RelicState & { relicSlots?: unknown }).relicSlots;
-  const focus = RELIC_BY_ID.get(p.relicFocus ?? '');
-  if (!focus || p.maxHorizon < RELIC_RARITIES[focus.tier].floor) delete p.relicFocus;
+  const legacy = p as RelicState & { relicSlots?: unknown; relicFocus?: unknown };
+  delete legacy.relicSlots;
+  delete legacy.relicFocus;
 }
-export function relicCost(relic: Relic, progress: Readonly<RelicProgress>) {
+export type RelicTrack = 'level' | 'star';
+export function relicCost(relic: Relic, progress: Readonly<RelicProgress>, track: RelicTrack = 'level') {
   const { level, stars } = progress;
-  if (level < 0) return { kind: 'unlock', shards: RELIC_RARITIES[relic.tier].unlock, dust: 0 } as const;
-  if (level >= relicLevelCap(stars) || (level === 30 && stars < 8)) {
-    if (stars === 8) return null;
-    return { kind: 'star', shards: RELIC_RARITIES[relic.tier].unlock + (2 + relic.tier) * (stars + 1), dust: 1 + relic.tier + Math.floor(stars / 2) } as const;
+  const rarity = RELIC_RARITIES[relic.tier];
+  if (level < 0) return { kind: 'unlock', shards: rarity.unlock, coins: 0 } as const;
+  if (track === 'star') {
+    if (stars >= rarity.stars) return null;
+    const shards = STAR_SHARDS[relic.tier][stars];
+    return { kind: 'star', shards, coins: Math.ceil(shards * (relic.tier + 2) / 5) * 5 } as const;
   }
-  return { kind: 'level', shards: 0, dust: 1 + relic.tier + Math.floor(level / 5) } as const;
+  if (level >= relicLevelCap(stars)) return null;
+  const step = LEVEL_CAPS.findIndex((cap) => level < cap);
+  const start = step ? LEVEL_CAPS[step - 1] : 0;
+  const span = LEVEL_CAPS[step] - start;
+  const weight = (span + level - start + 1) / (span * span + span * (span + 1) / 2);
+  const coins = Math.max(5, Math.round(LEVEL_COINS[relic.tier][step] * weight / 1250) * 5);
+  return { kind: 'level', shards: 1 + relic.tier + step, coins } as const;
 }
-export function upgradeRelic(p: RelicState, id: string): string | null {
+export function upgradeRelic(p: RelicState, id: string, track: RelicTrack = 'level'): string | null {
   const relic = RELIC_BY_ID.get(id);
   if (!relic) return 'Реликвия не найдена';
-  const old = relicProgress(p, id), cost = relicCost(relic, old);
-  if (!cost) return 'Достигнут максимум';
-  if (old.shards < cost.shards || p.dust < cost.dust) return 'Не хватает осколков или пыли';
-  p.dust -= cost.dust;
-  (p.relics ??= {})[id] = { shards: old.shards - cost.shards, level: old.level + Number(cost.kind !== 'star'), stars: old.stars + Number(cost.kind === 'star') };
-  return null;
-}
-export function focusRelic(p: RelicState, id: string): string | null {
-  const relic = RELIC_BY_ID.get(id);
-  if (!relic || p.maxHorizon < RELIC_RARITIES[relic.tier].floor) return 'Эта редкость ещё не встречается в походах';
-  p.relicFocus = p.relicFocus === id ? undefined : id;
+  const old = relicProgress(p, id), cost = relicCost(relic, old, track);
+  if (!cost) return track === 'level' && old.level < 30 ? 'Сначала добавьте звезду' : 'Достигнут максимум';
+  if (old.shards < cost.shards) return 'Не хватает осколков этой реликвии';
+  if (p.coins < cost.coins) return 'Не хватает монет';
+  p.coins -= cost.coins;
+  (p.relics ??= {})[id] = { ...old, ...(cost.kind === 'unlock' ? startTrial(p, id) : {}), shards: old.shards - cost.shards, level: old.level + Number(cost.kind !== 'star'), stars: old.stars + Number(cost.kind === 'star') };
   return null;
 }
 export function grantRelicDrop(p: RelicState, drop: RelicDrop) {
-  if (!drop || !RELIC_BY_ID.has(drop.id)) return;
-  const amount = integer(drop.amount, 0, 12);
-  if (!amount) return;
+  const relic = drop && RELIC_BY_ID.get(drop.id);
+  if (!relic) return;
   const old = relicProgress(p, drop.id);
-  (p.relics ??= {})[drop.id] = { ...old, shards: Math.min(9999, old.shards + amount) };
+  const amount = drop.complete === true ? RELIC_RARITIES[relic.tier].unlock : integer(drop.amount, 0, 60);
+  if (!amount) return;
+  (p.relics ??= {})[drop.id] = drop.complete === true && old.level < 0
+    ? { ...old, ...startTrial(p, drop.id), level: 0 }
+    : { ...old, shards: Math.min(9999, old.shards + amount) };
 }
 
-export function rollRelicDrop(p: RelicState, depth: number, kind: 'fight' | 'elite' | 'boss', kills: number, difficulty: number, random: () => number, eliteEnemy = true): RelicDrop | undefined {
-  if (depth < RELIC_FLOOR || depth < p.maxHorizon - 6) return;
+export function rollRelicDrop(_p: RelicState, depth: number, kind: 'fight' | 'elite' | 'boss', kills: number, difficulty: number, random: () => number, eliteEnemy = true): RelicDrop | undefined {
+  if (depth < RELIC_FLOOR) return;
   const boss = kind === 'boss';
   const elite = kind === 'elite' && eliteEnemy;
-  const chance = boss ? 1 : elite ? .22 : .035 * Math.min(1, 5 / Math.max(1, kills));
+  const chance = boss ? 1 : elite ? .65 : .14 * Math.min(1, 5 / Math.max(1, kills));
   if (!boss && random() >= chance) return;
   const roll = random();
   const high = depth >= 25 && boss ? .018 + difficulty * .006 + Math.min(.027, (depth - 25) * .00065) : 0;
-  const gold = depth >= 13 ? (boss ? .145 + difficulty * .025 : elite ? .075 : .018) : 0;
+  // В походах двух высших редкостей нет в обычной добыче; их выдаёт только босс.
+  const gold = depth >= 13 && boss ? .145 + difficulty * .025 : 0;
   const purple = depth >= 7 ? (boss ? .39 : elite ? .32 : .19) : 0;
   const tier = (roll < high ? 3 : roll < high + gold ? 2 : roll < high + gold + purple ? 1 : 0) as Tier;
   const pool = POOLS[tier];
-  const focus = RELIC_BY_ID.get(p.relicFocus ?? '') ?? POOLS[0][0];
-  const target = focus.tier === tier && random() < (boss ? .8 : .55) ? focus : pool[Math.floor(random() * pool.length)];
-  return { id: target.id, amount: boss ? [3, 4, 5, 6][tier] : elite && tier < 2 ? 2 : 1 };
+  const target = pool[Math.floor(random() * pool.length)];
+  const complete = boss && random() < [.18, .13, .10, .08][tier];
+  return { id: target.id, amount: complete ? RELIC_RARITIES[tier].unlock : boss ? [8, 10, 12, 14][tier] : elite ? 3 : 1, ...(complete ? { complete } : {}) };
 }
 
 export const BONUS = {
@@ -140,7 +180,7 @@ function lastNumber(values: (number | string | null)[], max: number) {
   }
   return 0;
 }
-export function relicEffects(relic: Relic, level: number, stars: number) {
+export function relicEffects(relic: Relic, level: number, stars: number, profile?: RelicState) {
   const base = adaptEffect(relic.base) ?? 'attack';
   const tierFactor = [1, 1.18, 1.37, 1.62][relic.tier];
   const growth = RELIC_LEVEL_GROWTH[Math.min(2, relic.tier)];
@@ -153,11 +193,26 @@ export function relicEffects(relic: Relic, level: number, stars: number) {
   // Системы другой игры (патруль, сундуки, события) не вводим: эксклюзив даёт меньший бонус родного профиля.
   const exclusive = adaptEffect(relic.exclusive) ?? base;
   const exclusiveScale = lastNumber(relic.milestones, milestone);
+  const trial = profile && relicTrial(profile, relic.id, level);
+  const exclusiveValue = exclusiveScale ? Math.min(2, .18 * Math.log2(2 + exclusiveScale) * (1 + milestone * .15)) : 0;
   return [
-    { key: base, value: primary, label: 'Базовый' },
-    { key: advanced, value: advancedAmount, label: 'За звёзды' },
-    { key: exclusive, value: exclusiveScale ? Math.min(2, .18 * Math.log2(2 + exclusiveScale) * (1 + milestone * .15)) : 0, label: 'За уровень' },
+    { key: base, value: primary, label: 'Базовый эффект' },
+    { key: advanced, value: advancedAmount, label: 'Эффект звёзд' },
+    { key: exclusive, value: trial ? exclusiveValue * trial.count / trial.cap : exclusiveValue, label: 'Особый эффект' },
   ];
+}
+export const RESONANCES: ReadonlyArray<{ name: string; ids: string[]; key: Bonus; value: number }> = [
+  { name: 'Тихая охота', ids: ['assassin-s-dagger', 'stealt-boots'], key: 'first', value: 1.5 },
+  { name: 'Снаряжение искателя', ids: ['mythril-flux-mail', 'shiny-gemmed-belt'], key: 'attack', value: .9 },
+  { name: 'Три завета', ids: ['philosopher-s-stone', 'devil-s-whisper', 'angelic-heart'], key: 'hp', value: .9 },
+  { name: 'Маски глубин', ids: ['unmerciful-mask', 'clown-mask', 'wraith-mask'], key: 'guard', value: 1.2 },
+  { name: 'Три чаши', ids: ['healing-grail', 'bloodthisty-grail', 'light-grail'], key: 'heal', value: 1.5 },
+];
+export function resonanceProgress(p: RelicState, set: typeof RESONANCES[number]) {
+  const members = set.ids.map((id) => relicProgress(p, id));
+  const collected = members.filter(({ level }) => level >= 0).length;
+  const value = collected === members.length ? set.value * (1 + Math.min(6, ...members.map(({ stars }) => stars)) * .15) : 0;
+  return { collected, value };
 }
 export function relicBonuses(p: RelicState): RelicBonuses {
   const total: RelicBonuses = {};
@@ -165,9 +220,13 @@ export function relicBonuses(p: RelicState): RelicBonuses {
   for (const [id, progress] of Object.entries(p.relics)) {
     const relic = RELIC_BY_ID.get(id);
     if (!relic || progress.level < 0) continue;
-    for (const { key, value } of relicEffects(relic, progress.level, progress.stars)) {
+    for (const { key, value } of relicEffects(relic, progress.level, progress.stars, p)) {
       if (value > 0) total[key] = (total[key] ?? 0) + value;
     }
+  }
+  for (const set of RESONANCES) {
+    const { value } = resonanceProgress(p, set);
+    if (value > 0) total[set.key] = (total[set.key] ?? 0) + value;
   }
   // При малой коллекции прирост близок к номиналу; жёсткой отсечки нет.
   for (const key of Object.keys(total) as Bonus[]) {
