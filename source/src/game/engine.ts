@@ -8,6 +8,7 @@ import { dmgMulH, hpMul, BIOMES, biomeOf, lawsOf, Q_COLORS, type HeroStats, type
 import { sfx } from './sfx';
 import { RELIC_BY_ID, RELIC_RARITIES, relicFraction } from './relics';
 
+import { RUN_UPGRADES, runUpgradeBonuses } from './run-upgrades';
 import { nearestOpenPoint, nextWaypoint, type Point } from './navigation';
 import { BATTLE_STONE, battleView, drawBattleBlock, drawBattleShadow, drawBattleSprite, screenToBattle, type BattleView } from './battle-view';
 
@@ -59,6 +60,7 @@ export function drawArrow(g: CanvasRenderingContext2D, x: number, y: number, ang
   g.restore();
 }
 export type EType = 'salt' | 'moth' | 'watcher' | 'root' | 'binder' | 'bull' | 'mother' | 'copper' | 'bell';
+export const ENEMY_BASE_HP: Record<EType, number> = { salt: 60, moth: 45, watcher: 90, root: 75, binder: 60, bull: 960, mother: 880, copper: 80, bell: 1040 };
 export const ENAMES: Record<EType, string> = {
   salt: 'Солевик', moth: 'Мольписец', watcher: 'Щитоносец', root: 'Корневик', binder: 'Переплётчик', bull: BIOMES.salt.boss, mother: BIOMES.archive.boss, copper: 'Медник', bell: BIOMES.bronze.boss,
 };
@@ -158,6 +160,7 @@ export const PERKS: Perk[] = [
   { id: 'holyArrow', name: 'Светлая стрела', desc: 'Два пробивающих луча в стороны по 30% атаки.', rarity: 'rare', role: 'attack', icon: 8, glyph: 'holy', tint: ELEMENTS.holyArrow.color },
   { id: 'elementBoost', name: 'Сила стихий', desc: '+30% урона стихиями, кроме света.', rarity: 'rare', role: 'attack', icon: 8, glyph: 'holy' },
   { id: 'elementCrit', name: 'Взрыв стихий', desc: 'Стихии, кроме света: 15% шанс нанести ×1,5 урона.', rarity: 'common', role: 'attack', icon: 8, glyph: 'bolt' },
+  ...RUN_UPGRADES,
   { id: 'resolve', name: 'Стойкость', desc: 'При здоровье ниже 40% входящий урон снижается на 20%.', rarity: 'rare', role: 'defense', icon: 2 },
 ];
 
@@ -299,6 +302,7 @@ export class Engine {
   private phantomUntil = 0;
   private gearBonus(key: GearBonus) { return this.stats?.gear?.[key] ?? 0; }
   private gearRank(id: string) { return this.stats?.gearRanks?.[id] ?? -1; }
+  private inspireUntil = 0;
   private roomClock = 0; private junctionClock = 0; private pulseClock = 0;
   private waveIdx = 0; private kills = 0; private nextId = 1; private cleared = false; private clearT = 0;
   hero = { regenCd: 0, stopCd: 0, reloadCd: 0, shotN: 0, x: 6, y: 13, vx: 0, vy: 0, hp: 120, max: 120, inv: 0, still: 0, cd: 0, shield: 0, shieldT: 0, run: 0, soleCd: 0, pierceCd: 0, aim: -Math.PI / 2, target: -1, dead: false };
@@ -359,6 +363,12 @@ export class Engine {
     if (this.perks.has(id)) return;
     this.perks.add(id);
     if (id === 'vitality') { const gain = Math.max(1, Math.round(this.hero.max * BASIC_PERK_BONUS)); this.hero.max += gain; this.hero.hp += gain; }
+    if (id === 'satisfaction') this.hero.hp = Math.min(this.hero.max, this.hero.hp + this.hero.max * .30);
+    if (id === 'priceOfPower') {
+      const fraction = this.hero.hp / this.hero.max;
+      this.hero.max = Math.max(1, Math.round(this.hero.max * .8));
+      this.hero.hp = this.hero.max * fraction;
+    }
     if (id === 'hide') { this.hero.max += 24; this.hero.hp = Math.min(this.hero.max, this.hero.hp + 24); }
   }
   heal(frac: number) { this.hero.hp = Math.min(this.hero.max, this.hero.hp + Math.round(this.hero.max * frac * (1 + relicFraction(this.stats.relic, 'heal')))); this.emitHud(); }
@@ -411,7 +421,7 @@ export class Engine {
     this.nova = []; this.impacts = []; this.enemies = []; this.arrows = []; this.weaponFollowup = []; this.repeats = []; this.darkMarks = []; this.shots = []; this.hazards = []; this.fx = [];
     this.tempoReady = false; this.tempoCd = 0;
     Object.assign(this.arsenal, { shots: 0, charge: 0, stacks: 0, stackUntil: 0, hasteUntil: 0, powerUntil: 0, hurtUntil: 0, guardUntil: 0, chain: 0, chainUntil: 0, shotStacks: 0, swordReady: false });
-    this.roomClock = 0; this.schedulePotion(rng(((spec.seed ?? 1) ^ 0x81a56e39) >>> 0)); this.junctionClock = 0; this.pulseClock = 4;
+    this.roomClock = 0; this.inspireUntil = 0; this.schedulePotion(rng(((spec.seed ?? 1) ^ 0x81a56e39) >>> 0)); this.junctionClock = 0; this.pulseClock = 4;
     this.waveIdx = 0; this.kills = 0; this.cleared = false; this.clearT = 0;
     this.biome = biomeOf(spec.horizon); this.drops = []; this.delayed = []; this.laws = lawsOf(spec.horizon); this.zaps = []; this.parts = []; this.safe = null; this.stopBuff = false;
     Object.assign(this.hero, { x: 6, y: ROWS - 1.8, vx: 0, vy: 0, still: 0, cd: 0, shield: 0, run: 0, target: -1 });
@@ -441,11 +451,11 @@ export class Engine {
       const aura = this.auraIndex === index;
       const elite = !!w.mod;
       const r = (w.type === 'bull' ? 0.7 : w.type === 'mother' || w.type === 'bell' ? 0.85 : elite ? 0.45 : 0.36) * (aura ? this.balance.radius : 1);
-      const point = this.spawnPoint(r, w.x ?? (isBoss(w.type) ? COLS / 2 : undefined), w.y ?? (isBoss(w.type) ? 3.4 : undefined));
+      const point = this.spawnPoint(r, w.x ?? (isBoss(w.type) ? COLS / 2 : undefined), w.y ?? (isBoss(w.type) ? 3.4 : undefined), isBoss(w.type) || elite ? 3 : 1.55);
       if (!point) continue;
       const { x, y } = point;
-      const base = { salt: 60, moth: 45, watcher: 90, root: 75, binder: 60, bull: 960, mother: 880, copper: 80, bell: 1040 }[w.type];
-      const max = Math.round(this.balance.hp * (aura ? this.balance.auraHp : 1) * base * hpMul(h) * (this.spec.challengeVersion === 2 ? (elite ? 3 : 1.15) : elite ? (this.spec.challenge ? 2.15 : 2.5) : 1));
+      const base = ENEMY_BASE_HP[w.type];
+      const max = Math.round(this.balance.hp * (aura ? this.balance.auraHp : 1) * base * hpMul(h, isBoss(w.type)) * (this.spec.challengeVersion === 2 ? (elite ? 3 : 1.15) : elite ? (this.spec.challenge ? 2.15 : 2.5) : 1));
       this.enemies.push({
         id: this.nextId++, type: w.type, x, y, r, hp: max, max, aura,
         st: 'spawn', t: this.laws.includes('bell') ? 3 : 1, spawnTime: this.laws.includes('bell') ? 3 : 1, cd: (w.type === 'copper' ? 2.4 : 1) + this.roomRandom(), fx: 0, fy: 1, dash: 0, mod: w.mod, elite, shield: this.spec.challengeVersion === 2 && w.mod === 'sealed' ? 25 : 0, attacks: 0,
@@ -456,17 +466,17 @@ export class Engine {
     this.waveIdx++;
   }
 
-  private spawnPoint(r: number, anchorX?: number, anchorY?: number) {
+  private spawnPoint(r: number, anchorX?: number, anchorY?: number, minimum = 1.55) {
     const h = this.hero;
     const safe = (x: number, y: number) => x > r && x < COLS - r && y > r && y < ROWS - r &&
-      (x - h.x) ** 2 + (y - h.y) ** 2 >= 9 && !this.inPillar(x, y, r + 0.06) &&
+      (x - h.x) ** 2 + (y - h.y) ** 2 >= Math.max(minimum, r + HERO_RADIUS + .65) ** 2 && !this.inPillar(x, y, r + 0.06) &&
       this.enemies.every((e) => (x - e.x) ** 2 + (y - e.y) ** 2 > (r + e.r + 0.3) ** 2);
     const bell = this.laws.includes('bell');
     // Фланг задаёт район появления, а не фиксированную точку. Случайность не меняет бросок награды.
     for (let i = 0; i < 32; i++) {
       const u = this.spawnRandom(), v = this.spawnRandom();
       const x = i < 16 && anchorX !== undefined ? anchorX + (u - 0.5) * 3.4 : bell ? 3 + u * 6 : 1 + u * 10;
-      const y = i < 16 && anchorY !== undefined ? anchorY + (v - 0.5) * 2.8 : bell ? 4 + v * 5 : 1.2 + v * ROWS * 0.52;
+      const y = i < 16 && anchorY !== undefined ? anchorY + (v - 0.5) * 2.8 : bell ? 4 + v * 5 : 1.2 + v * ROWS * (minimum < 3 ? .82 : .52);
       if (safe(x, y)) return { x, y };
     }
     const offset = Math.floor(this.spawnRandom() * 100);
@@ -553,9 +563,9 @@ export class Engine {
   private inPillar(x: number, y: number, pad: number) {
     return this.pillars.some((p) => x > p.x - pad && x < p.x + p.w + pad && y > p.y - pad && y < p.y + p.h + pad);
   }
-  private moveCircle(o: RenderPosition, dx: number, dy: number, r: number, bodies: readonly (Point & { r: number })[] = []) {
+  private moveCircle(o: RenderPosition, dx: number, dy: number, r: number, bodies: readonly (Point & { r: number })[] = [], phase = false) {
     for (let step = 0; step < 3 && (dx || dy); step++) {
-      const wall = firstWall(o.x, o.y, dx, dy, this.pillars, r);
+      const wall = firstWall(o.x, o.y, dx, dy, phase ? [] : this.pillars, r);
       let contact = wall?.t ?? 1, bodyHit = false;
       for (const body of bodies) {
         const ox = o.x - body.x, oy = o.y - body.y, rr = r + body.r;
@@ -599,7 +609,7 @@ export class Engine {
 
   private freeHero() {
     const h = this.hero;
-    if (!this.inPillar(h.x, h.y, HERO_RADIUS)) return;
+    if (this.perks.has('throughWall') || !this.inPillar(h.x, h.y, HERO_RADIUS)) return;
     Object.assign(h, nearestOpenPoint(h, this.pillars, HERO_RADIUS + 0.002, COLS, ROWS));
     snapshotPosition(h); h.vx = h.vy = 0;
   }
@@ -624,7 +634,8 @@ export class Engine {
     this.freeHero();
     this.dodgeCd = Math.max(0, this.dodgeCd - dt); this.releaseT = Math.max(0, this.releaseT - dt);
     const s = this.stick; const mag = Math.hypot(s.dx, s.dy);
-    const speed = 3.6 * Math.min(1.15, this.stats.moveMul + (this.stats.weapon === 'demon' && this.stats.weaponRank === 14 ? .10 * (1 - h.hp / h.max) : 0) + (this.perks.has('swift') ? 0.08 : 0));
+    const moveBonus = this.runBonuses().move;
+    const speed = 3.6 * Math.min(1.15 + moveBonus, this.stats.moveMul + moveBonus + (this.stats.weapon === 'demon' && this.stats.weaponRank === 14 ? .10 * (1 - h.hp / h.max) : 0) + (this.perks.has('swift') ? 0.08 : 0));
     const deadZone = h.still > 0 ? 8 : 5;
     if (s.on && mag > deadZone) {
       const k = Math.min(1, (mag - 5) / 30) ** 1.45;
@@ -635,7 +646,7 @@ export class Engine {
       const blend = Math.min(1, dt / response);
       h.vx += (tx - h.vx) * blend; h.vy += (ty - h.vy) * blend;
       const ox = h.x, oy = h.y;
-      this.moveCircle(h, h.vx * dt, h.vy * dt, HERO_RADIUS, this.enemies.filter((e) => e.hp > 0 && e.st !== 'spawn'));
+      this.moveCircle(h, h.vx * dt, h.vy * dt, HERO_RADIUS, this.enemies.filter((e) => e.hp > 0 && e.st !== 'spawn'), this.perks.has('throughWall'));
       const walked = dist(ox, oy, h.x, h.y);
       if (walked > 1e-6) h.target = -1;
       this.ability.walk(walked);
@@ -712,6 +723,7 @@ export class Engine {
 
   private pickTarget(list: Enemy[]): Enemy | null {
     const h = this.hero, range = this.stats.range * (this.perks.has('bowline') ? 1.08 : 1);
+    if (this.perks.has('throughWall') && this.inPillar(h.x, h.y, HERO_RADIUS)) return null;
     const d2 = (e: Enemy) => (e.x - h.x) ** 2 + (e.y - h.y) ** 2;
     const canAim = (e: Enemy) => this.gearRank('piercer_locket') >= 0 && h.hp < h.max * .12 || (this.stats.weapon === 'ss-weapon' || this.stats.weapon === 'spear' && (this.stats.weaponRank ?? 0) < 5) || this.los(h.x, h.y, e.x, e.y);
     const current = list.find((e) => e.id === h.target && e.hp > 0 && e.st !== 'spawn');
@@ -737,11 +749,16 @@ export class Engine {
     this.arsenal.painCrit = Number.isFinite(progress?.painCrit) ? Math.min(.45, Math.max(0, progress!.painCrit)) : 0;
   }
 
+  private runBonuses() {
+    return runUpgradeBonuses(this.perks, this.hero.hp / this.hero.max, this.roomClock, this.inspireUntil);
+  }
+
   private weaponRate() {
     const { weapon: w, weaponRank: r = 0 } = this.stats, a = this.arsenal;
-    if (!a) return 1;
+    const rate = 1 + this.runBonuses().rate;
+    if (!a) return rate;
     const now = this.roomClock;
-    return (w === 'needler' && r >= 3 && now < (r >= 9 ? 5 : 3) ? 1.25 : 1) *
+    return rate * (w === 'needler' && r >= 3 && now < (r >= 9 ? 5 : 3) ? 1.25 : 1) *
       (a.hasteUntil > now ? (r >= 13 ? 1.22 : 1.14) : 1) *
       (w === 'sword' && this.hero.still >= .9 ? .85 : 1) *
       (w === 'sword' && r >= 7 && a.hurtUntil > now ? (r >= 13 ? 1.20 : 1.12) : 1);
@@ -759,14 +776,16 @@ export class Engine {
     const extraCrit = w === 'staff' && r >= 3 ? (1 - t.hp / t.max) * (r >= 9 ? .20 : .12)
       : w === 'crossbow' && r >= 3 && (!chargedShot || r >= 14) ? Math.min(1, distance / 8) * (chargedShot ? .09 : r >= 14 ? .17 : r >= 9 ? .11 : .06)
       : a.hurtUntil > rank && r >= 7 && (w === 'demon' || w === 'sword') ? (r >= 13 ? .15 : .09) : 0;
-    const crit = Math.random() < Math.min(extraCrit > 0 || r === 14 && w === 'bow' ? .45 : .30, st.crit + extraCrit + (this.perks.has('eye') ? .1 : 0));
+    const run = this.runBonuses();
+    const criticalCap = run.critAura ? .65 : run.crit > 0 || extraCrit > 0 || r === 14 && w === 'bow' ? .45 : .30;
+    const crit = Math.random() < Math.min(criticalCap, st.crit + extraCrit + run.crit + (this.perks.has('eye') ? .1 : 0));
     if (w === 'crossbow' && crit && r >= 5 && Math.random() < .65) a.charge = Math.min(CROSSBOW_CHARGE_TIME, a.charge + .30);
     if (w === 'demon' && melee) a.guardUntil = rank + .23;
     const damageMul = chargedShot ? (r >= 13 ? 2.35 : r >= 7 ? 2.16 : 2)
       : w === 'sword' && melee ? (twoHand ? 1.95 : 1.80) / 1.5 : melee ? 1.85 / (w === 's-0-0' ? 1.75 : 1.5)
       : w === 'scythe' && r >= 7 ? 1 + Math.max(0, 1 - distance / 5) * (r >= 13 ? .27 : .18) : 1;
     const invincible = this.gearRank('invincible_bracelet');
-    const critPower = st.critPower + (invincible >= 8 && this.roomClock < 3.5 ? invincible >= 14 ? .55 : .30 : 0) + (w === 'demon' && r >= 4 ? a.painCrit : 0);
+    const critPower = st.critPower + run.critPower + (invincible >= 8 && this.roomClock < 3.5 ? invincible >= 14 ? .55 : .30 : 0) + (w === 'demon' && r >= 4 ? a.painCrit : 0);
     const bowStep = w === 'bow' && h.run >= 1.6 && h.still < .22;
     this.releaseT = 0.10;
     const swordFinisher = w === 'sword' && twoHand && a.swordReady;
@@ -822,9 +841,9 @@ export class Engine {
   private attackPower() {
     const a = this.arsenal, r = this.stats.weaponRank ?? 0;
     const power = this.ability?.power?.(this.hero.hp / this.hero.max, this.spec?.node ?? 0, this.stats.weapon) ?? 1;
-    if (!a) return this.stats.dmg * power * (this.perks.has('force') ? 1 + BASIC_PERK_BONUS : 1);
+    if (!a) return this.stats.dmg * power * (1 + (this.perks.has('force') ? BASIC_PERK_BONUS : 0) + this.runBonuses().attack);
     const stacks = a.stackUntil > this.roomClock ? a.stacks : 0;
-    return this.stats.dmg * power * (this.perks.has('force') ? 1 + BASIC_PERK_BONUS : 1) *
+    return this.stats.dmg * power * (1 + (this.perks.has('force') ? BASIC_PERK_BONUS : 0) + this.runBonuses().attack) *
       (1 + stacks * (r >= 13 ? .023 : .016) + (this.stats.weapon === 'sword' && r >= 4 ? Math.min(.20, a.swordHits * .02) : 0) + (this.stats.weapon === 'needler' && r >= 14 && a.powerUntil > this.roomClock ? a.shotStacks * .045 : 0) + (this.stats.weapon === 'scythe' && a.powerUntil > this.roomClock ? .14 : 0));
   }
 
@@ -1129,6 +1148,7 @@ export class Engine {
         this.hero.hp = Math.min(this.hero.max, this.hero.hp + this.hero.max * amount * (blood >= 8 ? 1.2 : 1));
       }
       this.kills++;
+      if (this.perks.has('inspire')) this.inspireUntil = this.roomClock + 4;
       const soulHeal = this.ability?.onKill?.() ?? 0;
       if (soulHeal) this.hero.hp = Math.min(this.hero.max, this.hero.hp + this.hero.max * soulHeal); if (this.sound) sfx('kill'); this.killFx(e.x, e.y);
       if (this.stats.named.includes('killShield')) this.giveShield(6, 1.5);
@@ -1173,7 +1193,7 @@ export class Engine {
     const h = this.hero; if (h.inv > 1e-8 || h.dead || this.cleared) return;
     const w = this.stats.weapon, r = this.stats.weaponRank ?? 0, a = this.arsenal;
     const agile = this.gearRank('agile_locket');
-    const dodge = this.stats.dodge + (h.still === 0 ? this.gearBonus('movingDodge') : 0) + (agile >= 0 && h.hp < h.max * .2 ? agile >= 8 ? .24 : .08 : 0) + (w === 'needler' && a?.stackUntil > this.roomClock ? a.stacks * (r >= 13 ? .009 : .006) : 0) +
+    const dodge = this.stats.dodge + this.runBonuses().dodge + (h.still === 0 ? this.gearBonus('movingDodge') : 0) + (agile >= 0 && h.hp < h.max * .2 ? agile >= 8 ? .24 : .08 : 0) + (w === 'needler' && a?.stackUntil > this.roomClock ? a.stacks * (r >= 13 ? .009 : .006) : 0) +
       (w === 'demon' ? (r >= 5 && h.still === 0 ? .10 : 0) + (r === 14 ? .10 * (1 - h.hp / h.max) : 0) : 0);
     if (src !== 'junctionPulse' && dodge && Math.random() < evadeRate(dodge, this.spec.horizon, this.spec.kind === 'boss')) {
       h.inv = .35;
@@ -1569,11 +1589,12 @@ export class Engine {
   private ribbon() { return this.laws.includes('draft') && Math.random() < 0.5; }
   private updateShots(dt: number) {
     const h = this.hero;
+    const speed = this.perks?.has('slowProjectile') ? .75 : 1;
     this.shots = this.shots.filter((s) => {
       if (s.ribbon && s.y > ROWS * 0.4 && s.y < ROWS * 0.6) s.vx += 1.6 * dt;
       let time = dt;
       for (let i = 0; i < 3 && time > 0; i++) {
-        const dx = s.vx * time, dy = s.vy * time;
+        const dx = s.vx * time * speed, dy = s.vy * time * speed;
         const wall = firstWall(s.x, s.y, dx, dy, this.pillars, SHOT_RADIUS);
         const start = 1 - time / dt;
         const hit = movingHit(s.x, s.y, dx, dy, h, HERO_RADIUS + SHOT_RADIUS, start);

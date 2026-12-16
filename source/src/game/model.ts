@@ -131,8 +131,13 @@ export interface Profile extends RelicState {
 
 export const MAX_LEVEL = 30;
 export const xpNeed = (l: number) => 80 + 20 * l;
-export const hpMul = (h: number) => 1 + 0.12 * Math.min(h - 1, 11);
-export const dmgMulH = (h: number) => 1 + 0.045 * Math.min(h - 1, 11);
+const earlyDepth = (h: number) => Math.max(0, Math.min(11, h - 1));
+const lateDepth = (h: number) => Math.max(0, Math.min(87, h - 12)) / 87;
+export const hpMul = (h: number, boss = false) => {
+  const late = lateDepth(h);
+  return (1 + .12 * earlyDepth(h)) * (1 + late * (boss ? 3.0 : 2.0) + late ** 2 * (boss ? 4.0 : 3.0));
+};
+export const dmgMulH = (h: number) => (1 + .045 * earlyDepth(h)) * (1 + .75 * lateDepth(h));
 
 /** Детерминированный ГСЧ (mulberry32); состояние хранится в профиле — перезагрузка не перебрасывает исход. */
 let rngP: Profile | null = null;
@@ -651,11 +656,11 @@ export function floorLoot(depth: number, route: RunRoute = 'standard') {
   const t = lootDepth(depth);
   const bonus = ROUTE_BOSS_BONUS[route];
   return {
-    enemy: { coins: 2 + 5 * t, coinChance: MOB_COIN_CHANCE, gearChance: .02 + .09 * t },
-    elite: { coins: 15 + 31 * t, coinChance: MOB_COIN_CHANCE, gearChance: .25 + .35 * t },
+    enemy: { coins: 2 + 4.5 * t, coinChance: MOB_COIN_CHANCE, gearChance: .02 + .07 * t },
+    elite: { coins: 15 + 34 * t, coinChance: MOB_COIN_CHANCE, gearChance: .25 + .40 * t },
     junction: { coins: 20 + 55 * t, gearChance: .30 + .47 * t, epicChance: .03 + .27 * t },
-    boss: { coins: 70 + 230 * t + bonus.coins,
-      extraGearChance: .80 * t },
+    boss: { coins: 70 + 285 * t + bonus.coins,
+      extraGearChance: .85 * t },
   };
 }
 

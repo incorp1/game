@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const out = mkdtempSync(join(tmpdir(), 'kpm-heroes-'));
 const root = fileURLToPath(new URL('..', import.meta.url));
-let game, roster, relicModule, weapons, combatBalance, Engine, makeRoom, milestones, collectNotices, perkOptions, missRate, evadeRate, PERKS;
+let game, roster, relicModule, weapons, combatBalance, Engine, makeRoom, milestones, collectNotices, perkOptions, missRate, evadeRate, PERKS, ENEMY_BASE_HP, runUpgradeBonuses, RUN_UPGRADES;
 try {
   const result = spawnSync(process.execPath, ['node_modules/typescript/bin/tsc', 'src/game/model.ts', 'src/game/engine.ts', 'src/game/notices.ts', '--target', 'ES2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out], { cwd: root, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -17,7 +17,8 @@ try {
   ({ combatBalance } = (await import(join(out, 'difficulty.js'))).default);
   roster = (await import(join(out, 'heroes.js'))).default;
   relicModule = (await import(join(out, 'relics.js'))).default;
-  ({ Engine, makeRoom, perkOptions, missRate, evadeRate, PERKS } = (await import(join(out, 'engine.js'))).default);
+  ({ Engine, makeRoom, perkOptions, missRate, evadeRate, PERKS, ENEMY_BASE_HP } = (await import(join(out, 'engine.js'))).default);
+  ({ runUpgradeBonuses, RUN_UPGRADES } = (await import(join(out, 'run-upgrades.js'))).default);
   ({ milestones, collectNotices } = (await import(join(out, 'notices.js'))).default);
 } finally { rmSync(out, { recursive: true, force: true }); }
 const { newProfile, importProfile, rollRoom, commitRoom, emptyReward, mergeReward } = game;
@@ -1097,7 +1098,7 @@ test('Новые спауны варьируются в одной комнат�
   const positions = new Set();
   const spawn = spec.waves[1][0];
   for (let i = 0; i < 60; i++) {
-    const { x, y } = eng.spawnPoint(0.45, spawn.x, spawn.y);
+    const { x, y } = eng.spawnPoint(0.45, spawn.x, spawn.y, 3);
     assert.equal(eng.inPillar(x, y, 0.51), false);
     assert.ok(Math.hypot(x - 6, y - 12) >= 3);
     assert.ok(Math.hypot(x - 8, y - 8) > 1.25);
@@ -1511,4 +1512,49 @@ test('Камни сохраняются, а в старом сохранении
   assert.equal(importProfile(JSON.stringify(p)).specialStones, 75);
   delete p.specialStones;
   assert.equal(importProfile(JSON.stringify(p)).specialStones, 0);
+});
+
+
+test('Новые умения: пул, численные бонусы, окно аур и цена силы', () => {
+  assert.equal(RUN_UPGRADES.length, 19);
+  assert.equal(new Set(PERKS.map(({id}) => id)).size, PERKS.length);
+  const set = new Set(['attackMajor', 'attackMinor', 'speedMajor', 'speedMinor', 'criticalAura', 'inspire', 'hermesShoes']);
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
+  const idle = runUpgradeBonuses(set, 1, 0);
+  near(idle.attack, .22); near(idle.rate, .15); near(idle.dodge, .04);
+  const active = runUpgradeBonuses(set, 1, 8, 9);
+  near(active.rate, .40); near(active.crit, .25);
+  near(runUpgradeBonuses(set, 1, 10, 9).crit, 0);
+  const { eng } = arena(enemy(), 4, 6);
+  Object.assign(eng, { perks: new Set(), hero: { hp: 40, max: 100 } });
+  eng.addPerk('satisfaction'); assert.equal(eng.hero.hp, 70);
+  eng.addPerk('priceOfPower'); assert.deepEqual(eng.hero, { hp: 56, max: 80 });
+  eng.addPerk('satisfaction'); assert.equal(eng.hero.hp, 56);
+});
+
+test('Близкий спавн сохраняет зазор; замедление не меняет собственную скорость снаряда', () => {
+  const { eng } = arena(enemy('salt', 9, 9), 5, 6);
+  eng.laws = []; eng.spawnRandom = () => .5;
+  const point = eng.spawnPoint(.36, 6.8, 6);
+  assert.ok(Math.hypot(point.x - 5, point.y - 6) < 3);
+  assert.ok(Math.hypot(point.x - 5, point.y - 6) >= 1.55);
+  eng.perks = new Set(['slowProjectile']);
+  eng.shots = [{ x: 1, y: 2, vx: 4, vy: 0, dmg: 10, src: 'moth' }];
+  eng.updateShots(1);
+  assert.equal(eng.shots[0].x, 4); assert.equal(eng.shots[0].vx, 4);
+  const pillar = { x: 4, y: 5, w: 1, h: 2 };
+  eng.pillars = [pillar]; eng.perks = new Set(['throughWall']);
+  Object.assign(eng.hero, { x: 3, y: 6 });
+  eng.moveCircle(eng.hero, 3, 0, .25, [], true);
+  assert.equal(eng.hero.x, 6);
+});
+
+test('Поздние этажи усиливают рядовых врагов и боссов без скачка на 12-м', () => {
+  assert.equal(game.hpMul(1), 1);
+  for (let floor = 2; floor <= 99; floor++) {
+    assert.ok(game.hpMul(floor) > game.hpMul(floor - 1));
+    assert.ok(game.dmgMulH(floor) > game.dmgMulH(floor - 1));
+  }
+  assert.ok(game.hpMul(99, true) > game.hpMul(99));
+  assert.ok(ENEMY_BASE_HP.bell > ENEMY_BASE_HP.watcher);
 });
