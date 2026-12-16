@@ -22,6 +22,48 @@ try {
 } finally { rmSync(out, { recursive: true, force: true }); }
 const { newProfile, importProfile, rollRoom, commitRoom, emptyReward, mergeReward } = game;
 
+test('Сундук экипировки: оплата, граничные шансы, камни и гарантия', () => {
+  const p = newProfile();
+  assert.ok('error' in game.openEquipmentChest(p));
+  const initialItems = p.items.length;
+  p.coins = 1350;
+  const first = game.openEquipmentChest(p, () => 0);
+  assert.equal(first.item.base, 's-0-0');
+  assert.equal(first.item.q, 3);
+  assert.equal(first.stones, 3);
+  assert.equal(p.specialStones, 3);
+  const ordinary = game.openEquipmentChest(p, () => .9999);
+  assert.equal(ordinary.item.q, 3);
+  assert.doesNotMatch(ordinary.item.base, /^s-/);
+  assert.equal(p.equipmentMisses, 1);
+  p.equipmentMisses = 59;
+  assert.match(game.openEquipmentChest(p, () => .9999).item.base, /^s-/);
+  assert.equal(p.coins, 0);
+  assert.equal(p.equipmentMisses, 0);
+  assert.equal(p.items.length, initialItems + 3);
+});
+
+test('Кузница SS не расходует надетые вещи, повторяющийся ID или материалы при отказе', () => {
+  const p = newProfile();
+  const item = (id, base, q = 8) => ({ id, base, q, props: [] });
+  p.items = [item('a', 's-0-0'), item('b', 's-1-0'), item('c', 's-1-1')];
+  p.forgeEssence = 2500;
+  p.equip.weapon = 'b';
+  assert.ok(game.forgeDivineGear(p, 'ss-weapon', ['a', 'b']));
+  assert.ok(game.forgeDivineGear(p, 'ss-weapon', ['a', 'a']));
+  assert.equal(p.forgeEssence, 2500);
+  p.equip.weapon = null;
+  assert.equal(game.forgeDivineGear(p, 'ss-weapon', ['a', 'b']), null);
+  const result = p.items.find((entry) => entry.base === 'ss-weapon');
+  assert.equal(result.q, 8);
+  assert.equal(p.items.length, 2);
+  assert.equal(p.forgeEssence, 0);
+  p.equip.weapon = result.id;
+  assert.equal(game.heroStats(p).weapon, 'ss-weapon');
+  assert.ok(game.heroStats(p).dmg > 90);
+  assert.equal(game.fuseAllItems(p), 0);
+});
+
 test('Карточка оружия: порядок редкостей, эффекты одной ступени и Хаос', () => {
   const item = { base: 'crossbow', q: 3 };
   const rows = game.itemRarityChecklist(item);
@@ -1276,10 +1318,12 @@ test('Эпический моб метит остановку, а босс фи�
 
 test('Оружейный каталог: восемь баз, исходные множители и достижимый Хаос', () => {
   const { WEAPONS, WEAPON_TIERS, weaponPower } = weapons;
-  assert.equal(Object.keys(WEAPONS).length, 8);
-  assert.deepEqual(Object.values(WEAPONS).map((w) => w.atk), [1, 1.55, .8, 1, 1.2, 1.45, 1.5, 1.5]);
-  assert.deepEqual(Object.values(WEAPONS).map((w) => w.rate), [1, .75, 1.5, 1.15, .95, .85, .67, .75]);
-  for (const id of Object.keys(WEAPONS)) {
+  const ordinary = Object.keys(WEAPONS).filter((id) => !/^(s|ss)-/.test(id));
+  assert.equal(Object.keys(WEAPONS).length, 12);
+  assert.equal(ordinary.length, 8);
+  assert.deepEqual(ordinary.map((id) => WEAPONS[id].atk), [1, 1.55, .8, 1, 1.2, 1.45, 1.5, 1.5]);
+  assert.deepEqual(ordinary.map((id) => WEAPONS[id].rate), [1, .75, 1.5, 1.15, .95, .85, .67, .75]);
+  for (const id of ordinary) {
     const p = newProfile();
     assert.equal(game.baseOf(id).period, .75 / WEAPONS[id].rate);
     const item = { id: 'weapon', base: id, q: 3, props: ['crit', 'range'], temper: 2, sharp: 4, dust: 0 };

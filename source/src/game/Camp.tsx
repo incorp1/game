@@ -1,3 +1,5 @@
+import { DivineForge, EquipmentShop, GearArt } from './EquipmentShop';
+import { ASCENDED_BY_ID, SIGNATURES } from './ascended';
 import { GEAR_LABEL, gearEffectText, type GearBonus } from './gear-catalog';
 import { weaponOf, weaponEffects, weaponRank, WEAPON_TIERS, type WeaponId } from './weapons';
 import { itemQualityRank, itemRarityChecklist, nextItemQuality } from './model';
@@ -45,7 +47,7 @@ type Act = (fn: () => Err | string | null, ok?: string) => void;
 const Ico = ({ n, s = 16, className = '' }: { n: string; s?: number; className?: string }) =>
   <img src={`./assets/ui/${n}.png`} width={s} height={s} alt="" className={`inline-block shrink-0 [image-rendering:pixelated] ${className}`} />;
 const ItemImg = ({ base, s = 40 }: { base: string; s?: number }) => (
-  <img src={`./assets/item/${base}.webp`} width={s} height={s} alt="" className="object-contain" />
+  <GearArt base={base} size={s} />
 );
 const TipCtx = createContext<(k: string) => void>(() => undefined);
 /** Иконка ресурса: тап показывает тот же тултип, что и в шапке. */
@@ -65,9 +67,10 @@ type Start = (training: boolean, resume?: boolean, horizon?: number) => void;
 export default function Camp({ profile, onStart }: { profile: Profile; onStart: Start }) {
   const [pwa, setPwa] = useState<PwaState>({ offline: false, update: false });
   useEffect(() => subscribePwa(setPwa), []);
-  const [shopPage, setShopPage] = useState<'chest' | 'skins'>('chest');
+  const [shopPage, setShopPage] = useState<'chest' | 'equipment' | 'skins'>('equipment');
+  const [rewardItem, setRewardItem] = useState<string | null>(null);
   const [gearPreview] = useState(() => window.location.hash === '#gear-card');
-  const [tab, setTab] = useState<Tab>(() => window.location.hash === '#relics' ? 'relic' : gearPreview ? 'gear' : 'run');
+  const [tab, setTab] = useState<Tab>(() => window.location.hash === '#equipment-shop' ? 'shop' : window.location.hash === '#relics' ? 'relic' : gearPreview ? 'gear' : 'run');
   const [avatarPage, setAvatarPage] = useState<'training' | 'settings' | 'notices' | null>(null);
   const [, force] = useState(0);
   const [msg, setMsg] = useState('');
@@ -180,16 +183,17 @@ export default function Camp({ profile, onStart }: { profile: Profile; onStart: 
           </div>
         </>}
         {tab === 'relic' && <RelicVault profile={p} act={act} />}
-        {tab === 'gear' && <GearTab p={p} act={act} initialItem={gearPreview ? p.equip.weapon : null} />}
+        {tab === 'gear' && <GearTab p={p} act={act} initialItem={rewardItem ?? (gearPreview ? p.equip.weapon : null)} />}
         {tab === 'forge' && <ForgeTab p={p} act={act} />}
         {tab === 'hero' && <HeroTab p={p} act={act} onShop={() => { setShopPage('chest'); openTab('shop'); }} />}
         {tab === 'shop' && <>
           <header className="market-header"><h1 className="font-display">Магазин</h1><span><Ico n="coin" /> {p.coins.toLocaleString('ru-RU')}</span></header>
           <div className="market-switch" role="group" aria-label="Раздел магазина">
+            <button aria-pressed={shopPage === 'equipment'} onClick={() => setShopPage('equipment')}>Экипировка</button>
             <button aria-pressed={shopPage === 'chest'} onClick={() => setShopPage('chest')}>Сундук героев</button>
             <button aria-pressed={shopPage === 'skins'} onClick={() => setShopPage('skins')}>Облики стрел</button>
           </div>
-          {shopPage === 'chest' ? <HeroShop p={p} act={act} onHeroes={() => { openTab('hero'); }} /> : <SkinShop p={p} act={act} />}
+          {shopPage === 'equipment' ? <EquipmentShop p={p} act={act} onBag={(id) => { setRewardItem(id); openTab('gear'); }} /> : shopPage === 'chest' ? <HeroShop p={p} act={act} onHeroes={() => { openTab('hero'); }} /> : <SkinShop p={p} act={act} />}
         </>}
         {tab === 'bestiary' && <BestiaryTab p={p} onStart={onStart} />}
       </main>
@@ -431,6 +435,7 @@ function GearCardBody({ it, p, act }: { it: Item; p: Profile; act: Act }) {
       </div>
       <div><p className="gear-detail-meta">{SLOT_NAMES[b.slot]}{isEquipped(p, it.id) && <small>Надето</small>}</p><p className="gear-detail-desc">{b.desc}</p></div>
     </div>
+    {SIGNATURES[it.base] && <p className="mt-2 text-xs text-[#f6d7a6]">{SIGNATURES[it.base]}</p>}
     <GearMastery p={p} item={it} />
     <section className="gear-detail-panel" aria-label="Свойства предмета и ступени редкости">
       <h3>Свойства предмета</h3>
@@ -638,7 +643,9 @@ function FusionPanel({ p, item, onCancel, onConfirm }: { p: Profile; item: Item;
   const selected = (rule.count === 1 && copies.find((copy) => copy.id === materialId)) || copies[0];
   const materials = rule.count === 1 ? (selected ? [selected] : []) : copies.slice(0, rule.count);
   const hasStones = p.specialStones >= rule.stones;
-  const materialLabel = `${Q_NAMES[rule.q]} · ${rule.same ? 'та же основа' : 'любая основа'}`;
+  const grade = ASCENDED_BY_ID.get(item.base)?.grade;
+  const special = grade === 'SS' || grade === 'S' && [4, 8].includes(rule.next);
+  const materialLabel = `${Q_NAMES[rule.q]} · ${rule.same ? 'та же основа' : special ? rule.next === 4 ? 'одна такая же S и один обычный предмет' : 'S того же слота' : grade ? 'обычный предмет того же слота' : 'любая обычная основа'}`;
   const tile = (q: number, copy: Item | undefined, label: string, size: number) => <span className="fusion-tile rarity-cell" data-frame={rarityFrame(q)} data-empty={!copy} style={rarityStyle(q)} aria-label={label} title={label}>
     {copy ? <ItemImg base={copy.base} s={size} /> : '+'}<RarityMarks q={q} />
   </span>;
@@ -655,7 +662,7 @@ function FusionPanel({ p, item, onCancel, onConfirm }: { p: Profile; item: Item;
         {rule.stones > 0 && <><span className="fusion-plus" aria-hidden="true">+</span><span className="fusion-stones" title="Специальные камни"><RelicGem size={18} aria-hidden="true" />×{rule.stones}</span></>}
       </div>
       <p className="fusion-muted">Материал: {rule.count} × {materialLabel}</p>
-      {rule.stones > 0 && <p className="fusion-muted">Специальные камни: {p.specialStones} / {rule.stones}{!hasStones && ' · добыча пока недоступна'}</p>}
+      {rule.stones > 0 && <p className="fusion-muted">Специальные камни: {p.specialStones} / {rule.stones}{!hasStones && ' · можно получить в магазине'}</p>}
       {rule.count === 1 && copies.length > 1 && <label className="fusion-material">Выбрать материал
         <select value={selected?.id ?? ''} onChange={(e) => setMaterialId(e.target.value)}>
           {copies.map((copy) => <option key={copy.id} value={copy.id}>{itemName(copy)} · {Q_NAMES[copy.q]}</option>)}
@@ -683,6 +690,7 @@ function ForgeTab({ p, act }: { p: Profile; act: Act }) {
   const gear = [...byBase.values()].sort(compareGearByRarity);
   const item = byBase.get(selected) ?? findItem(p, p.equip.weapon) ?? gear[0];
   return <section className="space-y-3" aria-label="Кузница">
+    <DivineForge p={p} act={act} />
     {item ? <>
       <label className="block text-sm">Вид экипировки
         <select className="btn-sec mt-1 block min-h-11 w-full" value={item.base} onChange={(event) => setSelected(event.target.value)}>

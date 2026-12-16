@@ -1,0 +1,30 @@
+.asc-art { position: relative; display: inline-flex; flex: none; vertical-align: middle; align-items: center; justify-content: center; }
+.asc-art img { display: block; object-fit: contain; }
+.asc-insignia { position: absolute; bottom: -2px; left: -3px; min-width: 17px; padding: 0 3px; text-align: center; line-height: 14px; border: 1px solid #edb450; border-radius: 3px; background: #301a0d; color: #ffe4a4; font: italic 800 11px/14px Rubik, sans-serif; box-shadow: 0 1px 3px #0009; }
+.asc-insignia[data-grade='SS'] { color: #d5fffb; border-color: #7fccc1; background: #132d2c; }
+.asc-intro { padding-right: 31px; }
+.asc-intro h2 { font-size: clamp(17px, 5vw, 24px); line-height: 1.1; }
+.asc-subtitle { margin-top: 5px; color: #d0b898; font-size: 11px; }
+.asc-samples { display: flex; justify-content: center; margin-bottom: 14px; }
+.asc-sample + .asc-sample { margin-left: 9px; }
+.asc-sample { width: 48px; height: 48px; display: grid; place-items: center; background: #211914; border: 1px solid #765632; border-radius: 7px; }
+.asc-stone { color: #92d9cb; border-color: #416762; }
+.asc-track { height: 6px; margin-top: 7px; border-radius: 8px; overflow: hidden; background: #171411; }
+.asc-track i { display: block; height: 100%; background: #f2b544; }
+.asc-odds p { display: flex; justify-content: space-between; align-items: baseline; margin: 0; padding: 10px 0; border-bottom: 1px solid #524231; }
+.asc-odds strong { color: #f2b544; margin-left: 12px; white-space: nowrap; }
+.asc-forge { font-size: 13px; }
+.asc-forge > * + * { margin-top: 10px; }
+.asc-forge summary { cursor: pointer; min-height: 44px; line-height: 44px; color: #f2b544; }
+.asc-forge label, .asc-forge select { display: block; width: 100%; }
+.asc-forge select { margin-top: 4px; }
+.asc-recipe { display: flex; align-items: center; }
+.asc-recipe > div { margin-left: 12px; }
+.asc-recipe p { color: #d0b898; }
+.asc-scrap button { margin-top: 8px; }
+
+div.market-switch { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.market-switch button { font-size: 12px; padding: 0 4px; }
+.asc-reward { grid-template-columns: 54px minmax(0, 1fr) auto; }
+.market-reward .asc-insignia { color: #ffe4a4; }
+@media (prefers-reduced-motion: reduce) { .market-reveal { animation: none; } }

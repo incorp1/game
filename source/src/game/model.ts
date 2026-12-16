@@ -1,3 +1,4 @@
+import { ASCENDED_BY_ID, ASCENDED_DROPS, ASCENDED_GEAR, EQUIPMENT_CHEST_PRICE, EQUIPMENT_GUARANTEE, FORGE_ESSENCE, S_REDEEM_COST, NORMAL_CHEST_ODDS, STONE_CHANCE } from './ascended';
 import { ARCHERO_GEAR, GEAR_SLOTS, gearEffectText, type GearSlot, type GearBonus, type GearEffect } from './gear-catalog';
 import { WEAPONS, WEAPON_TIERS, weaponEffects, weaponOf, weaponPower, weaponRank, weaponTempo, type WeaponId } from './weapons';
 import { awardHeroMastery, addChestShards, chestMisses, chestReward, HERO_CHEST_PRICE, heroBuild, HERO_BASE, migrateHeroes, STARTER, type HeroArchive, type HeroBuild, type HeroId, type HeroProgress } from './heroes';
@@ -33,11 +34,15 @@ export interface Base {
   effects?: GearEffect[]; traits?: string[];
   dmg?: number; period?: number; speed?: number; armor?: number; hp?: number;
 }
-export const BASES: Base[] = [
-  ...Object.entries(WEAPONS).map(([id, w]): Base => ({ id, slot: 'weapon', name: w.name,
-    dmg: 30 * w.atk, period: .75 / w.rate, speed: w.speed, desc: w.trait })),
+const STANDARD_BASES: Base[] = [
+  ...Object.entries(WEAPONS).sort(([a], [b]) => Number(ASCENDED_BY_ID.has(a)) - Number(ASCENDED_BY_ID.has(b))).map(([id, w]): Base => ({ id, slot: 'weapon', name: w.name,
+    dmg: 30 * w.atk, period: .75 / w.rate, speed: w.speed, desc: w.trait, effects: ASCENDED_BY_ID.get(id)?.effects })),
   ...ARCHERO_GEAR.map((gear): Base => ({ ...gear, desc: ('armor' in gear ? `Защита +${gear.armor}` : 'hp' in gear ? `Здоровье +${gear.hp}` : gear.slot === 'bracelet' ? 'Эффект начала комнаты' : 'Бонус против выбранного типа врагов') })),
 ];
+export const BASES: Base[] = [...STANDARD_BASES, ...ASCENDED_GEAR.map((item): Base => {
+  const armor = item.slot === 'armor';
+  return { ...item, desc: item.series, ...(armor ? { armor: item.grade === 'SS' ? 22 : 15, hp: 14 } : {}) };
+}).filter((item) => item.slot !== 'weapon')];
 const BASE_BY_ID = new Map(BASES.map((base) => [base.id, base]));
 export const baseOf = (id: string) => BASE_BY_ID.get(id)!;
 
@@ -110,7 +115,7 @@ export interface Profile extends RelicState {
   heroChestMisses?: Partial<Record<HeroId, number>>;
   gearProgressVersion?: 2;
   gearProgress?: Record<string, GearProgress>;
-  coins: number; specialStones: number;
+  coins: number; specialStones: number; equipmentMisses?: number; forgeEssence?: number; forgeMarks?: number;
   maxHorizon: number;
   items: Item[]; equip: Record<EquipSlot, string | null>; nextId: number;
   horizon: number;
@@ -218,6 +223,8 @@ function migrateEquipment(p: Profile) {
 
 function migrate(p: Profile): Profile {
   normalizeRelics(p);
+  p.equipmentMisses = equipmentMisses(p);
+  p.forgeEssence = forgeEssence(p);
   if (!Number.isSafeInteger(p.specialStones) || p.specialStones < 0) p.specialStones = 0;
   for (const key of ['pity', 'pityArchive', 'pityBronze', 'contract', 'cProg', 'records', 'patterns']) {
     delete (p as unknown as Record<string, unknown>)[key];
@@ -369,7 +376,8 @@ export function itemQualityRank(item: Item) { return !item.named ? weaponRank(it
 export function itemRarityChecklist(item: Item) {
   const weapon = weaponOf(item.base);
   const extended = !item.named;
-  const tiers = extended ? WEAPON_TIERS.map((q) => item.q === 5 && q === 4 ? 5 : q) : [0, 1, 2, 3, 4, 5];
+  const grade = ASCENDED_BY_ID.get(item.base)?.grade;
+  const tiers = extended ? WEAPON_TIERS.filter((q) => !grade || weaponRank(q) >= (grade === 'SS' ? 7 : 3)).map((q) => item.q === 5 && q === 4 ? 5 : q) : [0, 1, 2, 3, 4, 5];
   const current = itemQualityRank(item);
   const next = nextItemQuality(item);
   const weaponLines = weapon ? weaponEffects(item.base as WeaponId, tiers[tiers.length - 1]) : [];
@@ -553,8 +561,62 @@ function rollProps(slot: Slot, n: number, have: PropKey[] = []) {
   return out;
 }
 export function genItem(p: Profile, row: keyof typeof QROWS, quality = rollQ(row)): Item {
-  const slot = pick(SLOTS); const base = pick(BASES.filter((b) => b.slot === slot));
+  const slot = pick(SLOTS); const base = pick(STANDARD_BASES.filter((b) => b.slot === slot && !ASCENDED_BY_ID.has(b.id)));
   return mkItem(p, base.id, quality, rollProps(slot, quality === 0 ? 0 : quality === 1 ? 1 : 2));
+}
+
+export const equipmentMisses = (p: Profile) => Math.max(0, Math.min(EQUIPMENT_GUARANTEE - 1, Math.floor(Number(p.equipmentMisses) || 0)));
+export const forgeMarks = (p: Profile) => Number.isSafeInteger(p.forgeMarks) && p.forgeMarks! > 0 ? p.forgeMarks! : 0;
+export function redeemSAtForge(p: Profile, id: string): Err {
+  const target = ASCENDED_BY_ID.get(id);
+  if (target?.grade !== 'S') return 'Неизвестный предмет';
+  if (forgeMarks(p) < S_REDEEM_COST) return 'Не хватает знаков';
+  bindRng(p);
+  p.items.push(mkItem(p, id, 3, rollProps(target.slot, 2)));
+  p.forgeMarks = forgeMarks(p) - S_REDEEM_COST;
+  return null;
+}
+export const forgeEssence = (p: Profile) => Number.isSafeInteger(p.forgeEssence) && p.forgeEssence! > 0 ? p.forgeEssence! : 0;
+export function openEquipmentChest(p: Profile, random?: () => number): { error: string } | { item: Item; stones: number } {
+  if (p.coins < EQUIPMENT_CHEST_PRICE) return { error: 'Не хватает монет' };
+  bindRng(p);
+  const roll = random ?? rnd;
+  const misses = equipmentMisses(p);
+  let ticket = roll() * 10000;
+  const entry = ASCENDED_DROPS.find((item) => (ticket -= item.weight) < 0);
+  const guaranteed = misses >= EQUIPMENT_GUARANTEE - 1;
+  const target = guaranteed ? ASCENDED_DROPS[Math.floor(roll() * ASCENDED_DROPS.length)] : entry;
+  const q = NORMAL_CHEST_ODDS.find((row) => (ticket -= row.weight) < 0)?.q ?? 3;
+  const item = target ? mkItem(p, target.id, 3, rollProps(target.slot, 2)) : genItem(p, 'boss', q);
+  const stones = roll() < STONE_CHANCE / 100 ? 3 : 0;
+  p.coins -= EQUIPMENT_CHEST_PRICE;
+  p.items.push(item);
+  p.equipmentMisses = target ? 0 : misses + 1;
+  p.specialStones += stones;
+  return { item, stones };
+}
+
+const canConsume = (p: Profile, item: Item) => !item.crafted && !isEquipped(p, item.id);
+export const essenceYield = (item: Item) => [5, 15, 45, 135, 220, 385, 640, 975][Math.min(7, weaponRank(item.q))] ?? 0;
+export const essenceMaterials = (p: Profile) => p.items.filter((item) => canConsume(p, item) && !item.named && !ASCENDED_BY_ID.has(item.base));
+export function dismantleForEssence(p: Profile, id: string): Err {
+  const item = essenceMaterials(p).find((entry) => entry.id === id);
+  if (!item) return 'Выбери обычный ненадетый предмет без улучшений';
+  p.forgeEssence = forgeEssence(p) + essenceYield(item);
+  p.items = p.items.filter((entry) => entry.id !== id);
+  return null;
+}
+export const divineMaterials = (p: Profile, id: string) => p.items.filter((item) => canConsume(p, item) && item.q === 8 && ASCENDED_BY_ID.get(item.base)?.grade === 'S' && baseOf(item.base).slot === ASCENDED_BY_ID.get(id)?.slot);
+export function forgeDivineGear(p: Profile, id: string, ids: readonly string[]): Err {
+  if (ASCENDED_BY_ID.get(id)?.grade !== 'SS') return 'Неизвестный рецепт';
+  if (forgeEssence(p) < FORGE_ESSENCE) return 'Не хватает эссенции';
+  const eligible = new Set(divineMaterials(p, id).map((item) => item.id));
+  if (ids.length !== 2 || new Set(ids).size !== 2 || !ids.every((id) => eligible.has(id))) return 'Нужны два разных ненадетых мифических S-предмета этого слота';
+  bindRng(p);
+  const result = mkItem(p, id, 8, rollProps(baseOf(id).slot, 2));
+  p.items = [...p.items.filter((item) => !ids.includes(item.id)), result];
+  p.forgeEssence = forgeEssence(p) - FORGE_ESSENCE;
+  return null;
 }
 
 export interface Reward {
@@ -672,6 +734,14 @@ export function finishFloor(p: Profile, boss: Roll, kills: number, hero: HeroId,
   total.coins += coins; p.coins += coins;
   total.xp += xp; addXp(p, xp);
   awardGearXp(p, run.gearBases ?? equippedGearBases(p), depth, run.route ?? 'standard');
+  if (depth >= 7) {
+    p.forgeMarks = forgeMarks(p) + 1;
+    total.notes.push('Кузница: +1 знак экспедиции');
+  }
+  if (depth >= 13 && run.route !== undefined && run.route !== 'standard') {
+    p.specialStones += run.route === 'epic' ? 2 : 1;
+    total.notes.push(`Кузница: камни возвышения ×${run.route === 'epic' ? 2 : 1}`);
+  }
   recordRouteClear(p, run.route ?? 'standard', depth);
   p.run = null;
   return total;
@@ -809,6 +879,20 @@ const TITAN_STONE_COST: Record<number, number> = { 11: 10, 12: 20, 13: 50, 14: 1
 export function fusionRule(item: Item) {
   const next = nextItemQuality(item);
   if (next === undefined) return null;
+  const grade = ASCENDED_BY_ID.get(item.base)?.grade;
+  if (grade === 'S') {
+    const recipes: Record<number, [number, number, boolean, number]> = {
+      6: [3, 2, false, 0], 4: [6, 2, false, 0], 7: [4, 1, true, 0], 8: [7, 1, false, 0],
+      9: [7, 1, false, 0], 10: [7, 1, false, 0], 11: [7, 1, true, 15], 12: [7, 1, true, 30],
+      13: [7, 1, true, 75], 14: [7, 1, true, 100], 15: [8, 1, true, 300],
+    };
+    const recipe = recipes[next];
+    if (recipe) { const [q, count, same, stones] = recipe; return { next, q, count, same, stones }; }
+  }
+  if (grade === 'SS') {
+    const q = [9, 10, 12, 14].includes(next) ? 7 : 8;
+    return { next, q, count: 1, same: false, stones: ([1, 1, 2, 3, 4, 5, 5][next - 9] ?? 0) * 300 };
+  }
   if (item.named || weaponRank(item.q) <= 4) return { next, q: item.q, count: 2, same: true, stones: 0 };
   const stones = TITAN_STONE_COST[next] ?? 0;
   return {
@@ -821,12 +905,20 @@ type FusionRule = NonNullable<ReturnType<typeof fusionRule>>;
 function matchesFusionCopy(item: Item, copy: Item, rule: FusionRule) {
   if (copy.id === item.id || !canSpendFusionCopy(copy)) return false;
   if (item.named) return fusionKey(copy) === fusionKey(item);
+  const grade = ASCENDED_BY_ID.get(item.base)?.grade;
+  const copyGrade = ASCENDED_BY_ID.get(copy.base)?.grade;
+  if (grade) {
+    if (copy.named || copyGrade === 'SS' || copy.q !== rule.q || baseOf(copy.base).slot !== baseOf(item.base).slot) return false;
+    if (grade === 'SS' || rule.next === 8) return copyGrade === 'S';
+    return rule.same ? copy.base === item.base : rule.next === 4 ? !copyGrade || copy.base === item.base : !copyGrade;
+  }
+  if (copyGrade) return false;
   return weaponRank(copy.q) === weaponRank(rule.q) && (!rule.same || copy.base === item.base && !copy.named);
 }
 
 export function fusionCopies(p: Profile, item: Item): Item[] {
   const rule = fusionRule(item);
-  return rule ? p.items.filter((copy) => !isEquipped(p, copy.id) && matchesFusionCopy(item, copy, rule)) : [];
+  return rule ? p.items.filter((copy) => !isEquipped(p, copy.id) && matchesFusionCopy(item, copy, rule)).sort((a, b) => Number(b.base === item.base) - Number(a.base === item.base)) : [];
 }
 
 /** Один проход по текущей сумке: ни цель, ни материал не используются дважды. */
@@ -845,7 +937,7 @@ function planFusion(bag: readonly Item[], stones: number) {
   for (const item of targets) {
     if (spent.has(item.id)) continue;
     const rule = fusionRule(item);
-    if (!rule || stones < rule.stones) continue;
+    if (!rule || stones < rule.stones || ASCENDED_BY_ID.has(item.base)) continue;
     const copies: Item[] = [];
     for (const copy of byRank.get(weaponRank(rule.q)) ?? []) {
       if (!spent.has(copy.id) && matchesFusionCopy(item, copy, rule)) copies.push(copy);
@@ -879,6 +971,7 @@ export function fuseItem(p: Profile, id: string, copyIds: readonly string[]): { 
   if (p.specialStones < rule.stones) return { error: `Нужно специальных камней: ${rule.stones}` };
   const copies = new Set(copyIds);
   const eligible = new Set(fusionCopies(p, item).map((copy) => copy.id));
+  if (ASCENDED_BY_ID.get(item.base)?.grade === 'S' && rule.next === 4 && !p.items.some((copy) => copies.has(copy.id) && copy.base === item.base)) return { error: 'Нужна одна копия точно этой S-вещи' };
   if (copyIds.length !== rule.count || copies.size !== rule.count || copyIds.some((copyId) => !eligible.has(copyId))) {
     return { error: 'Нужны подходящие ненадетые материалы без улучшений' };
   }
