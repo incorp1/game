@@ -1,4 +1,0 @@
-build: null
-build_path: .
-dev: python -u -m http.server 3000
-install: null
