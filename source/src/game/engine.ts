@@ -21,7 +21,7 @@ function loadRoomSprites(spec: RoomSpec, hero: HeroBuild) {
   loadSprite('arena', './assets/spr/salt-arena.webp');
   loadSprite(hero.id, `./assets/spr/${hero.id}-battle.webp`);
   for (const wave of spec.waves) for (const enemy of wave) loadSprite(enemy.type, `./assets/spr/${enemy.type}.png`);
-  for (const icon of ['coin', 'ore', 'scroll', 'page', 'horn', 'livepage', 'tongue']) loadSprite(`i_${icon}`, `./assets/ui/${icon}.png`);
+  for (const icon of ['coin', 'scroll', 'page', 'horn', 'livepage', 'tongue']) loadSprite(`i_${icon}`, `./assets/ui/${icon}.png`);
 }
 const ok = (i?: HTMLImageElement) => !!i && i.complete && i.naturalWidth > 0;
 interface Pickup { x: number; y: number; vx: number; vy: number; kind: string; q?: number; age: number; got?: boolean }
@@ -1117,7 +1117,6 @@ export class Engine {
       const a = Math.random() * Math.PI * 2, sp = 2 + Math.random() * (big ? 5 : 3);
       this.drops.push({ x: e.x, y: e.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, kind, q, age: 0 });
     };
-    for (let i = 0; i < Math.min(d.ore, 6); i++) burst('ore');
     if (d.item !== undefined) burst('item', d.item);
     if (d.extra) burst(d.extra === 'mat' ? 'dust' : d.extra);
     if (d.coins) this.addFx(e.x, e.y - 0.1, `+${d.coins}`, '#f2ce93', 'coin');

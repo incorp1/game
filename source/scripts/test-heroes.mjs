@@ -138,8 +138,9 @@ test('Подсказки показывают суммарный бонус с �
 test('Три редких сапога превращаются в одни эпические без потери улучшений основы', () => {
   const p = newProfile();
   const make = (base = 'golden_chestplate', q = 2) => ({ id: `i${p.nextId++}`, base, q, props: ['armor'], sharp: 0, temper: 0, dust: 0 });
-  const armor = { ...make(), sharp: 3, temper: 2 };
-  const copy = make(), other = make(), upgraded = { ...make(), temper: 1 }, different = make('vest_of_dexterity'), lower = make('golden_chestplate', 1);
+  const armor = { ...make(), sharp: 3 };
+  p.gearProgress = { [armor.base]: { level: 2, xp: 120 } };
+  const copy = make(), other = make(), upgraded = { ...make(), sharp: 1 }, different = make('vest_of_dexterity'), lower = make('golden_chestplate', 1);
   p.items.push(armor, copy, other, upgraded, different, lower);
   const before = JSON.stringify(p);
   for (const ids of [[copy.id, copy.id], [copy.id, upgraded.id], [copy.id, different.id], [copy.id, lower.id], [copy.id, 'missing']]) {
@@ -155,7 +156,7 @@ test('Три редких сапога превращаются в одни эп
   assert.equal(item.base, 'golden_chestplate');
   assert.equal(item.q, 3);
   assert.equal(item.sharp, 3);
-  assert.equal(item.temper, 2);
+  assert.equal(game.gearProgress(p, item.base).level, 2);
   assert.equal(item.props[0], 'armor');
   assert.ok(item.cond && game.EPICS[item.epic]);
   assert.equal(p.items.length, 6);
@@ -403,7 +404,7 @@ test('На 10-м этаже поздние ранги, закалка и зат�
   it.temper = 2; it.sharp = 6; p.books.mark.rank = 3;
   const before = JSON.stringify(p);
   assert.match(game.bookUpgrade(p, 'mark'), /13/);
-  assert.match(game.temper(p, it.id), /12/);
+  assert.match(game.upgradeGear(p, it.base), /опыта/);
   assert.match(game.sharpen(p, it.id, false).err, /12/);
   assert.match(game.buySeal(p), /22/);
   assert.equal(JSON.stringify(p), before);
@@ -411,7 +412,7 @@ test('На 10-м этаже поздние ранги, закалка и зат�
   const q = restore(p);
   assert.deepEqual(q.books.mark, p.books.mark);
   assert.equal(q.items.find((i) => i.id === it.id).sharp, 9);
-  assert.equal(q.items.find((i) => i.id === it.id).temper, 5);
+  assert.equal(game.gearProgress(q, it.base).level, 5);
   assert.match(game.notch(q, 'mark'), /42/);
 });
 
@@ -757,22 +758,6 @@ test('Касания не суммируются, учитывают паузу,
   assert.equal(hits.length, 4);
 });
 
-test('Доработка меняет только выбранное свойство и списывает ресурсы только при успехе', () => {
-  const p = newProfile();
-  const it = p.items.find((item) => item.id === p.equip.weapon);
-  Object.assign(it, { props: ['crit', 'range'], q: 5, sharp: 7, temper: 3, named: 'bull', epic: 'pierce', alt: true });
-  p.coins = 500; p.dust = 20;
-  assert.ok(game.reforgeItem(p, it.id, 'crit', 'arrowSpeed'));
-  p.flags.forge = true;
-  const before = structuredClone(p);
-  for (const [from, to] of [['crit', 'range'], ['hp', 'arrowSpeed'], ['crit', 'hp']]) assert.ok(game.reforgeItem(p, it.id, from, to));
-  assert.deepEqual(p, before);
-  assert.equal(game.reforgeItem(p, it.id, 'crit', 'arrowSpeed'), null);
-  assert.deepEqual(it, { ...before.items.find((item) => item.id === it.id), props: ['arrowSpeed', 'range'] });
-  assert.equal(p.equip.weapon, it.id); assert.equal(p.items.length, before.items.length);
-  assert.equal(p.coins, before.coins - game.REFORGE_COST.coins); assert.equal(p.dust, before.dust - game.REFORGE_COST.dust);
-  p.dust = 0; assert.ok(game.reforgeItem(p, it.id, 'arrowSpeed', 'crit')); assert.equal(p.coins, 400);
-});
 
 test('Выстрел запоминает тот же угол, что скорость стрелы, во всех квадрантах', () => {
   for (const [dx, dy] of [[0, -2], [-2, 0], [2, 2], [-1, 2]]) {
@@ -817,7 +802,7 @@ test('Развилка сохраняет прежние версии и бро�
     const roll = rollRoom(p, 'elite', i % 2 ? 5 : 9, 6, 'salt', true);
     assert.equal(roll.challengeVersion, 2);
     scrolls += roll.r.scrolls;
-    assert.equal(roll.r.ore, 2);
+    assert.ok(!Object.hasOwn(roll.r, 'ore'));
     assert.equal(roll.r.coins, 20);
     assert.ok(roll.r.items.length <= 1);
     results[roll.r.items[0]?.q ?? 0]++;
@@ -893,19 +878,22 @@ test('Сила и Запас сил дают 5% и не начисляются �
   assert.equal(engine.hero.hp, 86);
 });
 
-test('Руда за поход: 10% с обычных врагов, 1 с элиты, 4 с босса', () => {
+test('Опыт идёт только видам из сохранённого комплекта, без удвоения и без повторной выдачи', () => {
   const p = newProfile(); p.rng = 123; game.bindRng(p);
-  let ore = 0;
-  for (let i = 0; i < 500; i++) {
-    const roll = rollRoom(p, 'fight', 5, 1, 'salt');
-    const visual = roll.vis.reduce((sum, v) => sum + v.ore, 0);
-    assert.equal(roll.r.ore, visual); ore += visual;
-  }
-  assert.ok(ore >= 190 && ore <= 310, `Руда: ${ore}`);
-  assert.equal(rollRoom(p, 'elite', 2, 3, 'salt').r.ore, 2);
-  assert.equal(rollRoom(p, 'boss', 1, 9, 'salt').r.ore, 4);
+  const boss = rollRoom(p, 'boss', 1, 9, 'salt');
+  const base = p.items[0].base;
+  const other = game.BASES.find((entry) => entry.slot === 'weapon' && entry.id !== base).id;
+  p.items.push({ ...p.items[0], id: 'other', base: other });
+  p.equip.weapon = 'other';
+  p.run = { h: 1, node: 9, route: 'standard', roll: boss, total: emptyReward(), gearBases: [base, base] };
+  const q = restore(p);
+  assert.deepEqual(game.finishFloor(q, q.run.roll, 1, q.activeHero, 1).gearXp, [{ base, amount: 20 }]);
+  assert.equal(game.gearProgress(q, other).xp, 0);
+  assert.equal(game.finishFloor(q, boss, 1, q.activeHero, 1), null);
+  assert.equal(game.gearProgress(q, base).xp, 20);
+  assert.equal(game.gearClearXp(99, 'epic'), 75);
+  assert.ok(!Object.hasOwn(boss.r, 'ore'));
 });
-
 
 test('Миграция один раз компенсирует материалы и сохраняет страницы, вещи и ожидающую награду', () => {
   const p = newProfile(); p.pages = 8;
@@ -917,17 +905,17 @@ test('Миграция один раз компенсирует материал
   Object.assign(p, { ore: 2, dust: 1, horns: 1, leaves: 2, tongues: 3, blueprints: ['salt'], notices: [{ key: 'blueprint:salt' }],
     run: { route: 'ricochet', roll: pending, total: { ...emptyReward(), horns: 2 } } });
   const q = restore(p);
-  assert.deepEqual([q.ore, q.dust, q.pages], [26, 13, 8]);
+  assert.deepEqual([q.coins, q.dust, q.pages], [260, 13, 8]);
   assert.deepEqual(q.items[0], item);
   assert.deepEqual(q.notices, []);
   assert.ok(!('horns' in q) && !('blueprints' in q));
-  assert.deepEqual([q.run.roll.r.ore, q.run.roll.r.dust, q.run.roll.r.pages], [12, 4, 1]);
+  assert.deepEqual([q.run.roll.r.coins, q.run.roll.r.dust, q.run.roll.r.pages], [120, 4, 1]);
   assert.equal(q.run.roll.vis[0].extra, 'dust');
-  assert.deepEqual([q.run.total.ore, q.run.total.dust], [8, 4]);
+  assert.deepEqual([q.run.total.coins, q.run.total.dust], [80, 4]);
   assert.deepEqual(restore(q), q);
   commitRoom(q, q.run.roll, q.activeHero);
   commitRoom(q, q.run.roll, q.activeHero);
-  assert.deepEqual([q.ore, q.dust, q.pages], [38, 17, 9]);
+  assert.deepEqual([q.coins, q.dust, q.pages], [380, 17, 9]);
 });
 
 test('Боссы не выдают легендарные вещи на любом этаже и сложности', () => {
@@ -937,7 +925,7 @@ test('Боссы не выдают легендарные вещи на любо
       const expected = game.floorLoot(depth, route).boss;
       for (let i = 0; i < 150; i++) {
         const { r, vis } = rollRoom(p, 'boss', 1, 9, biome, false, depth, route);
-        for (const key of ['ore', 'dust']) assert.ok(Math.abs(r[key] - expected[key]) < 1);
+        for (const key of ['dust']) assert.ok(Math.abs(r[key] - expected[key]) < 1);
         assert.ok(r.items.length >= 1 && r.items.length <= 2);
         assert.ok(r.items.every((item) => item.q <= 3));
         assert.ok(vis[0].item <= 3);
@@ -979,15 +967,20 @@ test('Добыча содержит пять типов снаряжения б�
   assert.deepEqual([...slots].sort(), [...game.SLOTS].sort());
 });
 
-test('Закалка и магазин тратят только заявленные ресурсы', () => {
-  const p = newProfile(); const item = p.items[0]; p.flags.forge = true;
-  Object.assign(p, { coins: 2000, ore: 100, dust: 35, scrolls: 0, maxHorizon: 21 });
-  item.temper = 2;
+test('Улучшение тратит только монеты, а опыт и уровень общие для всех редкостей', () => {
+  const p = newProfile(); const item = p.items[0];
+  Object.assign(p, { coins: 2000, dust: 35, scrolls: 0, maxHorizon: 21 });
+  p.gearProgress = { [item.base]: { level: 2, xp: 269 } };
+  assert.match(game.upgradeGear(p, item.base), /опыта/);
+  assert.equal(p.coins, 2000);
+  p.gearProgress[item.base].xp = 270;
   assert.ok(game.buySeal(p));
   assert.equal(game.buyScroll(p), null); p.maxHorizon = 22;
   assert.equal(game.buySeal(p), null);
-  assert.equal(game.temper(p, item.id), null);
-  assert.deepEqual([p.coins, p.ore, p.dust, p.scrolls, p.seals, item.temper], [990, 50, 9, 1, 1, 3]);
+  assert.equal(game.upgradeGear(p, item.base), null);
+  p.items.push({ ...item, id: 'rare-copy', q: 3 });
+  assert.deepEqual(game.gearProgress(restore(p), p.items.at(-1).base), { level: 3, xp: 270 });
+  assert.deepEqual([p.coins, p.dust, p.scrolls, p.seals], [950, 15, 1, 1]);
 });
 
 test('Фланговая волна ограничена пятью активными врагами, старые комнаты воспроизводятся', () => {
@@ -1093,20 +1086,20 @@ test('Ожидающая добыча переживает загрузку, н�
   const p = newProfile(); game.bindRng(p);
   const rooms = [rollRoom(p, 'fight', 5, 2, 'salt'), rollRoom(p, 'elite', 2, 3, 'salt')];
   const boss = rollRoom(p, 'boss', 1, 9, 'salt');
-  const baseline = [p.coins, p.ore, p.items.length, p.xp];
+  const baseline = [p.coins, p.items.length, p.xp];
   p.run = { h: 1, node: 3, cleared: true, roll: null, total: emptyReward(), pending: rooms.map((roll) => ({ roll, kills: 2 })) };
   const restored = restore(p);
   assert.equal(game.finishFloor(restored, boss, 1, p.activeHero, 1), null);
-  assert.deepEqual([restored.coins, restored.ore, restored.items.length, restored.xp], baseline);
+  assert.deepEqual([restored.coins, restored.items.length, restored.xp], baseline);
   restored.run = null;
   assert.equal(game.finishFloor(restored, boss, 1, p.activeHero, 1), null);
-  assert.deepEqual([restored.coins, restored.ore, restored.items.length, restored.xp], baseline);
+  assert.deepEqual([restored.coins, restored.items.length, restored.xp], baseline);
   p.run.node = 9; p.run.cleared = false; p.run.roll = boss;
   const won = restore(p);
   const loot = game.finishFloor(won, boss, 1, p.activeHero, 1);
   assert.equal(loot.coins, [...rooms, boss].reduce((sum, r) => sum + r.r.coins, 0));
   assert.equal(won.coins, baseline[0] + loot.coins);
-  assert.equal(won.items.length, baseline[2] + loot.items.length);
+  assert.equal(won.items.length, baseline[1] + loot.items.length);
   assert.equal(won.run, null);
   assert.equal(game.finishFloor(won, boss, 1, p.activeHero, 1), null);
 });
@@ -1185,7 +1178,7 @@ test('Награды босса возрастают, шансы свитка и
     const rolls = routes.map((route) => rollRoom(p, 'boss', 1, 9, game.biomeOf(depth), false, depth, route));
     routes.forEach((route, i) => {
       const expected = game.floorLoot(depth, route).boss;
-      for (const key of ['coins', 'ore', 'dust']) assert.ok(Math.abs(rolls[i].r[key] - expected[key]) < 1);
+      for (const key of ['coins', 'dust']) assert.ok(Math.abs(rolls[i].r[key] - expected[key]) < 1);
       if (i > 0) assert.ok(rolls[i].r.coins > rolls[i - 1].r.coins);
     });
     assert.deepEqual(rolls.map(({ r }) => r.xp), [75, 100, 130]);
@@ -1317,7 +1310,7 @@ test('Оружейный каталог: восемь баз, исходные �
     const restored = importProfile(JSON.stringify(p));
     assert.equal(game.heroStats(restored).weapon, id);
     assert.equal(game.heroStats(restored).weaponRank, 14);
-    assert.deepEqual([item.sharp, item.temper, item.props, item.set], [4, 2, ['crit', 'range'], undefined]);
+    assert.deepEqual([item.sharp, game.gearProgress(restored, item.base).level, item.props, item.set], [4, 2, ['crit', 'range'], undefined]);
   }
   assert.equal(game.nextItemQuality({ base: 'golden_chestplate', q: 3 }), 6);
   assert.equal(game.nextItemQuality({ base: 'bow', named: 'trophy', q: 4 }), 5);
@@ -1359,7 +1352,7 @@ test('Сохранение переносит старые вещи, слоты 
   assert.equal(saved.equip.ring2, null);
   assert.equal(saved.equip.boots, undefined);
   assert.deepEqual(saved.items.slice(1).map(({ base }) => base), ['golden_chestplate', 'shield_bracelet', 'iron_locket', 'bear_ring']);
-  assert.deepEqual([saved.items[1].sharp, saved.items[1].temper, saved.items[1].epic], [3, 1, 'toll']);
+  assert.deepEqual([saved.items[1].sharp, game.gearProgress(saved, saved.items[1].base).level, saved.items[1].epic], [3, 1, 'toll']);
   for (const item of [...saved.items, saved.run.roll.r.items[0], saved.run.total.items[0], saved.run.pending[0].roll.r.items[0]]) assert.equal(item.set, undefined);
   assert.equal(saved.run.pending[0].roll.r.items[0].base, 'shield_bracelet');
 });
@@ -1409,7 +1402,7 @@ test('Добыча плавно растёт на этажах 1–99 на вс�
         assert.ok(weights[2] + weights[3] > before[2] + before[3]);
         assert.ok(weights[3] > before[3]);
       }
-      assert.ok(now.boss.coins > prev.boss.coins && now.boss.ore > prev.boss.ore && now.boss.dust > prev.boss.dust);
+      assert.ok(now.boss.coins > prev.boss.coins && now.boss.dust > prev.boss.dust);
       assert.ok(now.boss.extraGearChance > prev.boss.extraGearChance);
     }
   }
@@ -1420,14 +1413,14 @@ test('Средняя добыча босса соответствует пред
     const p = newProfile(); p.rng = 4242; p.flags.firstBook = true; game.bindRng(p);
     const expected = game.floorLoot(depth).boss;
     const n = 3000;
-    const total = { coins: 0, ore: 0, dust: 0, scrolls: 0, gear: 0, epics: 0 };
+    const total = { coins: 0, dust: 0, scrolls: 0, gear: 0, epics: 0 };
     for (let i = 0; i < n; i++) {
       const { r } = rollRoom(p, 'boss', 1, 9, game.biomeOf(depth), false, depth);
-      total.coins += r.coins; total.ore += r.ore; total.dust += r.dust; total.scrolls += r.scrolls;
+      total.coins += r.coins; total.dust += r.dust; total.scrolls += r.scrolls;
       total.gear += r.items.filter((item) => !item.named).length;
       total.epics += r.items.filter((item) => item.q === 3).length;
     }
-    for (const [sum, mean] of [[total.coins, expected.coins], [total.ore, expected.ore], [total.dust, expected.dust], [total.scrolls, expected.scrollChance], [total.gear, 1 + expected.extraGearChance], [total.epics, (1 + expected.extraGearChance) * game.gearQualityWeights('boss', depth)[3] / 100]]) {
+    for (const [sum, mean] of [[total.coins, expected.coins], [total.dust, expected.dust], [total.scrolls, expected.scrollChance], [total.gear, 1 + expected.extraGearChance], [total.epics, (1 + expected.extraGearChance) * game.gearQualityWeights('boss', depth)[3] / 100]]) {
       assert.ok(Math.abs(sum / n - mean) < .05, `Этаж ${depth}: ${sum / n} вместо ${mean}`);
     }
   }

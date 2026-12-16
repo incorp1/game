@@ -20,15 +20,15 @@ import './talents.css';
 import { ArrowDownWideNarrow, ChevronLeft, ChevronRight, Clock3, Wind, Zap, Crosshair, Gift, Grid2X2, Heart, Layers, Lock, Shield, Sparkles, Swords, TriangleAlert, X } from 'lucide-react';
 import { Fragment, useState } from 'react';
 import {
-  ROUTES, routeUnlocked, ROUTE_BOSS_BONUS, type Biome, type Route,  BASES, SLOTS, gearSlotFor, toggleEquipment, slotKind, type EquipSlot, SLOT_NAMES, SLOT_PROPS, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
-  reforgeItem, REFORGE_COST, setInscription, NAMED_FX, SCHOOLS, SCHOOL_IDS, schoolPower, BOOK_STUDY, SUPPLY_COST, SEAL_FLOOR, lawsOf, LAWS, isAtlas, floorLoot, gearQualityWeights, type School, buyScroll, buySeal, temper, temperCost, fuseItem, previewFusion, fuseAllItems, fusionCopies, fusionRecipes, fusionRule, compareGearByRarity, disassemble, dustValue, DUST_CHANCE,
+  ROUTES, routeUnlocked, ROUTE_BOSS_BONUS, type Biome, type Route,  BASES, SLOTS, gearSlotFor, toggleEquipment, slotKind, type EquipSlot, SLOT_NAMES, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
+  setInscription, NAMED_FX, SCHOOLS, SCHOOL_IDS, schoolPower, BOOK_STUDY, SUPPLY_COST, SEAL_FLOOR, lawsOf, LAWS, isAtlas, floorLoot, gearQualityWeights, type School, buyScroll, buySeal, gearProgress, GEAR_UPGRADES, upgradeGear, fuseItem, previewFusion, fuseAllItems, fusionCopies, fusionRecipes, fusionRule, compareGearByRarity, disassemble, dustValue, DUST_CHANCE,
   sharpInfo, sharpen, bookUpgrade, bookUpgradeCost, bookBind, setBranch, notch, NOTCH, TALENTS, TALENT_IDS, TALENT_RARITIES, talentPrice, talentBonus, talentFloor, talentPool, trainTalent, type Talent,
-  saveProfile, importProfile, newProfile, replaceProfile, biomeOf, BIOMES, MAX_OPEN_HORIZON, type Profile, type Item, type PropKey, type Err, type Slot,
+  saveProfile, importProfile, newProfile, replaceProfile, biomeOf, BIOMES, MAX_OPEN_HORIZON, type Profile, type Item, type Err, type Slot,
 } from './model';
 import { ENAMES, LESSONS, ATTACK_NAMES } from './engine';
 import { useEffect } from 'react';
 import { subscribePwa, applyUpdate, type PwaState } from './pwa';
-import { ENGRAVINGS, engravingsOpen, setEngraving, transferTemper, TRANSFER_COST } from './model';
+import { ENGRAVINGS, engravingsOpen, setEngraving } from './model';
 import { EPICS, buyTrail, collectionHp, SKINS, RAR, skinOf, skinOwned, skinFeatOk, type Skin } from './model';
 import { drawArrow } from './engine';
 import { useRef } from 'react';
@@ -42,7 +42,6 @@ const SHARP_FX: Record<Slot, [string, number, string]> = { weapon: ['ATK', 2, '%
 const TEMPER_FX: Record<Slot, [string, number, string]> = { weapon: ['ATK', 3, '%'], armor: ['DEF', 2, ''], bracelet: ['ATK', 3, '%'], ring: ['HP', 3, ''], amulet: ['HP', 3, ''] };
 const RES_INFO: Record<string, [string, string, string]> = {
   coin: ['Монеты', 'Оплата талантов, заточки, крафта и навыков.', 'монстр 2, элита 15, босс 70.'],
-  ore: ['Руда', 'Нужна для крафта и улучшения вещей.', 'Шансы и количество указаны в окне добычи этажа.'],
   dust: ['Пыль', 'Для крафта эпиков, свитков заточки и защиты от отката.', 'разбор лишних вещей в Сумке: шанс 75% на пыль с каждой вещи.'],
   page: ['Страница', 'Изучение и ранги навыков.', 'элита 25%, босс 1.'],
   seal: ['Печать сохранения', 'Защищает заточку +9 от отката при попытке получить +10.', `Создание в кузнице с этажа ${SEAL_FLOOR}.`],
@@ -159,7 +158,7 @@ export default function Camp({ profile, onStart }: { profile: Profile; onStart: 
           <span>Ур. {p.level}{pwa.offline && ' · офлайн'}</span>
         </div>
         <div className="flex items-center gap-0.5 text-[11.5px] font-semibold">
-          {([['coin', p.coins], ['ore', p.ore], ['dust', p.dust], ['scroll', p.scrolls]] as [string, number][]).map(([k, v]) => (
+          {([['coin', p.coins], ['dust', p.dust], ['scroll', p.scrolls]] as [string, number][]).map(([k, v]) => (
             <button key={k} aria-label={RES_INFO[k][0]} onClick={() => setTip(tip === k ? null : k)}
               className={`flex min-h-[36px] items-center gap-0.5 rounded px-1 ${tip === k ? 'bg-[#27232b]' : ''}`}><Ico n={k} s={14} />{v}</button>
           ))}
@@ -271,7 +270,7 @@ function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
         </div>
         <div className="route-summary" aria-live="polite">
           <span><TriangleAlert size={13} aria-hidden="true" /><b>Риск</b>{selected.risk}</span>
-          <strong><Gift size={13} aria-hidden="true" /><b>Награда</b>{route === 'standard' ? 'Базовая добыча' : `За босса: +${bonus.coins} монет · +${bonus.ore} руды · +${bonus.dust} пыли`}</strong>
+          <strong><Gift size={13} aria-hidden="true" /><b>Награда</b>{route === 'standard' ? 'Базовая добыча' : `За босса: +${bonus.coins} монет · +${bonus.dust} пыли`}</strong>
         </div>
         {requirement && <p className="mt-1 text-[11px] text-[#cbbdaf]">{requirement}</p>}
       </div>
@@ -335,14 +334,41 @@ function FloorMap({ current, unlocked, onSelect }: { current: number; unlocked: 
   </Dialog.Root>;
 }
 
-function SlotCell({ it, label, onClick, sel }: { it?: Item; label?: string; onClick?: () => void; sel?: boolean }) {
+function GearMastery({ p, item, act }: { p: Profile; item: Item; act?: Act }) {
+  const { xp, level } = gearProgress(p, item.base);
+  const next = GEAR_UPGRADES[level];
+  const [stat, perLevel, unit] = TEMPER_FX[baseOf(item.base).slot];
+  return <section className="gear-mastery" aria-label="Улучшение вида экипировки">
+    <div className="gear-mastery-heading"><strong>Улучшение вида</strong><b>◆ {level} / {GEAR_UPGRADES.length}</b></div>
+    {next ? <>
+      <div className="gear-mastery-heading"><span>Опыт экипировки</span><span>{xp} / {next.xp}</span></div>
+      <progress max={next.xp} value={Math.min(xp, next.xp)} aria-label="Опыт до следующего улучшения" />
+    </> : <p>Достигнут максимальный уровень.</p>}
+    <p>Опыт за победы на этажах общий для всех копий этого вида, независимо от редкости.</p>
+    {next && act && <>
+      <p>{stat}: +{perLevel * level}{unit} → <strong>+{perLevel * (level + 1)}{unit}</strong></p>
+      <button className="btn-primary mt-2 min-h-11 w-full" disabled={xp < next.xp || p.coins < next.coins} onClick={() => act(() => upgradeGear(p, item.base), 'Вид экипировки улучшен')}>Улучшить · <Cost c={[["coin", next.coins]]} /></button>
+      <p role="status">{xp < next.xp ? `Не хватает опыта: ${next.xp - xp}` : p.coins < next.coins ? `Не хватает монет: ${next.coins - p.coins}` : 'Опыт не расходуется при улучшении.'}</p>
+    </>}
+  </section>;
+}
+
+function GearXpMark({ p, item }: { p: Profile; item: Item }) {
+  const { xp, level } = gearProgress(p, item.base);
+  if (!xp && !level) return null;
+  const next = GEAR_UPGRADES[level]?.xp;
+  const previous = GEAR_UPGRADES[level - 1]?.xp ?? 0;
+  return <span className="gear-xp-mark" aria-hidden="true"><b>◆{level}</b><i style={{ width: `${next ? Math.min(100, 100 * (xp - previous) / (next - previous)) : 100}%` }} /></span>;
+}
+
+function SlotCell({ p, it, label, onClick, sel }: { p: Profile; it?: Item; label?: string; onClick?: () => void; sel?: boolean }) {
   return (
     <button onClick={onClick} className={`relative aspect-square w-full rounded-md border-2 bg-[#27232b] ${sel ? 'ring-2 ring-[#ece6da]' : ''}`}
       style={{ borderColor: it ? Q_COLORS[it.q] : '#2f2a34', boxShadow: it && it.q >= 2 ? `inset 0 0 12px ${Q_COLORS[it.q]}55` : undefined }}>
       {it ? <span className="flex h-full items-center justify-center"><ItemImg base={it.base} s={34} /></span>
         : <span className="text-[9px] text-[#4a4450]">{label}</span>}
       {it && it.sharp > 0 && <span className="absolute right-0.5 top-0 text-[10px] font-bold text-[#f2b544]">+{it.sharp}</span>}
-      {it && it.temper > 0 && <span className="absolute bottom-0 left-0.5 text-[9px] text-[#7fb3d9]">◆{it.temper}</span>}
+      {it && <GearXpMark p={p} item={it} />}
     </button>
   );
 }
@@ -352,7 +378,7 @@ function ItemDetails({ it, p }: { it: Item; p: Profile }) {
   const weapon = weaponOf(it.base); const [, setTick] = useState(0);
   const name = `${itemName(it)}${it.sharp ? ` +${it.sharp}` : ''}`;
   const icon = <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md border-2 bg-[#27232b]" style={{ borderColor: Q_COLORS[it.q] }}><ItemImg base={it.base} s={44} /></div>;
-  const meta = <>{SLOT_NAMES[b.slot]}{it.temper ? ` · улучшение ${it.temper}/5` : ''}{isEquipped(p, it.id) ? ' · надето' : ''}</>;
+  const meta = <>{SLOT_NAMES[b.slot]}{gearProgress(p, it.base).level ? ` · улучшение ${gearProgress(p, it.base).level}/5` : ''}{isEquipped(p, it.id) ? ' · надето' : ''}</>;
   const properties = <>
     <p className="text-[#a59d92]">{b.desc}</p>
     {weapon && <>
@@ -362,7 +388,7 @@ function ItemDetails({ it, p }: { it: Item; p: Profile }) {
         {weaponEffects(it.base as WeaponId, it.q).map(([rank, text], index) => <p className="mt-1" key={index}><b>{Q_NAMES[WEAPON_TIERS[rank]]}:</b> {text}</p>)}
       </details>}
     </>}
-    {(it.sharp > 0 || it.temper > 0) && <div className="text-[#7fb3d9]">• {SHARP_FX[b.slot][0]} +{it.sharp * SHARP_FX[b.slot][1] + it.temper * TEMPER_FX[b.slot][1]}{SHARP_FX[b.slot][2]} (заточка/улучшение)</div>}
+    {(it.sharp > 0 || gearProgress(p, it.base).level > 0) && <div className="text-[#7fb3d9]">• {SHARP_FX[b.slot][0]} +{it.sharp * SHARP_FX[b.slot][1] + gearProgress(p, it.base).level * TEMPER_FX[b.slot][1]}{SHARP_FX[b.slot][2]} (заточка/улучшение)</div>}
     {it.props.map((k) => <div key={k}>• {PROPS[k]}</div>)}
     {it.cond && <div className="text-[#cf9ce9]">• «{EPICS[it.epic ?? 'pierce'][0]}»: {EPICS[it.epic ?? 'pierce'][1]}</div>}
     {it.named && NAMED_FX[it.named] && (it.alt ? NAMED_FX[it.named] : NAMED_FX[it.named].slice(0, 1)).map(([, n, d], i) => (
@@ -404,7 +430,7 @@ function GearCardBody({ it, p, act }: { it: Item; p: Profile; act: Act }) {
   const inscription = it.named ? NAMED_FX[it.named] : undefined;
   const next = nextItemQuality(it);
   const bonuses: { key: string; q: number; text: React.ReactNode }[] = [];
-  if (it.sharp || it.temper) bonuses.push({ key: 'smith', q: 2, text: <>{SHARP_FX[b.slot][0]} +{it.sharp * SHARP_FX[b.slot][1] + it.temper * TEMPER_FX[b.slot][1]}{SHARP_FX[b.slot][2]} · Заточка и закалка</> });
+  if (it.sharp || gearProgress(p, it.base).level) bonuses.push({ key: 'smith', q: 2, text: <>{SHARP_FX[b.slot][0]} +{it.sharp * SHARP_FX[b.slot][1] + gearProgress(p, it.base).level * TEMPER_FX[b.slot][1]}{SHARP_FX[b.slot][2]} · Заточка и улучшение</> });
   if (b.armor) bonuses.push({ key: 'base-armor', q: 0, text: `Броня +${b.armor}` });
   if (b.hp) bonuses.push({ key: 'base-hp', q: 0, text: `Максимум здоровья +${b.hp}` });
   (b.effects ?? []).forEach((effect, i) => {
@@ -425,10 +451,11 @@ function GearCardBody({ it, p, act }: { it: Item; p: Profile; act: Act }) {
         {[0, 1].map((wing) => <svg key={wing} className="gear-detail-wing" viewBox="0 0 28 22" aria-hidden="true"><path className="gear-rarity-fold" strokeWidth="1.5" d="M27 5Q18 7 3 2l6 7-6 1 9 5-3 2q8 5 18 2z"/><path fill="none" stroke="var(--gear-rarity)" d="m8 5 17 5m-14 3 14 3"/></svg>)}
         <span className="gear-detail-seal"><SlotIcon size={13} aria-hidden="true" /></span>
         {it.sharp > 0 && <span className="gear-detail-sharp" aria-label={`Заточка +${it.sharp}`}>+{it.sharp}</span>}
-        {it.temper > 0 && <span className="gear-detail-temper" aria-label={`Закалка ${it.temper} из 5`}>◆ {it.temper}/5</span>}
+        {gearProgress(p, it.base).level > 0 && <span className="gear-detail-temper" aria-label={`Улучшение ${gearProgress(p, it.base).level} из 5`}>◆ {gearProgress(p, it.base).level}/5</span>}
       </div>
       <div><p className="gear-detail-meta">{SLOT_NAMES[b.slot]}{isEquipped(p, it.id) && <small>Надето</small>}</p><p className="gear-detail-desc">{b.desc}</p></div>
     </div>
+    <GearMastery p={p} item={it} />
     <section className="gear-detail-panel" aria-label="Свойства предмета и ступени редкости">
       <h3>Свойства предмета</h3>
       <ul>
@@ -482,7 +509,7 @@ function GearTab({ p, act, initialItem = null }: { p: Profile; act: Act; initial
   const slots = (group: readonly EquipSlot[], label: string) => <div className="inv-slots" role="group" aria-label={label}>{group.map((slot) => {
     const item = findItem(p, p.equip[slot]);
     return <button key={slot} type="button" aria-label={`${SLOT_NAMES[slot]}: ${item ? itemName(item) : 'пусто, показать предметы'}`} aria-pressed={!item ? filter === slotKind(slot) : undefined} onClick={() => item && !batch ? openItem(item.id) : setFilter(slotKind(slot))} className={item ? 'inv-slot-equipped' : undefined} style={item ? rarityStyle(item.q) : undefined}>
-      <span className={item ? '' : 'inv-slot-ghost'}><ItemImg s={32} base={item?.base ?? BASES.find((b) => b.slot === slotKind(slot))!.id} /></span>
+      {item && <GearXpMark p={p} item={item} />}<span className={item ? '' : 'inv-slot-ghost'}><ItemImg s={32} base={item?.base ?? BASES.find((b) => b.slot === slotKind(slot))!.id} /></span>
       {item && item.sharp > 0 && <em>+{item.sharp}</em>}<b>{SLOT_NAMES[slot]}</b>
     </button>;
   })}</div>;
@@ -535,12 +562,12 @@ function GearTab({ p, act, initialItem = null }: { p: Profile; act: Act; initial
         setMarked((prev) => prev.includes(item.id) ? prev.filter((id) => id !== item.id) : [...prev, item.id]);
       }}>
         {batch && <span className="inv-break-check" aria-hidden="true">{marked.includes(item.id) ? '✓' : '□'}</span>}
-        <ItemImg base={item.base} s={39} />{item.sharp > 0 && <em>+{item.sharp}</em>}
+        <ItemImg base={item.base} s={39} /><GearXpMark p={p} item={item} />{item.sharp > 0 && <em>+{item.sharp}</em>}
       <RarityMarks q={item.q} /></button>)}</div> : <p className="inv-empty">{filter === 'all' ? 'Новые предметы появятся здесь после боя или получения трофея.' : 'В этой категории пока пусто.'}</p>}
     </div>
     <section className="inv-bag inv-materials" aria-labelledby="inventory-materials"><h2 id="inventory-materials" className="font-display">Материалы и расходники</h2>
       <div className="inv-grid">{([
-        ['ore', p.ore, 'Руда'], ['dust', p.dust, 'Пыль'], ['scroll', p.scrolls, 'Свитки'],
+        ['dust', p.dust, 'Пыль'], ['scroll', p.scrolls, 'Свитки'],
         ['page', p.pages, 'Страницы'], ['seal', p.seals, 'Печати'],
       ] as const).map(([key, count, label]) => {
         const icon = key === 'seal' ? 'dust' : key;
@@ -724,25 +751,22 @@ function FusionPanel({ p, item, onCancel, onConfirm }: { p: Profile; item: Item;
 
 function ForgeTab({ p, act }: { p: Profile; act: Act }) {
   const [sel, setSel] = useState<string>(p.equip.weapon ?? p.items[0]?.id ?? '');
-  const [mode, setMode] = useState<'sharp' | 'temper' | 'refine'>('sharp');
-  const [from, setFrom] = useState<PropKey | ''>('');
-  const [to, setTo] = useState<PropKey | ''>('');
+  const [mode, setMode] = useState<'sharp' | 'temper'>('sharp');
   const [seal, setSeal] = useState(false);
   const [pendingSharp, setPendingSharp] = useState<string | null>(null);
   const [result, setResult] = useState('');
   const it = findItem(p, sel); const info = it ? sharpInfo(p, it) : null;
-  const options = it ? SLOT_PROPS[baseOf(it.base).slot].filter((key) => !it.props.includes(key)) : [];
   return (<>
     <div className="flex items-center"><NoticeMark match="forge" /></div>
-    <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#1d1a20] p-1">
-      {([['sharp', 'Заточка'], ['temper', 'Улучшение'], ['refine', 'Доработка']] as const).map(([k, n]) => (
+    <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#1d1a20] p-1">
+      {([['sharp', 'Заточка'], ['temper', 'Улучшение']] as const).map(([k, n]) => (
         <button key={k} onClick={() => setMode(k)} className={`h-9 rounded-md text-[12px] font-semibold ${mode === k ? 'bg-[#f2b544] text-[#121014]' : 'text-[#a59d92]'}`}>{n}</button>
       ))}
     </div>
-    {(mode !== 'refine' || p.flags.forge) && (
+    {(
       <div className="flex gap-1.5 overflow-x-auto pb-1">
         {[...p.items].sort((a, b) => Number(isEquipped(p, b.id)) - Number(isEquipped(p, a.id)) || itemQualityRank(b) - itemQualityRank(a)).map((i) => (
-          <div key={i.id} className="w-12 shrink-0"><SlotCell it={i} sel={sel === i.id} onClick={() => { setSel(i.id); setFrom(''); setTo(''); setResult(''); setPendingSharp(null); }} /></div>
+          <div key={i.id} className="w-12 shrink-0"><SlotCell p={p} it={i} sel={sel === i.id} onClick={() => { setSel(i.id); setResult(''); setPendingSharp(null); }} /></div>
         ))}
       </div>
     )}
@@ -769,54 +793,10 @@ function ForgeTab({ p, act }: { p: Profile; act: Act }) {
         </>) : <p className="mt-2 text-center text-[#f2b544]">Максимальная заточка</p>}
       </Card>
     )}
-    {mode !== 'sharp' && !p.flags.forge && <Card><p className="flex items-center justify-center gap-2 py-2 text-[13px] text-[#a59d92]">🔒 <img src="./assets/spr/watcher.png" alt="" className="h-7 w-7 [image-rendering:pixelated]" /> ×1</p></Card>}
-    {mode === 'temper' && p.flags.forge && it && (
-      <Card>
-        <ItemDetails it={it} p={p} />
-        <div className="mt-2 flex gap-1">{[1, 2, 3, 4, 5].map((k) => <div key={k} className={`h-1.5 flex-1 rounded ${k <= it.temper ? 'bg-[#7fb3d9]' : 'bg-[#27232b]'}`} />)}</div>
-        <div className="mt-1 text-center text-[13px]"><span className="text-[#a59d92]">{TEMPER_FX[baseOf(it.base).slot][0]} </span>
-          <b>+{it.temper * TEMPER_FX[baseOf(it.base).slot][1]}{TEMPER_FX[baseOf(it.base).slot][2]}</b>{it.temper < 5 && <> → <b className="text-[#6fbf73]">+{(it.temper + 1) * TEMPER_FX[baseOf(it.base).slot][1]}{TEMPER_FX[baseOf(it.base).slot][2]}</b></>}</div>
-        <p className="mt-1 text-center text-[11.5px] text-[#6fbf73]">✓ 100%</p>
-        {(() => {
-          const slot = baseOf(it.base).slot;
-          const donors = p.items.filter((d) => d.id !== it.id && baseOf(d.base).slot === slot && d.temper > it.temper).sort((a, b) => b.temper - a.temper);
-          if (!donors.length) return null;
-          return (
-            <div className="mt-2 rounded-md bg-[#121014] p-1.5">
-              <div className="mb-1 flex items-center gap-1 text-[11px] text-[#a59d92]">⇄ ◆ <span className="ml-auto"><Cost c={[['coin', TRANSFER_COST]]} /></span></div>
-              <div className="flex gap-1.5 overflow-x-auto">{donors.map((d) => (
-                <button key={d.id} onClick={() => act(() => transferTemper(p, d.id, it.id), `◆${d.temper} → ${itemName(it)}`)}
-                  className="flex shrink-0 items-center gap-1 rounded-md bg-[#27232b] px-1.5 py-1 text-[12px]" style={{ boxShadow: `inset 0 0 0 1px ${Q_COLORS[d.q]}` }}>
-                  <ItemImg base={d.base} s={24} /><span className="text-[#7fb3d9]">◆{d.temper}</span><span className="text-[#6f675f]">→</span><span className="text-[#6fbf73]">◆{d.temper}</span>
-                </button>))}</div>
-              <p className="mt-1 text-[10px] text-[#6f675f]">Старая вещь теряет закалку. Редкость и заточка не переносятся.</p>
-            </div>);
-        })()}
-        {it.temper < 5 && (() => {
-          const cost = temperCost(it);
-          return <div className="mt-2 rounded border border-[#3a3440] p-2">
-            <p className="text-xs text-[#cbbdaf]">Закалка {it.temper + 1}/5</p>
-            <button className="btn-primary mt-2 w-full" disabled={p.maxHorizon < cost.floor} onClick={() => act(() => temper(p, it.id), 'Закалено')}>{p.maxHorizon < cost.floor ? `Этаж ${cost.floor}` : 'Закалить'} · <Cost c={[["coin", cost.coins], ["ore", cost.ore], ["dust", cost.dust]]} /></button>
-          </div>;
-        })()}
-      </Card>
-    )}
-    {mode === 'refine' && p.flags.forge && (<>
-      <Card>
-        <Title>Доработка находки</Title>
-        <p className="mb-2 text-xs text-[#cbbdb4]">Замени одно свойство без случайного броска. Редкость, заточка, закалка и особые эффекты сохранятся. Ненужные находки можно разобрать на пыль в сумке.</p>
-        {it && <ItemDetails it={it} p={p} />}
-        {it && it.props.length > 0 && options.length > 0 ? <>
-          <div className="mt-2 grid grid-cols-2 gap-2">
-            <label className="min-w-0 text-xs">Убрать<select className="mt-0.5 h-11 w-full rounded border border-[#51444a] bg-[#29232a] px-1" value={from} onChange={(e) => setFrom(e.target.value as PropKey | '')}><option value="">Выбери</option>{it.props.map((key) => <option key={key} value={key}>{PROPS[key]}</option>)}</select></label>
-            <label className="min-w-0 text-xs">Добавить<select className="mt-0.5 h-11 w-full rounded border border-[#51444a] bg-[#29232a] px-1" value={to} onChange={(e) => setTo(e.target.value as PropKey | '')}><option value="">Выбери</option>{options.map((key) => <option key={key} value={key}>{PROPS[key]}</option>)}</select></label>
-          </div>
-          <button className="btn-primary mt-2 min-h-11 w-full disabled:opacity-50" disabled={!from || !to} onClick={() => {
-            if (from && to) act(() => { const err = reforgeItem(p, it.id, from, to); if (!err) { setFrom(''); setTo(''); } return err; }, 'Свойство заменено');
-          }}>Заменить · <Cost c={[["coin", REFORGE_COST.coins], ["dust", REFORGE_COST.dust]]} /></button>
-        </> : <p className="mt-2 text-xs text-[#cbbdb4]">{it ? 'У этого предмета нет свойства, которое можно заменить.' : 'Выбери предмет из сумки или экипировки.'}</p>}
-      </Card>
-    </>)}
+    {mode === 'temper' && it && <Card>
+      <ItemDetails it={it} p={p} />
+      <GearMastery p={p} item={it} act={act} />
+    </Card>}
   </>);
 }
 
@@ -995,15 +975,15 @@ function DropTable({ b, depth, route }: { b: Biome; depth: number; route: Route 
   const pct = (x: number) => `${Number((x * 100).toFixed(1))}%`;
   const amount = (x: number) => Number.isInteger(x) ? String(x) : `${Math.floor(x)}–${Math.ceil(x)}`;
   const rows = [
-    { name: 'Враг', art: 'salt', entries: [['coin', amount(enemy.coins), `До ${pct(enemy.coinChance)} за врага`], ['ore', `≤${pct(enemy.oreChance)}`], ['tab-gear', `≤${pct(enemy.gearChance)}`]], quality: 'enemy' },
-    { name: 'Элита', art: { salt: 'watcher', archive: 'root', bronze: 'copper' }[b], entries: [['coin', amount(elite.coins), `${pct(elite.coinChance)} за врага`], ['ore', amount(elite.ore)], ['scroll', pct(elite.scrollChance)], ['page', pct(elite.pageChance)], ['tab-gear', pct(elite.gearChance)]], quality: 'elite' },
-    { name: 'Развилка', art: '', entries: [['coin', amount(junction.coins)], ['ore', amount(junction.ore)], ['scroll', pct(junction.scrollChance)], ['tab-gear', pct(junction.gearChance), `${pct(junction.gearChance - junction.epicChance)} редкая · ${pct(junction.epicChance)} эпическая`]] },
-    { name: 'Босс', art: { salt: 'bull', archive: 'mother', bronze: 'bell' }[b], entries: [['coin', amount(boss.coins)], ['ore', amount(boss.ore)], ['dust', amount(boss.dust)], ['page', amount(boss.pages)], ['scroll', pct(boss.scrollChance)], ['tab-gear', boss.extraGearChance > 0 ? '1–2' : '1', `Дополнительная вещь: ${pct(boss.extraGearChance)}`], ['tab-school', pct(boss.bookChance)]], quality: 'boss' },
+    { name: 'Враг', art: 'salt', entries: [['coin', amount(enemy.coins), `До ${pct(enemy.coinChance)} за врага`], ['tab-gear', `≤${pct(enemy.gearChance)}`]], quality: 'enemy' },
+    { name: 'Элита', art: { salt: 'watcher', archive: 'root', bronze: 'copper' }[b], entries: [['coin', amount(elite.coins), `${pct(elite.coinChance)} за врага`], ['scroll', pct(elite.scrollChance)], ['page', pct(elite.pageChance)], ['tab-gear', pct(elite.gearChance)]], quality: 'elite' },
+    { name: 'Развилка', art: '', entries: [['coin', amount(junction.coins)], ['scroll', pct(junction.scrollChance)], ['tab-gear', pct(junction.gearChance), `${pct(junction.gearChance - junction.epicChance)} редкая · ${pct(junction.epicChance)} эпическая`]] },
+    { name: 'Босс', art: { salt: 'bull', archive: 'mother', bronze: 'bell' }[b], entries: [['coin', amount(boss.coins)], ['dust', amount(boss.dust)], ['page', amount(boss.pages)], ['scroll', pct(boss.scrollChance)], ['tab-gear', boss.extraGearChance > 0 ? '1–2' : '1', `Дополнительная вещь: ${pct(boss.extraGearChance)}`], ['tab-school', pct(boss.bookChance)]], quality: 'boss' },
   ] as const;
   return <div className="floor-loot">
     {rows.map((row) => <section className="floor-loot-row" key={row.name}>
       <div className="floor-loot-source">{row.art ? <img src={`./assets/spr/${row.art}.png`} alt="" /> : <Swords size={22} aria-hidden="true" />}<strong>{row.name}</strong></div>
-      <div className="floor-loot-items">{row.entries.map(([icon, value, ...note]) => {
+      <div className="floor-loot-items">{row.entries.map(([icon, value, ...note]: readonly [string, string, ...string[]]) => {
         const name = RES_INFO[icon]?.[0] ?? (icon === 'tab-school' ? 'Книга навыка' : 'Экипировка');
         return <Popover.Root key={`${icon}-${value}`}><Popover.Trigger className="floor-loot-chip" aria-label={`${name}: ${value}`}><Ico n={icon} s={17} />{value}</Popover.Trigger>
           <Popover.Portal><Popover.Content className="inv-resource-tip" sideOffset={5} collisionPadding={10}><strong>{name} · {value}</strong>{note[0] && <p>{note[0]}</p>}</Popover.Content></Popover.Portal>
@@ -1073,15 +1053,15 @@ function SkinPreview({ s }: { s: Skin }) {
 
 function SupplyShop({ p, act }: { p: Profile; act: Act }) {
   const goods = [
-    { icon: 'scroll', name: 'Свиток заточки', stock: p.scrolls, buy: buyScroll, floor: 1, cost: SUPPLY_COST.scroll, ore: 0 },
-    { icon: 'seal', name: 'Печать сохранения', stock: p.seals, buy: buySeal, floor: SEAL_FLOOR, cost: SUPPLY_COST.seal, ore: SUPPLY_COST.seal.ore },
+    { icon: 'scroll', name: 'Свиток заточки', stock: p.scrolls, buy: buyScroll, floor: 1, cost: SUPPLY_COST.scroll },
+    { icon: 'seal', name: 'Печать сохранения', stock: p.seals, buy: buySeal, floor: SEAL_FLOOR, cost: SUPPLY_COST.seal },
   ];
   return <details className="rounded-lg border border-[#443941] bg-[#211d23] px-3">
     <summary className="game-disclosure text-sm font-semibold"><span>Расходники для заточки</span></summary>
-    {goods.map(({ icon, name, stock, buy, floor, cost, ore }) => <section key={icon} className="mb-2 rounded bg-[#27232b] p-2 text-xs">
+    {goods.map(({ icon, name, stock, buy, floor, cost }) => <section key={icon} className="mb-2 rounded bg-[#27232b] p-2 text-xs">
       <h3 className="flex items-center gap-1 font-semibold"><Ico n={icon} s={18} />{name} · {stock} шт.</h3>
       {icon === 'seal' && <p>Защищает +9 от отката при попытке получить +10.</p>}
-      <button className="btn-sec mt-1 min-h-11 w-full" disabled={p.maxHorizon < floor} onClick={() => act(() => buy(p), `Куплено: ${name}`)}>{p.maxHorizon < floor ? `Этаж ${floor}` : 'Купить'} · <Cost c={[["coin", cost.coins], ["dust", cost.dust], ['ore', ore]]} /></button>
+      <button className="btn-sec mt-1 min-h-11 w-full" disabled={p.maxHorizon < floor} onClick={() => act(() => buy(p), `Куплено: ${name}`)}>{p.maxHorizon < floor ? `Этаж ${floor}` : 'Купить'} · <Cost c={[["coin", cost.coins], ["dust", cost.dust]]} /></button>
     </section>)}
   </details>;
 }

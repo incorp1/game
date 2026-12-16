@@ -1,15 +1,16 @@
 import { routeName } from './difficulty';
 import { GameTip } from './GameTip';
 import './battle-layout.css';
-import { Award, ArrowDown, ArrowLeftRight, ArrowUpRight, CornerUpRight, Droplet, Flame, Moon, Repeat, Snowflake, Zap, BookOpen, Coins, Gem, Package, Pause, Pickaxe, ScrollText, Skull, Sparkles, Swords, Trophy } from 'lucide-react';
+import { Award, ArrowDown, ArrowLeftRight, ArrowUpRight, CornerUpRight, Droplet, Flame, Moon, Repeat, Snowflake, Zap, BookOpen, Gem, Pause, Skull, Sparkles, Swords, Trophy } from 'lucide-react';
 import * as Popover from '@radix-ui/react-popover';
+import { RelicIcon } from './RelicVault';
 import { AbilityIcon } from './AbilityIcon';
 import { RELIC_BY_ID, RELIC_RARITIES, relicFraction } from './relics';
 import { HEROES, heroBuild, heroEffect, readHeroBuild } from './heroes';
 import { useEffect, useRef, useState } from 'react';
 import { Engine, H, W, ROWS, setRows, PERKS, PERK_RARITY, ATTACK_NAMES, LESSONS, makeRoom, NODE_KINDS, perkOptions, type Hud, type RoomSpec } from './engine';
 import { sfx, unlockAudio } from './sfx';
-import { rollRoom, finishFloor, biomeOf, BIOMES, lawsOf, LAWS, schoolPower, SCHOOLS, type Roll, heroStats, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward, type RunSave, type PendingRoom, routeUnlocked, floorLoot } from './model';
+import { rollRoom, finishFloor, biomeOf, BIOMES, lawsOf, LAWS, schoolPower, SCHOOLS, type Roll, heroStats, equippedGearBases, baseOf, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward, type RunSave, type PendingRoom, routeUnlocked, floorLoot } from './model';
 import { skinOf, ENGRAVINGS } from './model';
 import { milestones, collectNotices } from './notices';
 
@@ -41,6 +42,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   const nodeRef = useRef(node);
   const taken = useRef(new Set<string>(resume?.perks.filter((id) => PERKS.some((perk) => perk.id === id)) ?? []));
   const p = profile;
+  const [gearBases] = useState(() => resume?.gearBases ?? equippedGearBases(profile));
   const [build] = useState(() => resume && !training ? readHeroBuild(resume.hero) : heroBuild(p, p.activeHero));
   const hero = HEROES[build.id];
   const [schoolBuild] = useState(() => !training && resume?.schoolBuild ? resume.schoolBuild : {
@@ -66,7 +68,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   /** Снимок на границе комнаты: приёмы, здоровье и предопределённый дроп. */
   const snap = (n: number, cleared: boolean) => {
     if (training) return; const e = eng.current!;
-    p.run = { combatVersion: legacyCombat ? undefined : 2, schoolBuild, hero: build, h: horizon, route, seed, junction: junction.current, pending: pending.current, inv: e.hero.inv, angelUsed: e.angelUsed, weaponProgress: e.weaponProgress, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, potionRegen: e.potionRegen.map((effect) => ({ ...effect })), roll: cleared || (n === 6 && junction.current !== 'elite') ? null : roll.current, total: resume?.total ?? emptyReward() };
+    p.run = { gearBases, combatVersion: legacyCombat ? undefined : 2, schoolBuild, hero: build, h: horizon, route, seed, junction: junction.current, pending: pending.current, inv: e.hero.inv, angelUsed: e.angelUsed, weaponProgress: e.weaponProgress, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, potionRegen: e.potionRegen.map((effect) => ({ ...effect })), roll: cleared || (n === 6 && junction.current !== 'elite') ? null : roll.current, total: resume?.total ?? emptyReward() };
     saveProfile(p);
   };
   const startRoom = (spec: RoomSpec, saved?: Roll | null) => {
@@ -359,38 +361,50 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   );
 }
 
+const LootArt = ({ icon, base }: { icon?: string; base?: string }) => <img className="battle-loot-art" width={22} height={22} alt="" src={base ? `./assets/item/${base}.webp` : `./assets/ui/${icon}.png`} />;
+
 function BattleLoot({ r, heroName }: { r: Reward; heroName: string }) {
-  const relics = new Map<string, number>();
-  const found = (r.relicDrops ?? []).filter((drop) => drop.complete);
-  for (const { id, amount, complete } of r.relicDrops ?? []) if (!complete) relics.set(id, (relics.get(id) ?? 0) + amount);
-  const relicCount = [...relics.values()].reduce((sum, count) => sum + count, 0);
-  const loot = [
-    { label: 'Монеты', value: r.coins, Icon: Coins, color: '#f2b544' },
-    { label: 'Руда', value: r.ore, Icon: Pickaxe, color: '#b9c5d0' },
-    { label: 'Пыль', value: r.dust ?? 0, Icon: Sparkles, color: '#d5a5f0' },
-    { label: 'Свитки заточки', value: r.scrolls, Icon: ScrollText, color: '#e1b98a' },
-    { label: 'Страницы навыков', value: r.pages, Icon: BookOpen, color: '#8dc4ee' },
-    { label: 'Опыт', value: r.xp, Icon: Award, color: '#b6db93' },
-    { label: 'Экипировка', value: r.items.length, Icon: Package, color: '#ecc48f', detail: <ul>{r.items.map((it) => <li key={it.id} style={{ color: Q_COLORS[it.q] }}>{itemName(it)} · {Q_NAMES[it.q]}</li>)}</ul> },
-    { label: 'Осколки реликвий', value: relicCount, Icon: Gem, color: '#bfa3ef', detail: <ul>{[...relics].map(([id, amount]) => {
+  const shards = new Map<string, number>();
+  const found = new Map<string, number>();
+  for (const { id, amount, complete } of r.relicDrops ?? []) {
+    const list = complete ? found : shards;
+    list.set(id, (list.get(id) ?? 0) + (complete ? 1 : amount));
+  }
+  const loot: { key: string; label: string; value: number; art: React.ReactNode; note?: string }[] = [
+    { key: 'coins', label: 'Монеты', value: r.coins, art: <LootArt icon="coin" /> },
+    { key: 'dust', label: 'Пыль', value: r.dust ?? 0, art: <LootArt icon="dust" /> },
+    { key: 'scrolls', label: 'Свитки заточки', value: r.scrolls, art: <LootArt icon="scroll" /> },
+    { key: 'pages', label: 'Страницы навыков', value: r.pages, art: <LootArt icon="page" /> },
+    { key: 'xp', label: 'Опыт игрока', value: r.xp, art: <Award size={20} color="#b6db93" /> },
+    ...r.items.map((item) => ({ key: `item-${item.id}`, label: itemName(item), note: Q_NAMES[item.q], value: 1,
+      art: <span className="battle-loot-frame" style={{ borderColor: Q_COLORS[item.q] }}><LootArt base={item.base} /></span> })),
+    ...[...shards, ...found].flatMap(([id, value], i) => {
       const relic = RELIC_BY_ID.get(id);
-      return <li key={id} style={{ color: relic ? RELIC_RARITIES[relic.tier].color : undefined }}>{relic?.name ?? 'Реликвия'} · +{amount}</li>;
-    })}</ul> },
-    { label: 'Целые реликвии', value: found.length, Icon: Gem, color: '#f2ce89', detail: <ul>{found.map((drop, index) => <li key={`${drop.id}-${index}`}>{RELIC_BY_ID.get(drop.id)?.name} · дубликат даёт {drop.amount} осколков</li>)}</ul> },
-    { label: 'Мастерство героя', value: r.heroXp ?? 0, Icon: Trophy, color: '#e9c377', detail: <p>{heroName}</p> },
-    { label: 'Осколки героя', value: r.heroShards ?? 0, Icon: Gem, color: '#8fd5d2', detail: r.shardHero && <p>{HEROES[r.shardHero].name}</p> },
+      if (!relic) return [];
+      const whole = i >= shards.size;
+      return [{ key: `relic-${i}-${id}`, label: relic.name, value, note: whole ? 'Целая реликвия' : 'Осколки реликвии',
+        art: <span className="battle-loot-frame" style={{ borderColor: RELIC_RARITIES[relic.tier].color }}><RelicIcon relic={relic} size={22} />{!whole && <i aria-hidden="true">◇</i>}</span> }];
+    }),
+    { key: 'hero-xp', label: 'Мастерство героя', note: heroName, value: r.heroXp ?? 0, art: <Trophy size={19} color="#e9c377" /> },
+    { key: 'hero-shards', label: 'Осколки героя', note: r.shardHero ? HEROES[r.shardHero].name : undefined, value: r.heroShards ?? 0, art: <Gem size={19} color="#8fd5d2" /> },
   ].filter(({ value }) => value > 0);
   return <section className="battle-reward" aria-labelledby="battle-reward-title">
     <h3 id="battle-reward-title">Добыча</h3>
-    {loot.length > 0 ? <ul className="battle-reward-grid">{loot.map(({ label, value, Icon, color, detail }) => <li key={label}>
+    {loot.length ? <ul className="battle-reward-grid">{loot.map(({ key, label, value, art, note }) => <li key={key}>
       <Popover.Root>
-        <Popover.Trigger className="battle-reward-tile" type="button" aria-label={`${label}: +${value}`}>
-          <Icon size={19} color={color} aria-hidden="true" /><b>+{value.toLocaleString('ru-RU')}</b>
+        <Popover.Trigger className="battle-reward-tile" type="button" aria-label={`${label}${note ? `, ${note}` : ''}: +${value}`}>
+          {art}<b>+{value.toLocaleString('ru-RU')}</b>
         </Popover.Trigger>
         <Popover.Portal><Popover.Content className="battle-reward-tip" aria-label={label} sideOffset={5} collisionPadding={10} onOpenAutoFocus={(event) => event.preventDefault()}>
-          <strong>{label} · +{value.toLocaleString('ru-RU')}</strong>{detail}
+          <strong>{label} · +{value.toLocaleString('ru-RU')}</strong>{note && <p>{note}</p>}
         </Popover.Content></Popover.Portal>
       </Popover.Root>
     </li>)}</ul> : <p>Нет добычи</p>}
+    {!!r.gearXp?.length && <><h3 className="battle-gear-xp-title">Опыт экипировки</h3><ul className="battle-reward-grid">{r.gearXp.map(({ base, amount }) => <li key={base}>
+      <Popover.Root>
+        <Popover.Trigger className="battle-reward-tile battle-gear-xp" type="button" aria-label={`${baseOf(base).name}: +${amount} опыта`}><LootArt base={base} /><b>+{amount}</b></Popover.Trigger>
+        <Popover.Portal><Popover.Content className="battle-reward-tip" sideOffset={5} collisionPadding={10} onOpenAutoFocus={(event) => event.preventDefault()}>{baseOf(base).name} · +{amount} опыта</Popover.Content></Popover.Portal>
+      </Popover.Root>
+    </li>)}</ul></>}
   </section>;
 }

@@ -17,10 +17,10 @@ export const COMBAT_BALANCE = {
 export const combatBalance = (route?: RunRoute) => route === 'heroic' || route === 'epic' ? COMBAT_BALANCE[route] : NORMAL;
 
 export const ROUTE_BOSS_BONUS = {
-  standard: { coins: 0, ore: 0, dust: 0, pages: 0, xp: 0, scroll: 0 },
-  heroic: { coins: 30, ore: 2, dust: 1, pages: 1, xp: 25, scroll: .10 },
-  epic: { coins: 65, ore: 5, dust: 3, pages: 2, xp: 55, scroll: .20 },
-  ricochet: { coins: 0, ore: 3, dust: 2, pages: 0, xp: 0, scroll: 0 },
-  siege: { coins: 0, ore: 5, dust: 3, pages: 0, xp: 0, scroll: 0 },
+  standard: { coins: 0, dust: 0, pages: 0, xp: 0, scroll: 0 },
+  heroic: { coins: 30, dust: 1, pages: 1, xp: 25, scroll: .10 },
+  epic: { coins: 65, dust: 3, pages: 2, xp: 55, scroll: .20 },
+  ricochet: { coins: 0, dust: 2, pages: 0, xp: 0, scroll: 0 },
+  siege: { coins: 0, dust: 3, pages: 0, xp: 0, scroll: 0 },
 } as const;
 export const relicDifficulty = (route: RunRoute) => route === 'epic' || route === 'siege' ? 2 : route === 'standard' ? 0 : 1;
