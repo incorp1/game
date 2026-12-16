@@ -21,8 +21,8 @@ import { ArrowDownWideNarrow, ChevronLeft, ChevronRight, Clock3, Wind, Zap, Cros
 import { Fragment, useState } from 'react';
 import {
   ROUTES, routeUnlocked, ROUTE_BOSS_BONUS, type Biome, type Route,  BASES, SLOTS, gearSlotFor, toggleEquipment, slotKind, type EquipSlot, SLOT_NAMES, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
-  setInscription, NAMED_FX, SCHOOLS, SCHOOL_IDS, schoolPower, BOOK_STUDY, SUPPLY_COST, SEAL_FLOOR, lawsOf, LAWS, isAtlas, floorLoot, gearQualityWeights, type School, buyScroll, buySeal, gearProgress, GEAR_UPGRADES, upgradeGear, fuseItem, previewFusion, fuseAllItems, fusionCopies, fusionRecipes, fusionRule, compareGearByRarity, disassemble, dustValue, DUST_CHANCE,
-  sharpInfo, sharpen, bookUpgrade, bookUpgradeCost, bookBind, setBranch, notch, NOTCH, TALENTS, TALENT_IDS, TALENT_RARITIES, talentPrice, talentBonus, talentFloor, talentPool, trainTalent, type Talent,
+  setInscription, NAMED_FX, SCHOOLS, SCHOOL_IDS, schoolPower, BOOK_STUDY, lawsOf, LAWS, isAtlas, floorLoot, gearQualityWeights, type School, gearProgress, GEAR_UPGRADES, upgradeGear, fuseItem, previewFusion, fuseAllItems, fusionCopies, fusionRecipes, fusionRule, compareGearByRarity,
+  bookUpgrade, bookUpgradeCost, bookBind, setBranch, notch, NOTCH, TALENTS, TALENT_IDS, TALENT_RARITIES, talentPrice, talentBonus, talentFloor, talentPool, trainTalent, type Talent,
   saveProfile, importProfile, newProfile, replaceProfile, biomeOf, BIOMES, MAX_OPEN_HORIZON, type Profile, type Item, type Err, type Slot,
 } from './model';
 import { ENAMES, LESSONS, ATTACK_NAMES } from './engine';
@@ -38,14 +38,9 @@ type Tab = 'run' | 'gear' | 'forge' | 'school' | 'hero' | 'bestiary' | 'shop' | 
 const TABS: [Tab, string][] = [['run', 'Бой'], ['gear', 'Инвентарь'], ['school', 'Навыки'], ['bestiary', 'Монстры'], ['shop', 'Магазин']];
 const INVENTORY_TABS = [['gear', 'Снаряжение'], ['forge', 'Кузница'], ['hero', 'Герои'], ['relic', 'Реликвии']] as const;
 const mainTab = (tab: Tab) => tab === 'forge' || tab === 'hero' || tab === 'relic' ? 'gear' : tab;
-const SHARP_FX: Record<Slot, [string, number, string]> = { weapon: ['ATK', 2, '%'], armor: ['DEF', 1, ''], bracelet: ['ATK', 2, '%'], ring: ['HP', 2, ''], amulet: ['HP', 2, ''] };
-const TEMPER_FX: Record<Slot, [string, number, string]> = { weapon: ['ATK', 3, '%'], armor: ['DEF', 2, ''], bracelet: ['ATK', 3, '%'], ring: ['HP', 3, ''], amulet: ['HP', 3, ''] };
 const RES_INFO: Record<string, [string, string, string]> = {
-  coin: ['Монеты', 'Оплата талантов, заточки, крафта и навыков.', 'монстр 2, элита 15, босс 70.'],
-  dust: ['Пыль', 'Для крафта эпиков, свитков заточки и защиты от отката.', 'разбор лишних вещей в Сумке: шанс 75% на пыль с каждой вещи.'],
+  coin: ['Монеты', 'Оплата талантов, улучшений и навыков.', 'монстр 2, элита 15, босс 70.'],
   page: ['Страница', 'Изучение и ранги навыков.', 'элита 25%, босс 1.'],
-  seal: ['Печать сохранения', 'Защищает заточку +9 от отката при попытке получить +10.', `Создание в кузнице с этажа ${SEAL_FLOOR}.`],
-  scroll: ['Свиток заточки', 'Одна попытка заточки любой вещи (на поздних ступенях — до пяти свитков).', '42% с обычной элиты, 55% за элитную развилку, 25–65% с босса. Можно создать в кузнице.'],
 };
 type Act = (fn: () => Err | string | null, ok?: string) => void;
 
@@ -158,7 +153,7 @@ export default function Camp({ profile, onStart }: { profile: Profile; onStart: 
           <span>Ур. {p.level}{pwa.offline && ' · офлайн'}</span>
         </div>
         <div className="flex items-center gap-0.5 text-[11.5px] font-semibold">
-          {([['coin', p.coins], ['dust', p.dust], ['scroll', p.scrolls]] as [string, number][]).map(([k, v]) => (
+          {([['coin', p.coins], ['page', p.pages]] as [string, number][]).map(([k, v]) => (
             <button key={k} aria-label={RES_INFO[k][0]} onClick={() => setTip(tip === k ? null : k)}
               className={`flex min-h-[36px] items-center gap-0.5 rounded px-1 ${tip === k ? 'bg-[#27232b]' : ''}`}><Ico n={k} s={14} />{v}</button>
           ))}
@@ -197,7 +192,6 @@ export default function Camp({ profile, onStart }: { profile: Profile; onStart: 
             <button aria-pressed={shopPage === 'chest'} onClick={() => setShopPage('chest')}>Сундук героев</button>
             <button aria-pressed={shopPage === 'skins'} onClick={() => setShopPage('skins')}>Облики стрел</button>
           </div>
-          <SupplyShop p={p} act={act} />
           {shopPage === 'chest' ? <HeroShop p={p} act={act} onHeroes={() => { openTab('hero'); }} /> : <SkinShop p={p} act={act} />}
         </>}
         {tab === 'bestiary' && <BestiaryTab p={p} onStart={onStart} />}
@@ -270,7 +264,7 @@ function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
         </div>
         <div className="route-summary" aria-live="polite">
           <span><TriangleAlert size={13} aria-hidden="true" /><b>Риск</b>{selected.risk}</span>
-          <strong><Gift size={13} aria-hidden="true" /><b>Награда</b>{route === 'standard' ? 'Базовая добыча' : `За босса: +${bonus.coins} монет · +${bonus.dust} пыли`}</strong>
+          <strong><Gift size={13} aria-hidden="true" /><b>Награда</b>{route === 'standard' ? 'Базовая добыча' : `За босса: +${bonus.coins} монет`}</strong>
         </div>
         {requirement && <p className="mt-1 text-[11px] text-[#cbbdaf]">{requirement}</p>}
       </div>
@@ -337,16 +331,17 @@ function FloorMap({ current, unlocked, onSelect }: { current: number; unlocked: 
 function GearMastery({ p, item, act }: { p: Profile; item: Item; act?: Act }) {
   const { xp, level } = gearProgress(p, item.base);
   const next = GEAR_UPGRADES[level];
-  const [stat, perLevel, unit] = TEMPER_FX[baseOf(item.base).slot];
+  const previous = GEAR_UPGRADES[level - 1]?.xp ?? 0;
+  const stat = { weapon: 'Атака', bracelet: 'Атака', armor: 'Защита', ring: 'Здоровье', amulet: 'Здоровье' }[baseOf(item.base).slot];
   return <section className="gear-mastery" aria-label="Улучшение вида экипировки">
     <div className="gear-mastery-heading"><strong>Улучшение вида</strong><b>◆ {level} / {GEAR_UPGRADES.length}</b></div>
     {next ? <>
       <div className="gear-mastery-heading"><span>Опыт экипировки</span><span>{xp} / {next.xp}</span></div>
-      <progress max={next.xp} value={Math.min(xp, next.xp)} aria-label="Опыт до следующего улучшения" />
+      <progress max={next.xp - previous} value={Math.min(xp, next.xp) - previous} aria-label="Опыт до следующего улучшения" />
     </> : <p>Достигнут максимальный уровень.</p>}
     <p>Опыт за победы на этажах общий для всех копий этого вида, независимо от редкости.</p>
+    <p>{stat}: <strong>+{level}%</strong>{next && <> → <strong>+{level + 1}%</strong></>}</p>
     {next && act && <>
-      <p>{stat}: +{perLevel * level}{unit} → <strong>+{perLevel * (level + 1)}{unit}</strong></p>
       <button className="btn-primary mt-2 min-h-11 w-full" disabled={xp < next.xp || p.coins < next.coins} onClick={() => act(() => upgradeGear(p, item.base), 'Вид экипировки улучшен')}>Улучшить · <Cost c={[["coin", next.coins]]} /></button>
       <p role="status">{xp < next.xp ? `Не хватает опыта: ${next.xp - xp}` : p.coins < next.coins ? `Не хватает монет: ${next.coins - p.coins}` : 'Опыт не расходуется при улучшении.'}</p>
     </>}
@@ -361,24 +356,12 @@ function GearXpMark({ p, item }: { p: Profile; item: Item }) {
   return <span className="gear-xp-mark" aria-hidden="true"><b>◆{level}</b><i style={{ width: `${next ? Math.min(100, 100 * (xp - previous) / (next - previous)) : 100}%` }} /></span>;
 }
 
-function SlotCell({ p, it, label, onClick, sel }: { p: Profile; it?: Item; label?: string; onClick?: () => void; sel?: boolean }) {
-  return (
-    <button onClick={onClick} className={`relative aspect-square w-full rounded-md border-2 bg-[#27232b] ${sel ? 'ring-2 ring-[#ece6da]' : ''}`}
-      style={{ borderColor: it ? Q_COLORS[it.q] : '#2f2a34', boxShadow: it && it.q >= 2 ? `inset 0 0 12px ${Q_COLORS[it.q]}55` : undefined }}>
-      {it ? <span className="flex h-full items-center justify-center"><ItemImg base={it.base} s={34} /></span>
-        : <span className="text-[9px] text-[#4a4450]">{label}</span>}
-      {it && it.sharp > 0 && <span className="absolute right-0.5 top-0 text-[10px] font-bold text-[#f2b544]">+{it.sharp}</span>}
-      {it && <GearXpMark p={p} item={it} />}
-    </button>
-  );
-}
-
 function ItemDetails({ it, p }: { it: Item; p: Profile }) {
   const b = baseOf(it.base);
   const weapon = weaponOf(it.base); const [, setTick] = useState(0);
-  const name = `${itemName(it)}${it.sharp ? ` +${it.sharp}` : ''}`;
+  const name = itemName(it);
   const icon = <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md border-2 bg-[#27232b]" style={{ borderColor: Q_COLORS[it.q] }}><ItemImg base={it.base} s={44} /></div>;
-  const meta = <>{SLOT_NAMES[b.slot]}{gearProgress(p, it.base).level ? ` · улучшение ${gearProgress(p, it.base).level}/5` : ''}{isEquipped(p, it.id) ? ' · надето' : ''}</>;
+  const meta = <>{SLOT_NAMES[b.slot]}{gearProgress(p, it.base).level ? ` · улучшение ${gearProgress(p, it.base).level}/${GEAR_UPGRADES.length}` : ''}{isEquipped(p, it.id) ? ' · надето' : ''}</>;
   const properties = <>
     <p className="text-[#a59d92]">{b.desc}</p>
     {weapon && <>
@@ -388,7 +371,6 @@ function ItemDetails({ it, p }: { it: Item; p: Profile }) {
         {weaponEffects(it.base as WeaponId, it.q).map(([rank, text], index) => <p className="mt-1" key={index}><b>{Q_NAMES[WEAPON_TIERS[rank]]}:</b> {text}</p>)}
       </details>}
     </>}
-    {(it.sharp > 0 || gearProgress(p, it.base).level > 0) && <div className="text-[#7fb3d9]">• {SHARP_FX[b.slot][0]} +{it.sharp * SHARP_FX[b.slot][1] + gearProgress(p, it.base).level * TEMPER_FX[b.slot][1]}{SHARP_FX[b.slot][2]} (заточка/улучшение)</div>}
     {it.props.map((k) => <div key={k}>• {PROPS[k]}</div>)}
     {it.cond && <div className="text-[#cf9ce9]">• «{EPICS[it.epic ?? 'pierce'][0]}»: {EPICS[it.epic ?? 'pierce'][1]}</div>}
     {it.named && NAMED_FX[it.named] && (it.alt ? NAMED_FX[it.named] : NAMED_FX[it.named].slice(0, 1)).map(([, n, d], i) => (
@@ -430,7 +412,6 @@ function GearCardBody({ it, p, act }: { it: Item; p: Profile; act: Act }) {
   const inscription = it.named ? NAMED_FX[it.named] : undefined;
   const next = nextItemQuality(it);
   const bonuses: { key: string; q: number; text: React.ReactNode }[] = [];
-  if (it.sharp || gearProgress(p, it.base).level) bonuses.push({ key: 'smith', q: 2, text: <>{SHARP_FX[b.slot][0]} +{it.sharp * SHARP_FX[b.slot][1] + gearProgress(p, it.base).level * TEMPER_FX[b.slot][1]}{SHARP_FX[b.slot][2]} · Заточка и улучшение</> });
   if (b.armor) bonuses.push({ key: 'base-armor', q: 0, text: `Броня +${b.armor}` });
   if (b.hp) bonuses.push({ key: 'base-hp', q: 0, text: `Максимум здоровья +${b.hp}` });
   (b.effects ?? []).forEach((effect, i) => {
@@ -450,8 +431,6 @@ function GearCardBody({ it, p, act }: { it: Item; p: Profile; act: Act }) {
         <ItemImg base={it.base} s={62} />
         {[0, 1].map((wing) => <svg key={wing} className="gear-detail-wing" viewBox="0 0 28 22" aria-hidden="true"><path className="gear-rarity-fold" strokeWidth="1.5" d="M27 5Q18 7 3 2l6 7-6 1 9 5-3 2q8 5 18 2z"/><path fill="none" stroke="var(--gear-rarity)" d="m8 5 17 5m-14 3 14 3"/></svg>)}
         <span className="gear-detail-seal"><SlotIcon size={13} aria-hidden="true" /></span>
-        {it.sharp > 0 && <span className="gear-detail-sharp" aria-label={`Заточка +${it.sharp}`}>+{it.sharp}</span>}
-        {gearProgress(p, it.base).level > 0 && <span className="gear-detail-temper" aria-label={`Улучшение ${gearProgress(p, it.base).level} из 5`}>◆ {gearProgress(p, it.base).level}/5</span>}
       </div>
       <div><p className="gear-detail-meta">{SLOT_NAMES[b.slot]}{isEquipped(p, it.id) && <small>Надето</small>}</p><p className="gear-detail-desc">{b.desc}</p></div>
     </div>
@@ -477,22 +456,8 @@ function GearTab({ p, act, initialItem = null }: { p: Profile; act: Act; initial
   const [sel, setSel] = useState<string | null>(initialItem);
   const [filter, setFilter] = useState<'all' | Slot>('all');
   const [sort, setSort] = useState<'rarity' | 'recent'>('rarity');
-  const [confirm, setConfirm] = useState(false);
   const [fusion, setFusion] = useState(false);
-  const [batch, setBatch] = useState(false);
-  const [marked, setMarked] = useState<string[]>([]);
   const [outcome, setOutcome] = useState('');
-  const breakItems = (ids: string[]) => {
-    let success = false;
-    act(() => {
-      const result = disassemble(p, ids);
-      if ('error' in result) return result.error;
-      success = true;
-      setOutcome(`Разобрано: ${result.count} · получено пыли: ${result.dust}`);
-      return null;
-    }, 'Разбор завершён');
-    return success;
-  };
 
   const st = heroStats(p);
   const unequipped = p.items.filter((i) => !isEquipped(p, i.id));
@@ -503,14 +468,14 @@ function GearTab({ p, act, initialItem = null }: { p: Profile; act: Act; initial
   const [ringTarget, setRingTarget] = useState<'ring' | 'ring2' | null>(null);
   const target = it ? (baseOf(it.base).slot === 'ring' && !equipped ? ringTarget : null) ?? gearSlotFor(p, it) : null;
   const replacement = !!target && !!p.equip[target];
-  const openItem = (id: string) => { setConfirm(false); setFusion(false); setRingTarget(null); setSel(id); };
-  const closeItem = () => { setConfirm(false); setFusion(false); setSel(null); };
+  const openItem = (id: string) => { setFusion(false); setRingTarget(null); setSel(id); };
+  const closeItem = () => { setFusion(false); setSel(null); };
 
   const slots = (group: readonly EquipSlot[], label: string) => <div className="inv-slots" role="group" aria-label={label}>{group.map((slot) => {
     const item = findItem(p, p.equip[slot]);
-    return <button key={slot} type="button" aria-label={`${SLOT_NAMES[slot]}: ${item ? itemName(item) : 'пусто, показать предметы'}`} aria-pressed={!item ? filter === slotKind(slot) : undefined} onClick={() => item && !batch ? openItem(item.id) : setFilter(slotKind(slot))} className={item ? 'inv-slot-equipped' : undefined} style={item ? rarityStyle(item.q) : undefined}>
+    return <button key={slot} type="button" aria-label={`${SLOT_NAMES[slot]}: ${item ? itemName(item) : 'пусто, показать предметы'}`} aria-pressed={!item ? filter === slotKind(slot) : undefined} onClick={() => item ? openItem(item.id) : setFilter(slotKind(slot))} className={item ? 'inv-slot-equipped' : undefined} style={item ? rarityStyle(item.q) : undefined}>
       {item && <GearXpMark p={p} item={item} />}<span className={item ? '' : 'inv-slot-ghost'}><ItemImg s={32} base={item?.base ?? BASES.find((b) => b.slot === slotKind(slot))!.id} /></span>
-      {item && item.sharp > 0 && <em>+{item.sharp}</em>}<b>{SLOT_NAMES[slot]}</b>
+      <b>{SLOT_NAMES[slot]}</b>
     </button>;
   })}</div>;
 
@@ -524,17 +489,14 @@ function GearTab({ p, act, initialItem = null }: { p: Profile; act: Act; initial
       </div>
       <dl className="inv-stats">{([
         ['Атака', st.dmg.toFixed(0), Crosshair], ['Здоровье', st.maxHp, Heart],
-        ['Защита', st.armor, Shield], ['Крит', `${Number((st.crit * 100).toFixed(1))}%`, Sparkles],
+        ['Защита', Number(st.armor.toFixed(1)), Shield], ['Крит', `${Number((st.crit * 100).toFixed(1))}%`, Sparkles],
         ['Точность', Math.round(st.accuracy * 100) + '%', Crosshair], ['Уворот', Number((st.dodge * 100).toFixed(1)) + '%', Wind],
         ['Сила крита', Math.round(st.critPower * 100) + '%', Zap], ['Темп', (1 / st.period).toFixed(2) + '/с', Clock3],
       ] as const).map(([name, value, Icon]) => <div key={name}><dt><Icon size={12} aria-hidden="true" />{name}</dt><dd>{value}</dd></div>)}</dl>
     </div>
     <div className="inv-bag">
       <header><h2 className="font-display">Сумка <span>{unequipped.length}</span></h2>
-        {!batch && <div className="inv-bag-tools">
-          <FusionDialog p={p} bag={unequipped} act={act} />
-          {p.flags.forge && unequipped.length > 0 && <button className="inv-break-toggle" onClick={() => { setOutcome(''); setBatch(true); }}>Разбор</button>}
-        </div>}
+        <div className="inv-bag-tools"><FusionDialog p={p} bag={unequipped} act={act} /></div>
       </header>
       <div className="inv-category-strip" role="group" aria-label="Категория предметов">
         {(['all', ...SLOTS] as const).map((slot) => {
@@ -548,33 +510,19 @@ function GearTab({ p, act, initialItem = null }: { p: Profile; act: Act; initial
         <button aria-pressed={sort === 'rarity'} onClick={() => setSort('rarity')}><ArrowDownWideNarrow size={13} aria-hidden="true" />Редкость</button>
         <button aria-pressed={sort === 'recent'} onClick={() => setSort('recent')}><Clock3 size={13} aria-hidden="true" />Новые</button>
       </div></div>
-      {batch && p.flags.forge && unequipped.length > 0 && <div className="inv-break">
-        <p>Выбрано: {marked.length} · шанс на пыль: {DUST_CHANCE}% для каждой вещи.</p><div className="grid grid-cols-2 gap-2">
-          <button className="btn-sec" onClick={() => { setBatch(false); setMarked([]); }}>Отмена</button>
-          <button className="btn-primary" disabled={!marked.length} onClick={() => {
-            if (window.confirm(`Разобрать выбранные вещи (${marked.length})? Они исчезнут, даже если пыль не выпадет.`) && breakItems(marked)) { setMarked([]); setBatch(false); }
-          }}>Разобрать ({marked.length})</button>
-        </div>
-      </div>}
-      {outcome && <p className="inv-break" role="status">{outcome}</p>}
-      {bag.length ? <div className="inv-grid">{bag.map((item) => <button key={item.id} type="button" className="inv-item rarity-cell" data-plus={rarityPlus(item.q) > 0} data-frame={rarityFrame(item.q)} style={rarityStyle(item.q)} aria-label={`${itemName(item)}${item.sharp ? ` +${item.sharp}` : ''}, ${Q_NAMES[item.q]}`} aria-pressed={batch ? marked.includes(item.id) : undefined} onClick={() => {
-        if (!batch) { openItem(item.id); return; }
-        setMarked((prev) => prev.includes(item.id) ? prev.filter((id) => id !== item.id) : [...prev, item.id]);
-      }}>
-        {batch && <span className="inv-break-check" aria-hidden="true">{marked.includes(item.id) ? '✓' : '□'}</span>}
-        <ItemImg base={item.base} s={39} /><GearXpMark p={p} item={item} />{item.sharp > 0 && <em>+{item.sharp}</em>}
+      {outcome && <p className="inv-fusion-result" role="status">{outcome}</p>}
+      {bag.length ? <div className="inv-grid">{bag.map((item) => <button key={item.id} type="button" className="inv-item rarity-cell" data-plus={rarityPlus(item.q) > 0} data-frame={rarityFrame(item.q)} style={rarityStyle(item.q)} aria-label={`${itemName(item)}, ${Q_NAMES[item.q]}`} onClick={() => openItem(item.id)}>
+        <ItemImg base={item.base} s={39} /><GearXpMark p={p} item={item} />
       <RarityMarks q={item.q} /></button>)}</div> : <p className="inv-empty">{filter === 'all' ? 'Новые предметы появятся здесь после боя или получения трофея.' : 'В этой категории пока пусто.'}</p>}
     </div>
     <section className="inv-bag inv-materials" aria-labelledby="inventory-materials"><h2 id="inventory-materials" className="font-display">Материалы и расходники</h2>
       <div className="inv-grid">{([
-        ['dust', p.dust, 'Пыль'], ['scroll', p.scrolls, 'Свитки'],
-        ['page', p.pages, 'Страницы'], ['seal', p.seals, 'Печати'],
+        ['page', p.pages, 'Страницы'],
       ] as const).map(([key, count, label]) => {
-        const icon = key === 'seal' ? 'dust' : key;
         const [name, use, source] = RES_INFO[key];
         return <Popover.Root key={key}>
           <Popover.Trigger className="inv-item inv-material" aria-label={`${name}: ${count}, подробнее`}>
-            <Ico n={icon} s={29} /><em>{count}</em><span className="sr-only">{label}</span>
+            <Ico n={key} s={29} /><em>{count}</em><span className="sr-only">{label}</span>
           </Popover.Trigger>
           <Popover.Portal><Popover.Content className="inv-resource-tip" side="top" sideOffset={8} collisionPadding={10} aria-label={name}>
             <h3>{name}</h3><p>{use}</p><p>Где взять: {source}</p><Popover.Arrow className="fill-[#31262b]" />
@@ -613,12 +561,6 @@ function GearTab({ p, act, initialItem = null }: { p: Profile; act: Act; initial
               closeItem();
             }}>{equipped ? 'Снять' : replacement ? 'Заменить' : 'Надеть'}</button>
             {!confirm && !equipped && nextItemQuality(it) !== undefined && <button type="button" className="btn-sec" onClick={() => setFusion(true)}>Объединить</button>}
-            {!equipped && p.flags.forge && <button className="btn-sec" onClick={() => {
-              if (!confirm) { setConfirm(true); return; }
-              if (breakItems([it.id])) { setMarked((prev) => prev.filter((id) => id !== it.id)); closeItem(); }
-            }}>{confirm ? 'Подтвердить разбор' : `Разобрать · ${DUST_CHANCE}%`}</button>}
-            {confirm && <p className="gear-detail-confirm" role="status">{DUST_CHANCE}% получить пыль ({dustValue(it)} шт.). Вещь исчезнет при любом исходе.</p>}
-            {confirm && <button className="btn-sec" onClick={() => setConfirm(false)}>Отмена</button>}
           </div>}
         </Dialog.Content>
       </Dialog.Portal>}
@@ -638,7 +580,7 @@ function FusionDialog({ p, bag, act }: { p: Profile; bag: Item[]; act: Act }) {
   const sample = recipe?.item;
 
   return <Dialog.Root onOpenChange={() => { setSelected(null); setResult(''); setConfirmAll(false); }}>
-    <Dialog.Trigger className="inv-break-toggle inv-fusion-trigger" data-ready={count > 0} aria-label={`Объединить: доступно ${count}`}>
+    <Dialog.Trigger className="inv-fusion-trigger" data-ready={count > 0} aria-label={`Объединить: доступно ${count}`}>
       Объединить <span>{count}</span>
     </Dialog.Trigger>
     <Dialog.Portal>
@@ -750,54 +692,24 @@ function FusionPanel({ p, item, onCancel, onConfirm }: { p: Profile; item: Item;
 }
 
 function ForgeTab({ p, act }: { p: Profile; act: Act }) {
-  const [sel, setSel] = useState<string>(p.equip.weapon ?? p.items[0]?.id ?? '');
-  const [mode, setMode] = useState<'sharp' | 'temper'>('sharp');
-  const [seal, setSeal] = useState(false);
-  const [pendingSharp, setPendingSharp] = useState<string | null>(null);
-  const [result, setResult] = useState('');
-  const it = findItem(p, sel); const info = it ? sharpInfo(p, it) : null;
-  return (<>
-    <div className="flex items-center"><NoticeMark match="forge" /></div>
-    <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#1d1a20] p-1">
-      {([['sharp', 'Заточка'], ['temper', 'Улучшение']] as const).map(([k, n]) => (
-        <button key={k} onClick={() => setMode(k)} className={`h-9 rounded-md text-[12px] font-semibold ${mode === k ? 'bg-[#f2b544] text-[#121014]' : 'text-[#a59d92]'}`}>{n}</button>
-      ))}
-    </div>
-    {(
-      <div className="flex gap-1.5 overflow-x-auto pb-1">
-        {[...p.items].sort((a, b) => Number(isEquipped(p, b.id)) - Number(isEquipped(p, a.id)) || itemQualityRank(b) - itemQualityRank(a)).map((i) => (
-          <div key={i.id} className="w-12 shrink-0"><SlotCell p={p} it={i} sel={sel === i.id} onClick={() => { setSel(i.id); setResult(''); setPendingSharp(null); }} /></div>
-        ))}
-      </div>
-    )}
-    {mode === 'sharp' && it && (
-      <Card>
-        <ItemDetails it={it} p={p} />
-        {info ? (<>
-          <div className="mt-2 flex items-center justify-center gap-3 font-display text-xl"><span>+{it.sharp}</span><span className="text-[#6f675f]">→</span><span className="text-[#f2b544]">+{info.target}</span></div>
-          <div className="mt-1 text-center text-[13px]"><span className="text-[#a59d92]">{SHARP_FX[baseOf(it.base).slot][0]} </span>
-            <b>+{it.sharp * SHARP_FX[baseOf(it.base).slot][1]}{SHARP_FX[baseOf(it.base).slot][2]}</b> → <b className="text-[#6fbf73]">+{info.target * SHARP_FX[baseOf(it.base).slot][1]}{SHARP_FX[baseOf(it.base).slot][2]}</b></div>
-          <div className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[12px]">
-            <span className="text-[#a59d92]">Шанс успеха</span><b className="text-right">{Math.round(info.chance * 100)}%</b>
-            <span className="text-[#a59d92]"><Ico n="coin" s={14} /></span><span className="text-right"><Cost c={[['coin', info.coins], ['scroll', info.scrolls]]} /></span>
-            <span className="text-[#a59d92]">При неудаче</span><span className="text-right">{info.rollback && !seal ? <span className="text-[#d9543f]">↓ +{Math.max(8, it.sharp - 1)}</span> : <span className="text-[#6fbf73]">🛡 +{it.sharp}</span>}</span>
-            <span className="text-[#a59d92]">Гарантия ступени</span><span className="text-right">{info.guaranteed ? <b className="text-[#6fbf73]">✓</b> : `${info.guaranteeIn} ⟳`}</span>
-          </div>
-          {info.rollback && !info.guaranteed && <label className="mt-1.5 flex min-h-11 items-center gap-2 text-[12px]"><input type="checkbox" checked={seal} disabled={!p.seals} onChange={(e) => { setSeal(e.target.checked); setPendingSharp(null); }} /> Печать сохранения: удержит +{it.sharp} при провале ({p.seals} шт.)</label>}
-          {p.maxHorizon < info.floor ? <p className="mt-3 rounded bg-[#302522] p-2 text-sm text-[#f2ce93]">Откроется на этаже {info.floor}</p> : pendingSharp === `${it.id}:${info.target}` ? <div className="mt-2 rounded border border-[#3a3440] p-2 text-xs">
-            <p>Заточить до +{info.target} за {info.coins} монет и {info.scrolls} свит.? Шанс {Math.round(info.chance * 100)}%.{info.rollback && !info.guaranteed ? seal ? ' Будет потрачена одна печать.' : ` При провале — откат до +${Math.max(8, it.sharp - 1)}.` : ''}</p>
-            <div className="mt-2 flex gap-2"><button className="btn-sec flex-1" onClick={() => setPendingSharp(null)}>Отмена</button><button className="btn-primary flex-1" onClick={() => { setPendingSharp(null); act(() => { const r = sharpen(p, it.id, seal); setResult(r.msg ?? r.err ?? ''); return r.err ?? r.msg ?? null; }); }}>Подтвердить</button></div>
-          </div> : <button className="btn-primary mt-2 w-full" onClick={() => setPendingSharp(`${it.id}:${info.target}`)}>Точить</button>}
-
-          {result && <p className={`mt-1.5 text-center text-[13px] font-semibold ${result.startsWith('Успех') ? 'text-[#f2b544]' : 'text-[#d9543f]'}`}>{result}</p>}
-        </>) : <p className="mt-2 text-center text-[#f2b544]">Максимальная заточка</p>}
-      </Card>
-    )}
-    {mode === 'temper' && it && <Card>
-      <ItemDetails it={it} p={p} />
-      <GearMastery p={p} item={it} act={act} />
-    </Card>}
-  </>);
+  const [selected, setSelected] = useState('');
+  const byBase = new Map<string, Item>();
+  for (const copy of p.items) {
+    const current = byBase.get(copy.base);
+    if (!current || copy.q > current.q) byBase.set(copy.base, copy);
+  }
+  const gear = [...byBase.values()].sort(compareGearByRarity);
+  const item = byBase.get(selected) ?? findItem(p, p.equip.weapon) ?? gear[0];
+  return <section className="space-y-3" aria-label="Кузница">
+    {item ? <>
+      <label className="block text-sm">Вид экипировки
+        <select className="btn-sec mt-1 block min-h-11 w-full" value={item.base} onChange={(event) => setSelected(event.target.value)}>
+          {gear.map((choice) => <option key={choice.base} value={choice.base}>{baseOf(choice.base).name}</option>)}
+        </select>
+      </label>
+      <GearMastery p={p} item={item} act={act} />
+    </> : <p>Нет экипировки для улучшения.</p>}
+  </section>;
 }
 
 const SCHOOL_ROLE = { mark: 'Одиночная цель', echo: 'Группы врагов', watch: 'Выживание' } as const;
@@ -976,9 +888,9 @@ function DropTable({ b, depth, route }: { b: Biome; depth: number; route: Route 
   const amount = (x: number) => Number.isInteger(x) ? String(x) : `${Math.floor(x)}–${Math.ceil(x)}`;
   const rows = [
     { name: 'Враг', art: 'salt', entries: [['coin', amount(enemy.coins), `До ${pct(enemy.coinChance)} за врага`], ['tab-gear', `≤${pct(enemy.gearChance)}`]], quality: 'enemy' },
-    { name: 'Элита', art: { salt: 'watcher', archive: 'root', bronze: 'copper' }[b], entries: [['coin', amount(elite.coins), `${pct(elite.coinChance)} за врага`], ['scroll', pct(elite.scrollChance)], ['page', pct(elite.pageChance)], ['tab-gear', pct(elite.gearChance)]], quality: 'elite' },
-    { name: 'Развилка', art: '', entries: [['coin', amount(junction.coins)], ['scroll', pct(junction.scrollChance)], ['tab-gear', pct(junction.gearChance), `${pct(junction.gearChance - junction.epicChance)} редкая · ${pct(junction.epicChance)} эпическая`]] },
-    { name: 'Босс', art: { salt: 'bull', archive: 'mother', bronze: 'bell' }[b], entries: [['coin', amount(boss.coins)], ['dust', amount(boss.dust)], ['page', amount(boss.pages)], ['scroll', pct(boss.scrollChance)], ['tab-gear', boss.extraGearChance > 0 ? '1–2' : '1', `Дополнительная вещь: ${pct(boss.extraGearChance)}`], ['tab-school', pct(boss.bookChance)]], quality: 'boss' },
+    { name: 'Элита', art: { salt: 'watcher', archive: 'root', bronze: 'copper' }[b], entries: [['coin', amount(elite.coins), `${pct(elite.coinChance)} за врага`], ['page', pct(elite.pageChance)], ['tab-gear', pct(elite.gearChance)]], quality: 'elite' },
+    { name: 'Развилка', art: '', entries: [['coin', amount(junction.coins)], ['tab-gear', pct(junction.gearChance), `${pct(junction.gearChance - junction.epicChance)} редкая · ${pct(junction.epicChance)} эпическая`]] },
+    { name: 'Босс', art: { salt: 'bull', archive: 'mother', bronze: 'bell' }[b], entries: [['coin', amount(boss.coins)], ['page', amount(boss.pages)], ['tab-gear', boss.extraGearChance > 0 ? '1–2' : '1', `Дополнительная вещь: ${pct(boss.extraGearChance)}`], ['tab-school', pct(boss.bookChance)]], quality: 'boss' },
   ] as const;
   return <div className="floor-loot">
     {rows.map((row) => <section className="floor-loot-row" key={row.name}>
@@ -1015,7 +927,7 @@ function Compare({ p, it, slot = gearSlotFor(p, it), parchment = false }: { p: P
   }
   const diff = rows.filter(([, x, y]) => Math.abs(x - y) > 0.001);
   const curIt = findItem(p, cur);
-  const label = <>Сравнение с надетым: {curIt ? itemName(curIt) + (curIt.sharp ? ` +${curIt.sharp}` : '') : 'пусто'}</>;
+  const label = <>Сравнение с надетым: {curIt ? itemName(curIt) : 'пусто'}</>;
   const values = (better: boolean) => better ? (parchment ? '#355e32' : '#6fbf73') : (parchment ? '#922f2e' : '#d9543f');
   const changes = <>
     {diff.length === 0 && <div>Числа не меняются.</div>}
@@ -1051,26 +963,11 @@ function SkinPreview({ s }: { s: Skin }) {
   return <canvas ref={ref} width={300} height={90} className="h-[72px] w-full rounded-md" />;
 }
 
-function SupplyShop({ p, act }: { p: Profile; act: Act }) {
-  const goods = [
-    { icon: 'scroll', name: 'Свиток заточки', stock: p.scrolls, buy: buyScroll, floor: 1, cost: SUPPLY_COST.scroll },
-    { icon: 'seal', name: 'Печать сохранения', stock: p.seals, buy: buySeal, floor: SEAL_FLOOR, cost: SUPPLY_COST.seal },
-  ];
-  return <details className="rounded-lg border border-[#443941] bg-[#211d23] px-3">
-    <summary className="game-disclosure text-sm font-semibold"><span>Расходники для заточки</span></summary>
-    {goods.map(({ icon, name, stock, buy, floor, cost }) => <section key={icon} className="mb-2 rounded bg-[#27232b] p-2 text-xs">
-      <h3 className="flex items-center gap-1 font-semibold"><Ico n={icon} s={18} />{name} · {stock} шт.</h3>
-      {icon === 'seal' && <p>Защищает +9 от отката при попытке получить +10.</p>}
-      <button className="btn-sec mt-1 min-h-11 w-full" disabled={p.maxHorizon < floor} onClick={() => act(() => buy(p), `Куплено: ${name}`)}>{p.maxHorizon < floor ? `Этаж ${floor}` : 'Купить'} · <Cost c={[["coin", cost.coins], ["dust", cost.dust]]} /></button>
-    </section>)}
-  </details>;
-}
-
 function SkinShop({ p, act }: { p: Profile; act: Act }) {
   const [sel, setSel] = useState(p.trail); const [confirming, confirm] = useState(false); const s = skinOf(sel); const own = skinOwned(p, s.id); const featOk = skinFeatOk(p, s);
   const [rn, rc] = RAR[s.rar];
-  const affordable = p.coins >= s.price.coins && p.dust >= s.price.dust;
-  const cost = `${s.price.coins} монет · ${s.price.dust} пыли`;
+  const affordable = p.coins >= s.price.coins;
+  const cost = `${s.price.coins} монет`;
   return <section className="market-skins" style={{ borderColor: rc }}>
     <div className="market-intro-skin"><div><p className="market-kicker">КОЛЛЕКЦИЯ СТРЕЛ</p><h2 className="font-display" style={{ color: rc }}>{s.name}</h2></div><span>Коллекция · +{collectionHp(p)} здоровья</span></div>
     <div className="market-preview" style={{ borderColor: rc }}><SkinPreview s={s} /></div>

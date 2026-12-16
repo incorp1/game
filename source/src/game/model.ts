@@ -43,7 +43,7 @@ export const baseOf = (id: string) => BASE_BY_ID.get(id)!;
 
 export interface Item {
   id: string; base: string; q: number; props: PropKey[];
-  sharp: number; cond?: boolean; named?: string; dust: number; crafted?: boolean;
+  cond?: boolean; named?: string; crafted?: boolean;
   /** Реликт: есть вторая надпись; ins — выбранная (0/1). */
   alt?: boolean; ins?: number;
   /** Условное (эпическое) свойство; у старых вещей без поля — «pierce». */
@@ -58,17 +58,17 @@ export const EPICS: Record<string, [string, string]> = {
 export type SkinShape = 'line' | 'bolt' | 'feather' | 'flame' | 'star' | 'frost';
 export type SkinTrail = 'none' | 'spark' | 'ember' | 'leaf' | 'frost' | 'star';
 export type SkinKill = 'blood' | 'coins' | 'shatter' | 'wisp' | 'nova' | 'flame';
-export interface Skin { id: string; name: string; rar: number; price: { coins: number; dust: number }; c: string; c2: string; shape: SkinShape; trail: SkinTrail; kill: SkinKill; fx: string; feat?: { icon: string; goal: string; need: number; cur: (p: Profile) => number } }
+export interface Skin { id: string; name: string; rar: number; price: { coins: number }; c: string; c2: string; shape: SkinShape; trail: SkinTrail; kill: SkinKill; fx: string; feat?: { icon: string; goal: string; need: number; cur: (p: Profile) => number } }
 export const RAR = [['Обычный', '#a59d92'], ['Редкий', '#5f9fd9'], ['Эпический', '#b27ad9'], ['Легендарный', '#f2b544'], ['Мифический', '#e05f7a']] as const;
 /** Скины стрел: у каждого — своя форма, след, эффект убийства. Мифик и легенда требуют подвига до покупки. */
 export const SKINS: Skin[] = [
-  { id: '#ece6da', name: 'Кость', rar: 0, price: { coins: 0, dust: 0 }, c: '#ece6da', c2: '#ece6da', shape: 'line', trail: 'none', kill: 'blood', fx: 'Простая стрела' },
-  { id: '#6fbf73', name: 'Ивовый лист', rar: 1, price: { coins: 250, dust: 5 }, c: '#6fbf73', c2: '#bfe8a0', shape: 'feather', trail: 'leaf', kill: 'wisp', fx: 'Перьевое древко, кружащиеся листья; враг уходит духом' },
-  { id: '#7fb3d9', name: 'Иней', rar: 2, price: { coins: 450, dust: 12 }, c: '#9fd6ff', c2: '#e8f6ff', shape: 'frost', trail: 'frost', kill: 'shatter', fx: 'Ледяной наконечник; враг рассыпается кристаллами' },
-  { id: '#e07a5f', name: 'Горн', rar: 2, price: { coins: 450, dust: 12 }, c: '#ff8a3d', c2: '#ffd36b', shape: 'flame', trail: 'ember', kill: 'flame', fx: 'Горящая стрела, искры углей; враг сгорает вспышкой' },
-  { id: '#f2b544', name: 'Златоструй', rar: 3, price: { coins: 900, dust: 25 }, c: '#f2b544', c2: '#fff2b0', shape: 'bolt', trail: 'spark', kill: 'coins', fx: 'Сияющий болт; из врага сыплются золотые монеты',
+  { id: '#ece6da', name: 'Кость', rar: 0, price: { coins: 0 }, c: '#ece6da', c2: '#ece6da', shape: 'line', trail: 'none', kill: 'blood', fx: 'Простая стрела' },
+  { id: '#6fbf73', name: 'Ивовый лист', rar: 1, price: { coins: 250 }, c: '#6fbf73', c2: '#bfe8a0', shape: 'feather', trail: 'leaf', kill: 'wisp', fx: 'Перьевое древко, кружащиеся листья; враг уходит духом' },
+  { id: '#7fb3d9', name: 'Иней', rar: 2, price: { coins: 450 }, c: '#9fd6ff', c2: '#e8f6ff', shape: 'frost', trail: 'frost', kill: 'shatter', fx: 'Ледяной наконечник; враг рассыпается кристаллами' },
+  { id: '#e07a5f', name: 'Горн', rar: 2, price: { coins: 450 }, c: '#ff8a3d', c2: '#ffd36b', shape: 'flame', trail: 'ember', kill: 'flame', fx: 'Горящая стрела, искры углей; враг сгорает вспышкой' },
+  { id: '#f2b544', name: 'Златоструй', rar: 3, price: { coins: 900 }, c: '#f2b544', c2: '#fff2b0', shape: 'bolt', trail: 'spark', kill: 'coins', fx: 'Сияющий болт; из врага сыплются золотые монеты',
     feat: { icon: 'tab-run', goal: 'Победы', need: 5, cur: (p) => p.stats.wins } },
-  { id: '#c8a2ff', name: 'Погасший маяк', rar: 4, price: { coins: 1500, dust: 40 }, c: '#c8a2ff', c2: '#ffffff', shape: 'star', trail: 'star', kill: 'nova', fx: 'Звёздный луч со шлейфом света; убийство — сверхновая',
+  { id: '#c8a2ff', name: 'Погасший маяк', rar: 4, price: { coins: 1500 }, c: '#c8a2ff', c2: '#ffffff', shape: 'star', trail: 'star', kill: 'nova', fx: 'Звёздный луч со шлейфом света; убийство — сверхновая',
     feat: { icon: 'horn', goal: 'Все хранители', need: 3, cur: (p) => [p.flags.seenBull, p.flags.seenMother, p.flags.seenBell].filter(Boolean).length } },
 ];
 export const skinOf = (id: string) => SKINS.find((s) => s.id === id) ?? SKINS[0];
@@ -130,12 +130,12 @@ export interface Profile extends RelicState {
   attr: Record<Talent, number>;
   legendaryChestMisses?: number;
   heroChestMisses?: Partial<Record<HeroId, number>>;
+  gearProgressVersion?: 2;
   gearProgress?: Record<string, GearProgress>;
-  coins: number; dust: number; scrolls: number; seals: number; pages: number; specialStones: number;
+  coins: number; pages: number; specialStones: number;
   maxHorizon: number;
   items: Item[]; equip: Record<EquipSlot, string | null>; nextId: number;
   horizon: number; bookRank?: number; branch?: string | null; notches?: number;
-  sharpFails: Record<string, number>;
   route: Route;
   routeClears: Record<Route, number[]>;
   shake: boolean; sound: boolean; chestAnimation: boolean;
@@ -180,15 +180,15 @@ export function setEngraving(p: Profile, id: string | null): Err {
 const pick = <T,>(a: T[]) => a[Math.floor(rnd() * a.length)];
 
 function mkItem(p: Profile, base: string, q: number, props: PropKey[] = []): Item {
-  return { id: `i${p.nextId++}`, base, q, props, sharp: 0, dust: 0, cond: q >= 3 || undefined, epic: q >= 3 ? pick(Object.keys(EPICS)) : undefined };
+  return { id: `i${p.nextId++}`, base, q, props, cond: q >= 3 || undefined, epic: q >= 3 ? pick(Object.keys(EPICS)) : undefined };
 }
 
 export function newProfile(): Profile {
   const p: Profile = {
     v: 1, activeHero: STARTER.id, level: 1, xp: 0, mastery: 0, attr: { str: 0, vit: 0, dex: 0, guard: 0, aim: 0, reach: 0, accuracy: 0, dodge: 0, impact: 0 },
-    coins: 0, dust: 0, scrolls: 0, seals: 0, pages: 0, specialStones: 0, maxHorizon: 1,
+    coins: 0, gearProgressVersion: 2, pages: 0, specialStones: 0, maxHorizon: 1,
     items: [], equip: { weapon: null, armor: null, bracelet: null, ring: null, ring2: null, amulet: null }, nextId: 1,
-    horizon: 1, sharpFails: {},
+    horizon: 1,
     route: 'standard', routeClears: { standard: [], heroic: [], epic: [] },
     shake: true, sound: true, chestAnimation: true, trail: '#ece6da', cosmetics: [], run: null,
     books: { mark: { rank: 0, branch: null, notches: 0 }, echo: { rank: 0, branch: null, notches: 0 }, watch: { rank: 0, branch: null, notches: 0 } },
@@ -212,7 +212,7 @@ const KEY = 'kpm_profile_v1';
 export function loadProfile(): Profile {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) { const p = JSON.parse(raw); if (p && p.v === 1) { const m = migrate({ ...newProfile(), ...p }); bindRng(m); return m; } }
+    if (raw) { const p = JSON.parse(raw); if (p && p.v === 1) { const m = migrate({ ...newProfile(), ...p, gearProgressVersion: p.gearProgressVersion }); bindRng(m); return m; } }
   } catch { /* повреждённое сохранение — новый профиль */ }
   const n = newProfile(); bindRng(n); return n;
 }
@@ -256,11 +256,12 @@ function migrate(p: Profile): Profile {
   }
   migrateEquipment(p);
   migrateGearProgress(p);
-  const obsolete = p as Profile & LegacyMaterials & { blueprints?: unknown; legendTarget?: unknown; ore?: number };
+  const obsolete = p as Profile & LegacyMaterials & { blueprints?: unknown; legendTarget?: unknown; ore?: number; dust?: number; scrolls?: number; seals?: number; sharpFails?: unknown };
   const compensation = legacyMaterialCount(obsolete);
   p.coins += (gearInteger(obsolete.ore, Number.MAX_SAFE_INTEGER / 10) + compensation * 4) * 10;
   delete obsolete.ore;
-  if (compensation) p.dust += compensation * 2;
+  p.coins += obsoleteCoins(obsolete) + compensation * 10;
+  delete obsolete.dust; delete obsolete.scrolls; delete obsolete.seals; delete obsolete.sharpFails;
   delete obsolete.horns; delete obsolete.leaves; delete obsolete.tongues; delete obsolete.blueprints; delete obsolete.legendTarget;
   for (const roll of [p.run?.roll, ...(p.run?.pending ?? []).map(({ roll }) => roll)]) {
     if (!roll) continue;
@@ -269,8 +270,9 @@ function migrate(p: Profile): Profile {
       ? p.run?.route === 'siege' ? 2 : p.run?.route === 'ricochet' ? 1 : 0 : 0;
     roll.r = convertLegacyReward(old, routeMaterials);
     roll.vis = (roll.vis ?? []).map((drop: DropVis & { ore?: number }) => {
-      const { ore, ...remaining } = drop;
-      return remaining.extra === 'mat' ? { ...remaining, extra: 'dust' } : remaining;
+      const { extra, ...remaining } = drop;
+      delete remaining.ore;
+      return extra === 'page' || extra === 'potion' ? { ...remaining, extra } : remaining;
     });
   }
   if (p.run?.total) p.run.total = convertLegacyReward(p.run.total);
@@ -325,7 +327,7 @@ export function importProfile(text: string): Profile | null {
   try {
     const p = JSON.parse(text);
     if (!p || p.v !== 1 || !Array.isArray(p.items) || typeof p.coins !== 'number') return null;
-    return migrate({ ...newProfile(), ...p });
+    return migrate({ ...newProfile(), ...p, gearProgressVersion: p.gearProgressVersion });
   } catch { return null; }
 }
 
@@ -334,9 +336,14 @@ type LegacyMaterials = Partial<Record<'horns' | 'leaves' | 'tongues', number>>;
 function legacyMaterialCount(old: LegacyMaterials) {
   return [old.horns, old.leaves, old.tongues].reduce<number>((sum, value) => sum + (typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0), 0);
 }
-function convertLegacyReward(r: Reward & LegacyMaterials & { ore?: number }, extra = 0): Reward {
+type RemovedResources = { dust?: number; scrolls?: number; seals?: number };
+function obsoleteCoins(old: RemovedResources) {
+  return gearInteger(old.dust, 1e9) * 5 + gearInteger(old.scrolls, 1e9) * 50 + gearInteger(old.seals, 1e9) * 150;
+}
+function convertLegacyReward(r: Reward & LegacyMaterials & RemovedResources & { ore?: number; gearXp?: unknown }, extra = 0): Reward {
   const count = legacyMaterialCount(r) + extra;
-  const reward = { ...r, coins: r.coins + (gearInteger(r.ore, Number.MAX_SAFE_INTEGER / 10) + count * 4) * 10, dust: (r.dust ?? 0) + count * 2 };
+  const reward = { ...r, notes: (r.notes ?? []).map((note) => note.replace('Открыты кузница и разбор', 'Открыта кузница')), coins: r.coins + (gearInteger(r.ore, Number.MAX_SAFE_INTEGER / 10) + count * 4) * 10 + obsoleteCoins(r) + count * 10 };
+  delete reward.dust; delete reward.scrolls; delete reward.seals; delete reward.gearXp;
   delete reward.ore;
   delete reward.horns; delete reward.leaves; delete reward.tongues;
   return reward;
@@ -453,6 +460,7 @@ function equipmentBonuses(p: Profile) {
 export function heroStats(p: Profile, build = heroBuild(p, p.activeHero)): HeroStats {
   const hero = HERO_BASE[build.id];
   let hp = 120 + p.attr.vit * 4, armor = p.attr.guard ?? 0, crit = 0.05 + (p.attr.aim ?? 0) * 0.005, range = 9 + (p.attr.reach ?? 0) * 0.08, as = 0, ms = 0;
+  let hpUpgrade = 0, armorUpgrade = 0;
   let dmgBonus = p.attr.str * 0.02, pierceMove = false; const named: string[] = []; const epics: string[] = [];
   let w = baseOf('bow'), wq = 0;
   const equippedIds = new Set<string>();
@@ -461,11 +469,11 @@ export function heroStats(p: Profile, build = heroBuild(p, p.activeHero)): HeroS
     const b = baseOf(it.base);
     if (b?.slot !== slotKind(s) || equippedIds.has(it.id)) continue;
     equippedIds.add(it.id);
-    if (s === 'weapon') { w = b; wq = it.q; dmgBonus += gearProgress(p, it.base).level * 0.03 + it.sharp * 0.02; }
+    if (s === 'weapon') { w = b; wq = it.q; dmgBonus += gearProgress(p, it.base).level / 100; }
     if (b.armor) armor += b.armor; if (b.hp) hp += b.hp;
-    if (s === 'armor') armor += gearProgress(p, it.base).level * 2 + it.sharp;
-    if (s === 'ring' || s === 'ring2' || s === 'amulet') hp += gearProgress(p, it.base).level * 3 + it.sharp * 2;
-    if (s === 'bracelet') dmgBonus += gearProgress(p, it.base).level * .03 + it.sharp * .02;
+    if (s === 'armor') armorUpgrade += gearProgress(p, it.base).level / 100;
+    if (s === 'ring' || s === 'ring2' || s === 'amulet') hpUpgrade += gearProgress(p, it.base).level / 100;
+    if (s === 'bracelet') dmgBonus += gearProgress(p, it.base).level / 100;
     for (const pr of it.props) {
       if (pr === 'hp') hp += 4; if (pr === 'armor') armor += 2; if (pr === 'crit') crit += 0.02;
       if (pr === 'range') range += 0.3; if (pr === 'arrowSpeed') as++; if (pr === 'moveSpeed') ms++;
@@ -481,7 +489,7 @@ export function heroStats(p: Profile, build = heroBuild(p, p.activeHero)): HeroS
     accuracy: .96 + p.attr.accuracy * .01,
     relic, gear, gearRanks, dodge: .04 + bonus('dodge') + p.attr.dodge * .008 + g('dodge'),
     critPower: 1.5 + (w.id === 'bow' && weaponRank(wq) >= 3 ? (weaponRank(wq) >= 9 ? .75 : .50) : 0) + bonus('critPower') + p.attr.impact * .04 + g('critPower'),
-    maxHp: Math.round((hp + collectionHp(p) + hero.hp) * (1 + bonus('hp') + g('hp'))), armor: armor + hero.armor + (relic.armor ?? 0), dmg: w.dmg! * weaponPower(w.id as WeaponId, wq) * (1 + dmgBonus + g('attack')) * hero.damage * (1 + bonus('attack')), period: w.period! * (1 - p.attr.dex * 0.01) / (hero.rate * (1 + g('rate')) * (1 + bonus('rate')) * weaponTempo(w.id as WeaponId, wq)),
+    maxHp: Math.round((hp + collectionHp(p) + hero.hp) * (1 + hpUpgrade + bonus('hp') + g('hp'))), armor: (armor + hero.armor + (relic.armor ?? 0)) * (1 + armorUpgrade), dmg: w.dmg! * weaponPower(w.id as WeaponId, wq) * (1 + dmgBonus + g('attack')) * hero.damage * (1 + bonus('attack')), period: w.period! * (1 - p.attr.dex * 0.01) / (hero.rate * (1 + g('rate')) * (1 + bonus('rate')) * weaponTempo(w.id as WeaponId, wq)),
     arrowSpeed: w.speed! * (1 + as * 0.02 + bonus('arrow') + g('arrow')), range, crit: Math.max(0, Math.min(0.3, crit + bonus('crit') + g('crit') + (w.id === 'bow' && weaponRank(wq) === 14 || w.id === 'sword' && weaponRank(wq) >= 3 ? .05 : w.id === 'demon' && weaponRank(wq) >= 3 ? -.05 : 0))), moveMul: Math.min(1.15, 1 + ms * 0.02 + bonus('speed') + g('speed')) * hero.move,
     pierceMove, named, epics, weapon: w.id, weaponRank: weaponRank(wq),
   };
@@ -572,16 +580,15 @@ export function genItem(p: Profile, row: keyof typeof QROWS, quality = rollQ(row
 }
 
 export interface Reward {
-  coins: number; scrolls: number; pages: number; dust?: number;
+  coins: number; pages: number;
   relicDrops?: RelicDrop[];
-  gearXp?: { base: string; amount: number }[];
   xp: number; items: Item[]; notes: string[]; heroXp?: number; heroShards?: number; shardHero?: HeroId;
 }
-export const emptyReward = (): Reward => ({ coins: 0, scrolls: 0, pages: 0, dust: 0, xp: 0, items: [], notes: [] });
+export const emptyReward = (): Reward => ({ coins: 0, pages: 0, xp: 0, items: [], notes: [] });
 export function mergeReward(a: Reward, b: Reward): Reward {
   return {
-    coins: a.coins + b.coins, scrolls: a.scrolls + b.scrolls, pages: a.pages + b.pages,
-    dust: (a.dust ?? 0) + (b.dust ?? 0), xp: a.xp + b.xp,
+    coins: a.coins + b.coins, pages: a.pages + b.pages,
+    xp: a.xp + b.xp,
     heroXp: (a.heroXp ?? 0) + (b.heroXp ?? 0),
     heroShards: (a.heroShards ?? 0) + (b.heroShards ?? 0), shardHero: b.shardHero ?? a.shardHero,
     ...((a.relicDrops?.length || b.relicDrops?.length) ? { relicDrops: [...(a.relicDrops ?? []), ...(b.relicDrops ?? [])] } : {}),
@@ -590,7 +597,7 @@ export function mergeReward(a: Reward, b: Reward): Reward {
 }
 
 /** Что видно на полу после смерти конкретного врага. */
-export interface DropVis { relic?: RelicDrop; coins: number; xp: number; item?: number; extra?: 'scroll' | 'page' | 'dust' | 'mat' | 'potion' }
+export interface DropVis { relic?: RelicDrop; coins: number; xp: number; item?: number; extra?: 'page' | 'potion' }
 export interface Roll {
   enc: string; r: Reward; vis: DropVis[]; biome: Biome; kind: 'fight' | 'elite' | 'boss'; shardRoll?: number; challenge?: true; challengeVersion?: 2;
   eff: { gift?: boolean; forge?: boolean; firstBook?: boolean; learn?: School };
@@ -600,16 +607,15 @@ export interface Roll {
 // Рост быстрее в начале, затем плавно замедляется без ступеней до 99-го этажа.
 const lootDepth = (depth: number) => Math.log1p(Math.max(0, Math.min(MAX_OPEN_HORIZON, depth) - 1) / 12) / Math.log1p((MAX_OPEN_HORIZON - 1) / 12);
 export const MOB_COIN_CHANCE = 0.8;
-export const bossScrollChance = (depth: number, route: RunRoute = 'standard') => .25 + .48 * lootDepth(depth) + ROUTE_BOSS_BONUS[route].scroll;
 export function floorLoot(depth: number, route: RunRoute = 'standard') {
   const t = lootDepth(depth);
   const bonus = ROUTE_BOSS_BONUS[route];
   return {
     enemy: { coins: 2 + 5 * t, coinChance: MOB_COIN_CHANCE, gearChance: .02 + .09 * t },
-    elite: { coins: 15 + 31 * t, coinChance: MOB_COIN_CHANCE, scrollChance: .42 + .32 * t, gearChance: .25 + .35 * t, pageChance: .25 + .36 * t },
-    junction: { coins: 20 + 55 * t, scrollChance: .55 + .33 * t, gearChance: .30 + .47 * t, epicChance: .03 + .27 * t },
-    boss: { coins: 70 + 230 * t + bonus.coins, dust: 2 + 7 * t + bonus.dust,
-      pages: 1 + 6 * t + bonus.pages, scrollChance: bossScrollChance(depth, route), extraGearChance: .80 * t, bookChance: .10 + .10 * t },
+    elite: { coins: 15 + 31 * t, coinChance: MOB_COIN_CHANCE, gearChance: .25 + .35 * t, pageChance: .25 + .36 * t },
+    junction: { coins: 20 + 55 * t, gearChance: .30 + .47 * t, epicChance: .03 + .27 * t },
+    boss: { coins: 70 + 230 * t + bonus.coins,
+      pages: 1 + 6 * t + bonus.pages, extraGearChance: .80 * t, bookChance: .10 + .10 * t },
   };
 }
 
@@ -630,32 +636,29 @@ export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: nu
       if (rnd() < enemy.gearChance * density) { const it = genItem(p, 'enemy', rollQ('enemy', depth)); r.items.push(it); d.item = it.q; }
       vis.push(d);
     }
-    if (node === 2 && !p.flags.gift) { eff.gift = true; r.coins += 40; r.scrolls += 1; r.notes.push('Подарок: 40 монет и свиток заточки'); if (vis.length) { vis[vis.length - 1].extra = 'scroll'; vis[vis.length - 1].coins += 40; } }
   } else if (kind === 'elite') {
     for (let i = 0; i < kills; i++) {
       if (challenge) { vis.push({ coins: 0, xp: killXp(i) }); continue; }
       const d: DropVis = { coins: rnd() < elite.coinChance ? lootAmount(elite.coins) : 0, xp: killXp(i) };
       r.coins += d.coins;
-      if (rnd() < elite.scrollChance) { r.scrolls++; d.extra = 'scroll'; }
       if (rnd() < elite.gearChance) { const it = genItem(p, 'elite', rollQ('elite', depth)); r.items.push(it); d.item = it.q; }
       if (rnd() < elite.pageChance) r.pages++;
       vis.push(d);
     }
     if (challenge) {
-      const { scrollChance, gearChance, epicChance } = junction;
+      const { gearChance, epicChance } = junction;
       const coins = lootAmount(junction.coins);
-      Object.assign(r, { coins, scrolls: Number(rnd() < scrollChance) });
+      r.coins = coins;
       const qualityRoll = rnd();
       const item = qualityRoll < gearChance ? genItem(p, 'elite', qualityRoll < epicChance ? 3 : 2) : undefined;
       if (item) r.items.push(item);
       const last = vis[vis.length - 1];
-      if (last) Object.assign(last, { coins, item: item?.q, extra: r.scrolls ? 'scroll' : undefined });
+      if (last) Object.assign(last, { coins, item: item?.q });
     }
-    if (!p.flags.forge && !p.run?.pending?.some(({ roll }) => roll.eff.forge)) { eff.forge = true; r.notes.push('Открыты кузница и разбор'); }
+    if (!p.flags.forge && !p.run?.pending?.some(({ roll }) => roll.eff.forge)) { eff.forge = true; r.notes.push('Открыта кузница'); }
   } else {
     r.coins = lootAmount(boss.coins);
-    r.pages = lootAmount(boss.pages); r.dust = lootAmount(boss.dust);
-    r.scrolls += Number(rnd() < boss.scrollChance);
+    r.pages = lootAmount(boss.pages);
     const it = genItem(p, 'boss', rollQ('boss', depth)); r.items.push(it);
     let top = it.q;
     if (boss.extraGearChance > 0 && rnd() < boss.extraGearChance) {
@@ -669,7 +672,7 @@ export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: nu
       if (p.books[learn].rank === 0) { eff.learn = learn; r.notes.push(`Навык «${SCHOOLS[learn].name}» изучен`); }
       else { r.pages += 3; r.notes.push(`Повторная книга «${SCHOOLS[learn].name}» → 3 страницы`); }
     }
-    vis.push({ coins: r.coins, xp: r.xp, item: top, extra: 'dust' });
+    vis.push({ coins: r.coins, xp: r.xp, item: top });
   }
   const enc = `${Date.now().toString(36)}-${Math.floor(rnd() * 1e9).toString(36)}`;
   const difficulty = relicDifficulty(route);
@@ -700,7 +703,7 @@ export function finishFloor(p: Profile, boss: Roll, kills: number, hero: HeroId,
   const xp = Math.floor(total.xp * (relicFraction(relic, 'xp') + (gear.xp ?? 0)));
   total.coins += coins; p.coins += coins;
   total.xp += xp; addXp(p, xp);
-  total.gearXp = awardGearXp(p, run.gearBases ?? equippedGearBases(p), depth, run.route ?? 'standard');
+  awardGearXp(p, run.gearBases ?? equippedGearBases(p), depth, run.route ?? 'standard');
   recordRouteClear(p, run.route ?? 'standard', depth);
   p.run = null;
   return total;
@@ -721,7 +724,7 @@ export function commitRoom(p: Profile, roll: Roll, hero: HeroId, depth = p.horiz
   if (eff.gift) p.flags.gift = true; if (eff.forge) p.flags.forge = true;
   if (eff.firstBook) p.flags.firstBook = true; if (eff.learn && p.books[eff.learn].rank === 0) p.books[eff.learn].rank = 1;
   if (roll.kind === 'boss') p.stats.bossKills++;
-  p.coins += r.coins; p.scrolls += r.scrolls; p.pages += r.pages; p.dust += r.dust ?? 0;
+  p.coins += r.coins; p.pages += r.pages;
   if (Array.isArray(r.relicDrops)) for (const drop of r.relicDrops) grantRelicDrop(p, drop);
   p.items.push(...r.items); addXp(p, r.xp);
   return r;
@@ -729,14 +732,13 @@ export function commitRoom(p: Profile, roll: Roll, hero: HeroId, depth = p.horiz
 
 // ——— Мастерская ———
 export type Err = string | null;
-type Cost = { coins?: number; dust?: number; pages?: number; scrolls?: number };
+type Cost = { coins?: number; pages?: number };
 const pay = (p: Profile, c: Cost): Err => {
   const lack: string[] = [];
   if ((c.coins ?? 0) > p.coins) lack.push('монет');
-  if ((c.dust ?? 0) > p.dust) lack.push('пыли');
-  if ((c.pages ?? 0) > p.pages) lack.push('страниц'); if ((c.scrolls ?? 0) > p.scrolls) lack.push('свитков');
+  if ((c.pages ?? 0) > p.pages) lack.push('страниц');
   if (lack.length) return `Не хватает: ${lack.join(', ')}`;
-  p.coins -= c.coins ?? 0; p.dust -= c.dust ?? 0; p.pages -= c.pages ?? 0; p.scrolls -= c.scrolls ?? 0;
+  p.coins -= c.coins ?? 0; p.pages -= c.pages ?? 0;
   return null;
 };
 
@@ -753,7 +755,6 @@ export function openHeroChest(p: Profile): { error: string } | { amount: number;
 export function setInscription(p: Profile, id: string, ins: number): Err {
   const it = findItem(p, id); if (!it?.alt) return 'Нет второй надписи'; it.ins = ins; return null;
 }
-/** Скины: цвет следа стрелы, 600 монет + 20 пыли, только после 12-го горизонта. */
 export function buyTrail(p: Profile, id: string): Err {
   const s = skinOf(id);
   if (!skinOwned(p, id)) {
@@ -762,20 +763,10 @@ export function buyTrail(p: Profile, id: string): Err {
   }
   p.trail = id; return null;
 }
-export const SUPPLY_COST = {
-  scroll: { coins: 100, dust: 4 }, seal: { coins: 300, dust: 16 },
-};
-export const SEAL_FLOOR = 22;
-export function buyScroll(p: Profile): Err { const e = pay(p, SUPPLY_COST.scroll); if (e) return e; p.scrolls++; return null; }
-export function buySeal(p: Profile): Err {
-  if (p.maxHorizon < SEAL_FLOOR) return `Печать доступна с этажа ${SEAL_FLOOR}`;
-  const e = pay(p, SUPPLY_COST.seal); if (e) return e; p.seals++; return null;
-}
-
-export const GEAR_UPGRADES = [
-  { xp: 40, coins: 120 }, { xp: 120, coins: 300 }, { xp: 270, coins: 650 },
-  { xp: 520, coins: 1300 }, { xp: 900, coins: 2300 },
-] as const;
+export const GEAR_UPGRADES = Array.from({ length: 100 }, (_, i) => {
+  const level = i + 1;
+  return { xp: level * (level + 9), coins: 70 + 7 * i + Math.floor(i * i / 20) };
+});
 export type GearProgress = { xp: number; level: number };
 const EMPTY_GEAR_PROGRESS: Readonly<GearProgress> = Object.freeze({ xp: 0, level: 0 });
 const MAX_GEAR_XP = GEAR_UPGRADES[GEAR_UPGRADES.length - 1].xp;
@@ -786,19 +777,25 @@ function migrateGearProgress(p: Profile) {
   const old = p.gearProgress;
   const legacy = new Map<string, number>();
   for (const item of p.items) {
-    const previous = item as Item & { temper?: number };
-    legacy.set(item.base, Math.max(legacy.get(item.base) ?? 0, gearInteger(previous.temper, GEAR_UPGRADES.length)));
+    const previous = item as Item & { temper?: number; sharp?: number };
+    if (p.gearProgressVersion === 2) continue;
+    const level = Math.max(gearInteger(old?.[item.base]?.level, 5), gearInteger(previous.temper, 5));
+    legacy.set(item.base, Math.max(legacy.get(item.base) ?? 0, level * 3 + gearInteger(previous.sharp, 10) * 2));
   }
   for (const items of [p.items, p.run?.total?.items, p.run?.roll?.r.items, ...(p.run?.pending ?? []).map(({ roll }) => roll.r.items)]) {
-    for (const item of items ?? []) delete (item as Item & { temper?: number }).temper;
+    for (const item of items ?? []) {
+      const oldItem = item as Item & { temper?: number; sharp?: number; dust?: number };
+      delete oldItem.temper; delete oldItem.sharp; delete oldItem.dust;
+    }
   }
   const clean: Record<string, GearProgress> = {};
   for (const { id } of BASES) {
-    const level = Math.max(legacy.get(id) ?? 0, gearInteger(old?.[id]?.level, GEAR_UPGRADES.length));
-    const xp = Math.max(gearInteger(old?.[id]?.xp, MAX_GEAR_XP), level ? GEAR_UPGRADES[level - 1].xp : 0);
+    const level = Math.max(legacy.get(id) ?? 0, p.gearProgressVersion === 2 ? gearInteger(old?.[id]?.level, 100) : gearInteger(old?.[id]?.level, 5) * 3);
+    const xp = Math.max(gearInteger(old?.[id]?.xp, p.gearProgressVersion === 2 ? MAX_GEAR_XP : 900), level ? GEAR_UPGRADES[level - 1].xp : 0);
     if (xp || level) clean[id] = { xp, level };
   }
   p.gearProgress = clean;
+  p.gearProgressVersion = 2;
   if (p.run?.gearBases !== undefined) p.run.gearBases = Array.isArray(p.run.gearBases)
     ? [...new Set(p.run.gearBases.filter((base) => BASE_BY_ID.has(base)))].slice(0, EQUIP_SLOTS.length)
     : equippedGearBases(p);
@@ -809,19 +806,18 @@ export function equippedGearBases(p: Profile): string[] {
   return [...new Set(bases.filter((base): base is string => !!base && BASE_BY_ID.has(base)))];
 }
 export function gearClearXp(depth: number, route: RunRoute) {
-  const base = 20 + Math.min(30, Math.max(0, depth - 1));
-  return Math.round(base * (route === 'epic' || route === 'siege' ? 1.5 : route === 'heroic' || route === 'ricochet' ? 1.25 : 1));
+  const base = 4 + Math.min(3, Math.floor(Math.max(0, depth - 1) / 10));
+  return Math.floor(base * (route === 'epic' || route === 'siege' ? 1.5 : route === 'heroic' || route === 'ricochet' ? 1.25 : 1));
 }
 function awardGearXp(p: Profile, bases: string[], depth: number, route: RunRoute) {
   const earned = gearClearXp(depth, route);
-  return [...new Set(bases)].flatMap((base) => {
-    if (!BASE_BY_ID.has(base)) return [];
+  for (const base of new Set(bases)) {
+    if (!BASE_BY_ID.has(base)) continue;
     const old = gearProgress(p, base);
     const amount = Math.min(earned, MAX_GEAR_XP - old.xp);
-    if (amount <= 0) return [];
+    if (amount <= 0) continue;
     (p.gearProgress ??= {})[base] = { ...old, xp: old.xp + amount };
-    return [{ base, amount }];
-  });
+  }
 }
 export function upgradeGear(p: Profile, base: string): Err {
   if (!p.items.some((item) => item.base === base)) return 'Нет предмета этого вида';
@@ -837,11 +833,10 @@ export function upgradeGear(p: Profile, base: string): Err {
 
 const baseOrder = new Map(BASES.map(({ id }, index) => [id, index]));
 export function compareGearByRarity(a: Item, b: Item): number {
-  return itemQualityRank(b) - itemQualityRank(a) || baseOrder.get(a.base)! - baseOrder.get(b.base)!
-    || b.sharp - a.sharp;
+  return itemQualityRank(b) - itemQualityRank(a) || baseOrder.get(a.base)! - baseOrder.get(b.base)!;
 }
 
-const canSpendFusionCopy = (item: Item) => !item.sharp && !item.crafted;
+const canSpendFusionCopy = (item: Item) => !item.crafted;
 const fusionKey = (item: Item) => JSON.stringify([item.base, item.q, item.named]);
 const TITAN_STONE_COST: Record<number, number> = { 11: 10, 12: 20, 13: 50, 14: 100, 15: 200 };
 
@@ -984,52 +979,7 @@ export function fuseAllItems(p: Profile): number {
   return steps.length;
 }
 
-export const DUST = [1, 2, 5, 12, 24, 24, 16, 32, 40, 45, 50, 55, 60, 65, 70, 80];
-export function dustValue(it: Item) { return it.crafted ? Math.floor(it.dust / 2) : DUST[it.q]; }
-export const DUST_CHANCE = 75;
-export function disassemble(p: Profile, ids: readonly string[]): { error: string } | { count: number; dust: number } {
-  const selected = new Set(ids);
-  if (!selected.size) return { error: 'Выбери вещи для разбора' };
-  if ([...selected].some((id) => isEquipped(p, id))) return { error: 'Надетое нельзя разобрать' };
-  const items = p.items.filter((it) => selected.has(it.id));
-  if (items.length !== selected.size) return { error: 'Некоторые вещи уже отсутствуют' };
-  bindRng(p);
-  const dust = items.reduce((total, it) => total + (rnd() < DUST_CHANCE / 100 ? dustValue(it) : 0), 0);
-  p.items = p.items.filter((it) => !selected.has(it.id));
-  p.dust += dust;
-  return { count: items.length, dust };
-}
 
-export interface SharpInfo { target: number; floor: number; coins: number; scrolls: number; chance: number; fails: number; guaranteeIn: number; rollback: boolean; guaranteed: boolean }
-export function sharpInfo(p: Profile, it: Item): SharpInfo | null {
-  const target = it.sharp + 1; if (target > 10) return null;
-  const fails = p.sharpFails[`${it.id}:${target}`] ?? 0;
-  const floor = [1, 1, 2, 4, 6, 8, 12, 17, 23, 31][target - 1];
-  const coins = [45, 65, 95, 145, 210, 290, 430, 630, 900, 1300][target - 1];
-  const scrolls = target <= 5 ? 1 : target <= 7 ? 2 : target === 8 ? 3 : target === 9 ? 4 : 5;
-  const chance = [1, 1, 1, 0.72, 0.63, 0.55, 0.44, 0.36, 0.29, 0.22][target - 1];
-  const gAt = target <= 6 ? 2 : target <= 8 ? 3 : 4;
-  const rollback = target === 10;
-  const guaranteed = chance >= 1 || fails >= gAt;
-  return { target, floor, coins, scrolls, chance: guaranteed ? 1 : chance, fails, guaranteeIn: guaranteed ? 0 : gAt - fails + 1, rollback, guaranteed };
-}
-export function sharpen(p: Profile, id: string, useSeal: boolean): { err: Err; ok?: boolean; msg?: string } {
-  const it = findItem(p, id); if (!it) return { err: 'Нет вещи' };
-  const info = sharpInfo(p, it); if (!info) return { err: 'Максимальная заточка' };
-  if (p.maxHorizon < info.floor) return { err: `Заточка +${info.target} доступна с этажа ${info.floor}` };
-  const seal = useSeal && info.rollback && !info.guaranteed;
-  if (seal && p.seals < 1) return { err: 'Нет печати сохранения' };
-  const e = pay(p, { coins: info.coins, scrolls: info.scrolls }); if (e) return { err: e };
-  if (seal) p.seals--;
-  const key = `${it.id}:${info.target}`;
-  if (info.guaranteed || rnd() < info.chance) {
-    it.sharp = info.target; delete p.sharpFails[key];
-    return { err: null, ok: true, msg: `Успех: +${it.sharp}` };
-  }
-  p.sharpFails[key] = info.fails + 1;
-  if (info.rollback && !seal) { it.sharp = Math.max(8, it.sharp - 1); return { err: null, ok: false, msg: `Неудача. Откат до +${it.sharp}` }; }
-  return { err: null, ok: false, msg: `Неудача. Ступень +${it.sharp} сохранена` };
-}
 
 // ——— Школы ———
 export const BOOK_STUDY = { pages: 3, coins: 100 };

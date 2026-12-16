@@ -10,7 +10,7 @@ import { HEROES, heroBuild, heroEffect, readHeroBuild } from './heroes';
 import { useEffect, useRef, useState } from 'react';
 import { Engine, H, W, ROWS, setRows, PERKS, PERK_RARITY, ATTACK_NAMES, LESSONS, makeRoom, NODE_KINDS, perkOptions, type Hud, type RoomSpec } from './engine';
 import { sfx, unlockAudio } from './sfx';
-import { rollRoom, finishFloor, biomeOf, BIOMES, lawsOf, LAWS, schoolPower, SCHOOLS, type Roll, heroStats, equippedGearBases, baseOf, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward, type RunSave, type PendingRoom, routeUnlocked, floorLoot } from './model';
+import { rollRoom, finishFloor, biomeOf, BIOMES, lawsOf, LAWS, schoolPower, SCHOOLS, type Roll, heroStats, equippedGearBases, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward, type RunSave, type PendingRoom, routeUnlocked, floorLoot } from './model';
 import { skinOf, ENGRAVINGS } from './model';
 import { milestones, collectNotices } from './notices';
 
@@ -292,7 +292,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
               <div className="mt-2 rounded-lg border border-[#7f5147] bg-[#2c2022] p-3">
                 <p className="text-xs font-semibold uppercase tracking-wider text-[#ffad98]">Высокий риск</p>
                 <p className="mt-1 text-sm">Подкрепление приходит до конца первой волны. Обвал заставляет двигаться.</p>
-                <p className="mt-1 text-xs text-[#e5ccc3]">Усиление · свиток {Math.round(junctionLoot.scrollChance * 100)}% · экипировка {Math.round(junctionLoot.gearChance * 100)}%</p>
+                <p className="mt-1 text-xs text-[#e5ccc3]">Усиление · экипировка {Math.round(junctionLoot.gearChance * 100)}%</p>
                 <p className="mt-2 text-xs text-[#ffad98]">{riskText}</p>
                 <button className="btn-sec mt-2 w-full" onClick={() => { junction.current = 'elite'; showRoom(6); }}>Принять бой с элитой</button>
               </div>
@@ -372,8 +372,6 @@ function BattleLoot({ r, heroName }: { r: Reward; heroName: string }) {
   }
   const loot: { key: string; label: string; value: number; art: React.ReactNode; note?: string }[] = [
     { key: 'coins', label: 'Монеты', value: r.coins, art: <LootArt icon="coin" /> },
-    { key: 'dust', label: 'Пыль', value: r.dust ?? 0, art: <LootArt icon="dust" /> },
-    { key: 'scrolls', label: 'Свитки заточки', value: r.scrolls, art: <LootArt icon="scroll" /> },
     { key: 'pages', label: 'Страницы навыков', value: r.pages, art: <LootArt icon="page" /> },
     { key: 'xp', label: 'Опыт игрока', value: r.xp, art: <Award size={20} color="#b6db93" /> },
     ...r.items.map((item) => ({ key: `item-${item.id}`, label: itemName(item), note: Q_NAMES[item.q], value: 1,
@@ -400,11 +398,5 @@ function BattleLoot({ r, heroName }: { r: Reward; heroName: string }) {
         </Popover.Content></Popover.Portal>
       </Popover.Root>
     </li>)}</ul> : <p>Нет добычи</p>}
-    {!!r.gearXp?.length && <><h3 className="battle-gear-xp-title">Опыт экипировки</h3><ul className="battle-reward-grid">{r.gearXp.map(({ base, amount }) => <li key={base}>
-      <Popover.Root>
-        <Popover.Trigger className="battle-reward-tile battle-gear-xp" type="button" aria-label={`${baseOf(base).name}: +${amount} опыта`}><LootArt base={base} /><b>+{amount}</b></Popover.Trigger>
-        <Popover.Portal><Popover.Content className="battle-reward-tip" sideOffset={5} collisionPadding={10} onOpenAutoFocus={(event) => event.preventDefault()}>{baseOf(base).name} · +{amount} опыта</Popover.Content></Popover.Portal>
-      </Popover.Root>
-    </li>)}</ul></>}
   </section>;
 }

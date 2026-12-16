@@ -70,7 +70,7 @@ test('Реликвии: выпадение без цели поиска, ред�
 
 test('Реликвии: сборка, личные осколки, монеты, звёзды и сохранения', () => {
   const { RELICS, relicCost, relicProgress, upgradeRelic, grantRelicDrop, relicBonuses, relicLevelCap, RESONANCES, resonanceProgress } = relicModule;
-  const p = newProfile(); p.dust = 500; p.coins = 1000;
+  const p = newProfile(); p.coins = 1000;
   const r = RELICS[0];
   assert.match(upgradeRelic(p, r.id), /осколков/);
   assert.deepEqual(relicBonuses(p), {});
@@ -84,7 +84,6 @@ test('Реликвии: сборка, личные осколки, монеты,
   const beforeCoins = p.coins;
   assert.equal(upgradeRelic(p, r.id), null);
   assert.equal(p.coins, beforeCoins - cost.coins);
-  assert.equal(p.dust, 500);
   const starCost = relicCost(r, relicProgress(p, r.id), 'star');
   assert.equal(upgradeRelic(p, r.id, 'star'), null);
   assert.deepEqual(relicProgress(p, r.id), { shards: 30 - starCost.shards - cost.shards, level: 1, stars: 1 });
@@ -124,9 +123,10 @@ test('Реликвии: добыча сохраняется только при 
   const total = game.finishFloor(p, boss, 1, 'marksman', 3);
   assert.equal(total.relicDrops[0].amount, amount);
   const granted = complete ? { level: 0, stars: 0, shards: 0 } : { level: -1, stars: 0, shards: amount };
-  assert.deepEqual(relicProgress(p, id), granted);
+  const progress = relicProgress(p, id);
+  assert.deepEqual({ level: progress.level, stars: progress.stars, shards: progress.shards }, granted);
   assert.equal(game.finishFloor(p, boss, 1, 'marksman', 3), null);
-  assert.deepEqual(relicProgress(p, id), granted);
+  assert.deepEqual(relicProgress(p, id), progress);
 });
 
 test('Подсказки показывают суммарный бонус с учётом знака и дробной части', () => {
@@ -135,12 +135,12 @@ test('Подсказки показывают суммарный бонус с �
   assert.equal(game.talentBonus('reach', 7), '+0,56 клетки дальности');
 });
 
-test('Три редких сапога превращаются в одни эпические без потери улучшений основы', () => {
+test('Три редких нагрудника превращаются в одни эпические без потери улучшений основы', () => {
   const p = newProfile();
-  const make = (base = 'golden_chestplate', q = 2) => ({ id: `i${p.nextId++}`, base, q, props: ['armor'], sharp: 0, temper: 0, dust: 0 });
-  const armor = { ...make(), sharp: 3 };
+  const make = (base = 'golden_chestplate', q = 2) => ({ id: `i${p.nextId++}`, base, q, props: ['armor'] });
+  const armor = make();
   p.gearProgress = { [armor.base]: { level: 2, xp: 120 } };
-  const copy = make(), other = make(), upgraded = { ...make(), sharp: 1 }, different = make('vest_of_dexterity'), lower = make('golden_chestplate', 1);
+  const copy = make(), other = make(), upgraded = { ...make(), crafted: true }, different = make('vest_of_dexterity'), lower = make('golden_chestplate', 1);
   p.items.push(armor, copy, other, upgraded, different, lower);
   const before = JSON.stringify(p);
   for (const ids of [[copy.id, copy.id], [copy.id, upgraded.id], [copy.id, different.id], [copy.id, lower.id], [copy.id, 'missing']]) {
@@ -155,7 +155,6 @@ test('Три редких сапога превращаются в одни эп
   const { item } = game.fuseItem(p, armor.id, [copy.id, other.id]);
   assert.equal(item.base, 'golden_chestplate');
   assert.equal(item.q, 3);
-  assert.equal(item.sharp, 3);
   assert.equal(game.gearProgress(p, item.base).level, 2);
   assert.equal(item.props[0], 'armor');
   assert.ok(item.cond && game.EPICS[item.epic]);
@@ -166,29 +165,28 @@ test('Три редких сапога превращаются в одни эп
   assert.match(game.fuseItem(p, armor.id, [copy.id, other.id]).error, /максимальная/);
 });
 
-test('Сумка группирует одинаковый тип внутри редкости до сортировки по заточке', () => {
+test('Сумка группирует одинаковый тип внутри редкости', () => {
   const items = [
-    { base: 'vest_of_dexterity', q: 2, sharp: 0 }, { base: 'bear_ring', q: 2, sharp: 2 },
-    { base: 'vest_of_dexterity', q: 2, sharp: 4 }, { base: 'bear_ring', q: 3, sharp: 0 },
+    { base: 'vest_of_dexterity', q: 2 }, { base: 'bear_ring', q: 2 },
+    { base: 'vest_of_dexterity', q: 2 }, { base: 'bear_ring', q: 3 },
   ];
-  assert.deepEqual(items.sort(game.compareGearByRarity).map(({ base, q, sharp }) => [base, q, sharp]), [
-    ['bear_ring', 3, 0], ['bear_ring', 2, 2], ['vest_of_dexterity', 2, 4], ['vest_of_dexterity', 2, 0],
+  assert.deepEqual(items.sort(game.compareGearByRarity).map(({ base, q }) => [base, q]), [
+    ['bear_ring', 3], ['bear_ring', 2], ['vest_of_dexterity', 2], ['vest_of_dexterity', 2],
   ]);
 });
 
 test('Счётчик учитывает непересекающиеся тройки и пересчитывается после объединения', () => {
   const p = newProfile();
-  const add = (base, q, sharp = 0, crafted = false) => {
-    const item = { id: `i${p.nextId++}`, base, q, sharp, crafted, temper: 0, props: [], dust: 0 };
+  const add = (base, q, crafted = false) => {
+    const item = { id: `i${p.nextId++}`, base, q, crafted, props: [] };
     p.items.push(item);
     return item;
   };
   const equipped = add('vest_of_dexterity', 2);
   p.equip.armor = equipped.id;
   for (let i = 0; i < 4; i++) add('vest_of_dexterity', 2);
-  add('vest_of_dexterity', 2, 2);
-  const main = add('vest_of_dexterity', 2, 3);
-  add('vest_of_dexterity', 2, 0, true);
+  const main = add('vest_of_dexterity', 2, true);
+  add('vest_of_dexterity', 2);
   for (let i = 0; i < 3; i++) add('bear_ring', 15);
   for (let i = 0; i < 3; i++) add('bear_ring', 2);
   const recipes = () => game.fusionRecipes(p.items.filter((item) => !game.isEquipped(p, item.id)));
@@ -201,14 +199,14 @@ test('Счётчик учитывает непересекающиеся тро�
 
 test('Массовое объединение тратит только готовые тройки, сохраняет улучшения и не запускает цепочку', () => {
   const p = newProfile();
-  const add = (base, q, sharp = 0) => {
-    const item = { id: `i${p.nextId++}`, base, q, sharp, temper: 0, props: [], dust: 0 };
+  const add = (base, q, crafted = false) => {
+    const item = { id: `i${p.nextId++}`, base, q, crafted, props: [] };
     p.items.push(item);
     return item;
   };
   const equipped = add('vest_of_dexterity', 2);
   p.equip.armor = equipped.id;
-  const upgraded = add('vest_of_dexterity', 2, 3);
+  const upgraded = add('vest_of_dexterity', 2, true);
   for (let i = 0; i < 5; i++) add('vest_of_dexterity', 2);
   const next = add('vest_of_dexterity', 3);
   for (let i = 0; i < 3; i++) add('bear_ring', 1);
@@ -219,7 +217,7 @@ test('Массовое объединение тратит только гото
   assert.equal(equipped.q, 2);
   assert.equal(p.equip.armor, equipped.id);
   assert.equal(upgraded.q, 3);
-  assert.equal(upgraded.sharp, 3);
+  assert.equal(upgraded.crafted, true);
   assert.equal(next.q, 3);
   assert.equal(p.items.filter(({ base, q }) => base === 'vest_of_dexterity' && q === 3).length, 3);
   assert.equal(p.items.filter(({ base, q }) => base === 'bear_ring' && q === 2).length, 1);
@@ -397,32 +395,17 @@ test('Мастерство ограничено порогом текущего 
   assert.equal(roster.awardHeroMastery(p, 'marksman', 'boss', 10), 0);
 });
 
-test('На 10-м этаже поздние ранги, закалка и заточка закрыты без списания', () => {
+test('На 10-м этаже поздние ранги книг закрыты без списания', () => {
   const p = newProfile();
-  Object.assign(p, { maxHorizon: 10, coins: 5000, pages: 200, ore: 100, scrolls: 20, dust: 50 });
-  const it = p.items.find((i) => i.id === p.equip.weapon);
-  it.temper = 2; it.sharp = 6; p.books.mark.rank = 3;
+  Object.assign(p, { maxHorizon: 10, coins: 5000, pages: 200 });
+  p.books.mark.rank = 3;
   const before = JSON.stringify(p);
   assert.match(game.bookUpgrade(p, 'mark'), /13/);
-  assert.match(game.upgradeGear(p, it.base), /опыта/);
-  assert.match(game.sharpen(p, it.id, false).err, /12/);
-  assert.match(game.buySeal(p), /22/);
   assert.equal(JSON.stringify(p), before);
-  p.books.mark.rank = 5; p.books.mark.notches = 2; it.sharp = 9; it.temper = 5;
+  p.books.mark.rank = 5; p.books.mark.notches = 2;
   const q = restore(p);
   assert.deepEqual(q.books.mark, p.books.mark);
-  assert.equal(q.items.find((i) => i.id === it.id).sharp, 9);
-  assert.equal(game.gearProgress(q, it.base).level, 5);
   assert.match(game.notch(q, 'mark'), /42/);
-});
-
-test('Печать защищает только рискованную заточку и не тратится на гарантии', () => {
-  const p = newProfile(); Object.assign(p, { maxHorizon: 31, coins: 5000, scrolls: 20, seals: 1 });
-  const it = p.items.find((i) => i.id === p.equip.weapon); it.sharp = 9;
-  assert.equal(game.sharpInfo(p, it).floor, 31);
-  p.sharpFails[`${it.id}:10`] = 4;
-  assert.equal(game.sharpen(p, it.id, true).ok, true);
-  assert.equal(it.sharp, 10); assert.equal(p.seals, 1);
 });
 
 test('Выбор усилений детерминирован, предлагает атаку и защиту и не повторяет взятое', () => {
@@ -658,25 +641,6 @@ test('Начать заново удаляет героев, их осколки
   assert.equal(heroOpen(saved, 'warden'), false);
 });
 
-test('Групповой разбор проверяет весь выбор и независимо бросает пыль для каждой вещи', () => {
-  const totals = new Set();
-  for (let seed = 0; seed < 64; seed++) {
-    const p = newProfile(); p.rng = seed;
-    const [bow, armor] = p.items;
-    p.items.push({ ...bow, id: 'spare1' }, { ...armor, id: 'spare2' });
-    const before = JSON.stringify(p);
-    assert.ok(game.disassemble(p, [bow.id, 'spare1']).error);
-    assert.ok(game.disassemble(p, ['missing', 'spare1']).error);
-    assert.equal(JSON.stringify(p), before);
-    const result = game.disassemble(p, ['spare1', 'spare2', 'spare1']);
-    assert.equal(result.count, 2);
-    assert.equal(p.dust, result.dust);
-    assert.deepEqual(p.items.map((i) => i.id), [bow.id, armor.id]);
-    totals.add(result.dust);
-  }
-  assert.deepEqual([...totals].sort(), [0, 1, 2]);
-});
-
 test('Редкие герои дают реальные преимущества и не подменяют героя сохранённого забега', () => {
   const p = restore(newProfile());
   const [base, tank, scout, boss] = HERO_IDS.map((id) => game.heroStats(p, { ...STARTER, id }));
@@ -797,18 +761,16 @@ test('Развилка сохраняет прежние версии и бро�
     assert.equal(makeRoom(3, h).challengeVersion, undefined);
   }
   const p = newProfile(); p.rng = 4171; game.bindRng(p);
-  const results = [0, 0, 0, 0]; let scrolls = 0;
+  const results = [0, 0, 0, 0];
   for (let i = 0; i < 6000; i++) {
     const roll = rollRoom(p, 'elite', i % 2 ? 5 : 9, 6, 'salt', true);
     assert.equal(roll.challengeVersion, 2);
-    scrolls += roll.r.scrolls;
     assert.ok(!Object.hasOwn(roll.r, 'ore'));
     assert.equal(roll.r.coins, 20);
     assert.ok(roll.r.items.length <= 1);
     results[roll.r.items[0]?.q ?? 0]++;
     assert.equal(roll.vis.reduce((a, d) => a + d.coins, 0), roll.r.coins);
   }
-  assert.ok(scrolls / 6000 > .52 && scrolls / 6000 < .58);
   assert.ok(results[0] / 6000 > 0.67 && results[0] / 6000 < 0.73);
   assert.equal(results[1], 0);
   assert.ok(results[2] / 6000 > 0.24 && results[2] / 6000 < 0.30);
@@ -887,35 +849,58 @@ test('Опыт идёт только видам из сохранённого к
   p.equip.weapon = 'other';
   p.run = { h: 1, node: 9, route: 'standard', roll: boss, total: emptyReward(), gearBases: [base, base] };
   const q = restore(p);
-  assert.deepEqual(game.finishFloor(q, q.run.roll, 1, q.activeHero, 1).gearXp, [{ base, amount: 20 }]);
+  const loot = game.finishFloor(q, q.run.roll, 1, q.activeHero, 1);
+  assert.ok(loot && !Object.hasOwn(loot, 'gearXp'));
   assert.equal(game.gearProgress(q, other).xp, 0);
   assert.equal(game.finishFloor(q, boss, 1, q.activeHero, 1), null);
-  assert.equal(game.gearProgress(q, base).xp, 20);
-  assert.equal(game.gearClearXp(99, 'epic'), 75);
+  assert.equal(game.gearProgress(q, base).xp, 4);
+  assert.equal(game.gearClearXp(99, 'epic'), 10);
   assert.ok(!Object.hasOwn(boss.r, 'ore'));
 });
 
 test('Миграция один раз компенсирует материалы и сохраняет страницы, вещи и ожидающую награду', () => {
-  const p = newProfile(); p.pages = 8;
+  const p = newProfile(); p.pages = 8; p.rng = 123;
+  delete p.gearProgressVersion;
+  p.gearProgress = { [p.items[0].base]: { level: 2, xp: 120 } };
   p.items[0].epic = 'guard'; p.items[0].cond = true;
   const item = { ...p.items[0] };
+  Object.assign(p.items[0], { sharp: 3, dust: 12 });
   const pending = rollRoom(p, 'boss', 1, 9, 'salt');
-  pending.r = { ...emptyReward(), ore: 4, pages: 1, horns: 1 };
-  pending.vis = [{ coins: 0, ore: 4, xp: 75, extra: 'mat' }];
-  Object.assign(p, { ore: 2, dust: 1, horns: 1, leaves: 2, tongues: 3, blueprints: ['salt'], notices: [{ key: 'blueprint:salt' }],
-    run: { route: 'ricochet', roll: pending, total: { ...emptyReward(), horns: 2 } } });
+  pending.r = { ...emptyReward(), ore: 4, pages: 1, horns: 1, dust: 2, scrolls: 1 };
+  pending.vis = [{ coins: 0, ore: 4, xp: 75, extra: 'mat' }, { xp: 0, coins: 0, extra: 'page' }];
+  const deferred = rollRoom(p, 'normal', 1, 1, 'salt');
+  deferred.r = { ...emptyReward(), dust: 1, seals: 1 };
+  Object.assign(p, { ore: 2, dust: 1, scrolls: 2, seals: 1, horns: 1, leaves: 2, tongues: 3, blueprints: ['salt'], notices: [{ key: 'blueprint:salt' }],
+    run: { route: 'ricochet', roll: pending, pending: [{ node: 1, roll: deferred }], total: { ...emptyReward(), horns: 2, dust: 4 } } });
   const q = restore(p);
-  assert.deepEqual([q.coins, q.dust, q.pages], [260, 13, 8]);
+  assert.deepEqual([q.coins, q.pages], [575, 8]);
   assert.deepEqual(q.items[0], item);
   assert.deepEqual(q.notices, []);
   assert.ok(!('horns' in q) && !('blueprints' in q));
-  assert.deepEqual([q.run.roll.r.coins, q.run.roll.r.dust, q.run.roll.r.pages], [120, 4, 1]);
-  assert.equal(q.run.roll.vis[0].extra, 'dust');
-  assert.deepEqual([q.run.total.coins, q.run.total.dust], [80, 4]);
+  assert.deepEqual([q.run.roll.r.coins, q.run.roll.r.pages], [200, 1]);
+  assert.equal(q.run.roll.vis[0].extra, undefined);
+  assert.equal(q.run.roll.vis[1].extra, 'page');
+  assert.equal(q.run.pending[0].roll.r.coins, 155);
+  assert.deepEqual(game.gearProgress(q, item.base), { level: 12, xp: 252 });
+  for (const obj of [q, q.run.roll.r, q.run.pending[0].roll.r, q.run.total])
+    for (const key of ['dust', 'scrolls', 'seals', 'ore']) assert.ok(!Object.hasOwn(obj, key));
+  let raw = JSON.stringify(p);
+  const storage = globalThis.localStorage;
+  globalThis.localStorage = { getItem: () => raw, setItem: (_, value) => { raw = value; } };
+  try {
+    const loaded = game.loadProfile();
+    assert.deepEqual(loaded, q);
+    game.saveProfile(loaded);
+    assert.deepEqual(game.loadProfile(), loaded);
+  } finally {
+    if (storage === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = storage;
+  }
+  assert.deepEqual(q.run.total.coins, 120);
   assert.deepEqual(restore(q), q);
   commitRoom(q, q.run.roll, q.activeHero);
   commitRoom(q, q.run.roll, q.activeHero);
-  assert.deepEqual([q.coins, q.dust, q.pages], [380, 17, 9]);
+  assert.deepEqual([q.coins, q.pages], [775, 9]);
 });
 
 test('Боссы не выдают легендарные вещи на любом этаже и сложности', () => {
@@ -925,7 +910,7 @@ test('Боссы не выдают легендарные вещи на любо
       const expected = game.floorLoot(depth, route).boss;
       for (let i = 0; i < 150; i++) {
         const { r, vis } = rollRoom(p, 'boss', 1, 9, biome, false, depth, route);
-        for (const key of ['dust']) assert.ok(Math.abs(r[key] - expected[key]) < 1);
+        assert.ok(Math.abs(r.coins - expected.coins) < 1);
         assert.ok(r.items.length >= 1 && r.items.length <= 2);
         assert.ok(r.items.every((item) => item.q <= 3));
         assert.ok(vis[0].item <= 3);
@@ -967,20 +952,38 @@ test('Добыча содержит пять типов снаряжения б�
   assert.deepEqual([...slots].sort(), [...game.SLOTS].sort());
 });
 
-test('Улучшение тратит только монеты, а опыт и уровень общие для всех редкостей', () => {
+test('100 уровней, +1% к базовой атаке за уровень и общий опыт для всех редкостей', () => {
   const p = newProfile(); const item = p.items[0];
-  Object.assign(p, { coins: 2000, dust: 35, scrolls: 0, maxHorizon: 21 });
-  p.gearProgress = { [item.base]: { level: 2, xp: 269 } };
+  const upgrades = game.GEAR_UPGRADES;
+  assert.equal(upgrades.length, 100);
+  upgrades.forEach(({ xp, coins }, i) => {
+    assert.equal(xp, (i + 1) * (i + 10));
+    assert.equal(coins, 70 + 7 * i + Math.floor(i * i / 20));
+  });
+  const fastest = Math.max(...['standard', 'heroic', 'epic'].flatMap((route) =>
+    Array.from({ length: 99 }, (_, i) => game.gearClearXp(i + 1, route))));
+  const clears = Math.ceil(upgrades.at(-1).xp / fastest);
+  assert.equal(clears, 1090);
+  assert.equal(clears * 3 / 60, 54.5);
+  const baseline = game.heroStats(p).dmg;
+  p.gearProgress = { [item.base]: { level: 0, xp: 9 } };
+  p.coins = 69;
   assert.match(game.upgradeGear(p, item.base), /опыта/);
-  assert.equal(p.coins, 2000);
-  p.gearProgress[item.base].xp = 270;
-  assert.ok(game.buySeal(p));
-  assert.equal(game.buyScroll(p), null); p.maxHorizon = 22;
-  assert.equal(game.buySeal(p), null);
+  p.gearProgress[item.base].xp = 10;
+  assert.match(game.upgradeGear(p, item.base), /монет/);
+  assert.equal(p.coins, 69);
+  p.coins = 70;
   assert.equal(game.upgradeGear(p, item.base), null);
+  assert.equal(p.coins, 0);
+  assert.ok(Math.abs(game.heroStats(p).dmg / baseline - 1.01) < 1e-9);
   p.items.push({ ...item, id: 'rare-copy', q: 3 });
-  assert.deepEqual(game.gearProgress(restore(p), p.items.at(-1).base), { level: 3, xp: 270 });
-  assert.deepEqual([p.coins, p.dust, p.scrolls, p.seals], [950, 15, 1, 1]);
+  assert.deepEqual(game.gearProgress(restore(p), p.items.at(-1).base), { level: 1, xp: 10 });
+  Object.assign(p.gearProgress[item.base], { level: 99, xp: 10900 });
+  p.coins = upgrades.at(-1).coins;
+  assert.equal(game.upgradeGear(p, item.base), null);
+  assert.deepEqual(game.gearProgress(restore(p), item.base), { level: 100, xp: 10900 });
+  assert.match(game.upgradeGear(p, item.base), /максим/i);
+  assert.equal(p.coins, 0);
 });
 
 test('Фланговая волна ограничена пятью активными врагами, старые комнаты воспроизводятся', () => {
@@ -1169,7 +1172,7 @@ test('Старое сохранение сохраняет обычные эта
   assert.equal(game.routeUnlocked(p, 'epic', 17), false);
 });
 
-test('Награды босса возрастают, шансы свитка и трофея учитывают сложность', () => {
+test('Награды босса возрастают со сложностью', () => {
   const routes = ['standard', 'heroic', 'epic'];
   const p = newProfile();
   p.flags.firstBook = true;
@@ -1178,12 +1181,10 @@ test('Награды босса возрастают, шансы свитка и
     const rolls = routes.map((route) => rollRoom(p, 'boss', 1, 9, game.biomeOf(depth), false, depth, route));
     routes.forEach((route, i) => {
       const expected = game.floorLoot(depth, route).boss;
-      for (const key of ['coins', 'dust']) assert.ok(Math.abs(rolls[i].r[key] - expected[key]) < 1);
+      for (const key of ['coins']) assert.ok(Math.abs(rolls[i].r[key] - expected[key]) < 1);
       if (i > 0) assert.ok(rolls[i].r.coins > rolls[i - 1].r.coins);
     });
     assert.deepEqual(rolls.map(({ r }) => r.xp), [75, 100, 130]);
-    assert.ok(game.bossScrollChance(depth, 'epic') > game.bossScrollChance(depth, 'heroic'));
-    assert.ok(game.bossScrollChance(depth, 'heroic') > game.bossScrollChance(depth));
   }
 });
 
@@ -1273,7 +1274,7 @@ test('Оружейный каталог: восемь баз, исходные �
     assert.equal(game.baseOf(id).period, .75 / WEAPONS[id].rate);
     const item = { id: 'weapon', base: id, q: 3, props: ['crit', 'range'], temper: 2, sharp: 4, dust: 0 };
     p.items.push(item);
-    p.maxHorizon = 40; p.dust = 1000;
+    p.maxHorizon = 40; delete p.gearProgressVersion;
     p.specialStones = 380;
     const requirements = [[3, 2, true, 0], [6, 2, true, 0], [4, 1, false, 0], [7, 1, true, 0], [7, 1, false, 0], [7, 1, false, 0], [8, 1, true, 10], [8, 1, false, 20], [8, 1, false, 50], [8, 1, true, 100], [8, 1, true, 200]];
     for (const [i, q] of WEAPON_TIERS.slice(4).entries()) {
@@ -1302,7 +1303,6 @@ test('Оружейный каталог: восемь баз, исходные �
       p.items = p.items.filter(({ id }) => id !== wrong.id);
     }
     assert.equal(p.specialStones, 0);
-    assert.equal(p.dust, 1000);
     p.equip.weapon = item.id;
     assert.equal(game.nextItemQuality(item), undefined);
     const expected = 1.05 ** 2 * (1 + WEAPONS[id].titan) * 1.10 ** 2 * (id === 'demon' ? 1.18 : 1);
@@ -1310,7 +1310,7 @@ test('Оружейный каталог: восемь баз, исходные �
     const restored = importProfile(JSON.stringify(p));
     assert.equal(game.heroStats(restored).weapon, id);
     assert.equal(game.heroStats(restored).weaponRank, 14);
-    assert.deepEqual([item.sharp, game.gearProgress(restored, item.base).level, item.props, item.set], [4, 2, ['crit', 'range'], undefined]);
+    assert.deepEqual([item.sharp, game.gearProgress(restored, item.base).level, item.props, item.set], [4, 14, ['crit', 'range'], undefined]);
   }
   assert.equal(game.nextItemQuality({ base: 'golden_chestplate', q: 3 }), 6);
   assert.equal(game.nextItemQuality({ base: 'bow', named: 'trophy', q: 4 }), 5);
@@ -1342,6 +1342,7 @@ test('Сохранение переносит старые вещи, слоты 
   const p = newProfile();
   p.maxHorizon = 12;
   p.equip = { weapon: p.items[0].id, armor: p.items[1].id, boots: 'boots-old', amulet: 'amulet-old', ring: 'ring-old' };
+  delete p.gearProgressVersion;
   Object.assign(p.items[1], { base: 'jacket', set: 'hunter', q: 3, sharp: 3, temper: 1, cond: true, epic: 'toll' });
   for (const base of ['boots', 'amulet', 'ring']) p.items.push({ ...p.items[1], id: `${base}-old`, base, sharp: 0 });
   const reward = { ...emptyReward(), items: [{ ...p.items[2], id: 'reward' }] };
@@ -1352,7 +1353,7 @@ test('Сохранение переносит старые вещи, слоты 
   assert.equal(saved.equip.ring2, null);
   assert.equal(saved.equip.boots, undefined);
   assert.deepEqual(saved.items.slice(1).map(({ base }) => base), ['golden_chestplate', 'shield_bracelet', 'iron_locket', 'bear_ring']);
-  assert.deepEqual([saved.items[1].sharp, game.gearProgress(saved, saved.items[1].base).level, saved.items[1].epic], [3, 1, 'toll']);
+  assert.deepEqual([saved.items[1].sharp, game.gearProgress(saved, saved.items[1].base).level, saved.items[1].epic], [undefined, 9, 'toll']);
   for (const item of [...saved.items, saved.run.roll.r.items[0], saved.run.total.items[0], saved.run.pending[0].roll.r.items[0]]) assert.equal(item.set, undefined);
   assert.equal(saved.run.pending[0].roll.r.items[0].base, 'shield_bracelet');
 });
@@ -1402,7 +1403,7 @@ test('Добыча плавно растёт на этажах 1–99 на вс�
         assert.ok(weights[2] + weights[3] > before[2] + before[3]);
         assert.ok(weights[3] > before[3]);
       }
-      assert.ok(now.boss.coins > prev.boss.coins && now.boss.dust > prev.boss.dust);
+      assert.ok(now.boss.coins > prev.boss.coins);
       assert.ok(now.boss.extraGearChance > prev.boss.extraGearChance);
     }
   }
@@ -1413,14 +1414,14 @@ test('Средняя добыча босса соответствует пред
     const p = newProfile(); p.rng = 4242; p.flags.firstBook = true; game.bindRng(p);
     const expected = game.floorLoot(depth).boss;
     const n = 3000;
-    const total = { coins: 0, dust: 0, scrolls: 0, gear: 0, epics: 0 };
+    const total = { coins: 0, gear: 0, epics: 0 };
     for (let i = 0; i < n; i++) {
       const { r } = rollRoom(p, 'boss', 1, 9, game.biomeOf(depth), false, depth);
-      total.coins += r.coins; total.dust += r.dust; total.scrolls += r.scrolls;
+      total.coins += r.coins;
       total.gear += r.items.filter((item) => !item.named).length;
       total.epics += r.items.filter((item) => item.q === 3).length;
     }
-    for (const [sum, mean] of [[total.coins, expected.coins], [total.dust, expected.dust], [total.scrolls, expected.scrollChance], [total.gear, 1 + expected.extraGearChance], [total.epics, (1 + expected.extraGearChance) * game.gearQualityWeights('boss', depth)[3] / 100]]) {
+    for (const [sum, mean] of [[total.coins, expected.coins], [total.gear, 1 + expected.extraGearChance], [total.epics, (1 + expected.extraGearChance) * game.gearQualityWeights('boss', depth)[3] / 100]]) {
       assert.ok(Math.abs(sum / n - mean) < .05, `Этаж ${depth}: ${sum / n} вместо ${mean}`);
     }
   }

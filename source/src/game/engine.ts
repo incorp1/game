@@ -21,7 +21,7 @@ function loadRoomSprites(spec: RoomSpec, hero: HeroBuild) {
   loadSprite('arena', './assets/spr/salt-arena.webp');
   loadSprite(hero.id, `./assets/spr/${hero.id}-battle.webp`);
   for (const wave of spec.waves) for (const enemy of wave) loadSprite(enemy.type, `./assets/spr/${enemy.type}.png`);
-  for (const icon of ['coin', 'scroll', 'page', 'horn', 'livepage', 'tongue']) loadSprite(`i_${icon}`, `./assets/ui/${icon}.png`);
+  for (const icon of ['coin', 'page', 'horn', 'livepage', 'tongue']) loadSprite(`i_${icon}`, `./assets/ui/${icon}.png`);
 }
 const ok = (i?: HTMLImageElement) => !!i && i.complete && i.naturalWidth > 0;
 interface Pickup { x: number; y: number; vx: number; vy: number; kind: string; q?: number; age: number; got?: boolean }
@@ -1118,7 +1118,7 @@ export class Engine {
       this.drops.push({ x: e.x, y: e.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, kind, q, age: 0 });
     };
     if (d.item !== undefined) burst('item', d.item);
-    if (d.extra) burst(d.extra === 'mat' ? 'dust' : d.extra);
+    if (d.extra) burst(d.extra);
     if (d.coins) this.addFx(e.x, e.y - 0.1, `+${d.coins}`, '#f2ce93', 'coin');
     const relic = d.relic && RELIC_BY_ID.get(d.relic.id);
     if (relic && d.relic) this.addFx(e.x, e.y - 1.85, d.relic.complete ? '◇ Реликвия!' : `◇ Осколки ×${d.relic.amount}`, RELIC_RARITIES[relic.tier].color);
