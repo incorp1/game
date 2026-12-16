@@ -22,6 +22,24 @@ try {
 } finally { rmSync(out, { recursive: true, force: true }); }
 const { newProfile, importProfile, rollRoom, commitRoom, emptyReward, mergeReward } = game;
 
+test('Проекция боя сохраняет направление джойстика и помещает комнату в холст', async () => {
+  const view = await import('../src/game/battle-view.ts');
+  for (const height of [480, 540, 660]) {
+    const camera = view.battleView(360, height);
+    for (const [x, y] of [[0, 0], [360, 0], [360, height], [0, height]]) {
+      assert.ok(camera.x(x, y) >= 11 && camera.x(x, y) <= 349);
+      assert.ok(camera.y(x, y) >= 35 && camera.y(x, y) <= height - 35);
+    }
+    for (const [dx, dy] of [[1, 0], [0, 1], [-1, -1]]) {
+      const world = view.screenToBattle(dx, dy);
+      const x = camera.x(world.x, world.y) - camera.x(0, 0);
+      const y = camera.y(world.x, world.y) - camera.y(0, 0);
+      assert.ok(Math.abs(x * dy - y * dx) < 1e-9);
+      assert.ok(x * dx + y * dy > 0);
+    }
+  }
+});
+
 test('Карточка героев показывает реальные пределы прокачки и эффекты специализаций', () => {
   const p = newProfile();
   const before = JSON.stringify(p);
