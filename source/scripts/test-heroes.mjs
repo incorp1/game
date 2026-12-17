@@ -117,10 +117,10 @@ test('Карточка героев показывает реальные пре
     assert.equal(max.move, start.move);
   }
   assert.equal(JSON.stringify(p), before);
-  assert.match(roster.heroSpecEffect(roster.STARTER, 'tempo'), /каждые 3 вместо 5/);
+  assert.match(roster.heroSpecEffect(roster.STARTER, 'tempo'), /Темп стрельбы/);
   const tempo = new roster.HeroAbility({ ...roster.STARTER, rank: roster.SPEC_RANK, spec: 'tempo' });
-  assert.deepEqual([tempo.volley(), tempo.volley(), tempo.volley()], [0, 0, 37]);
-  assert.match(roster.heroSpecEffect(roster.heroBuild(p, 'urasil'), 'power'), /Не меняет/);
+  assert.deepEqual([tempo.volley(), tempo.volley(), tempo.volley()], [0, 0, 0]);
+  assert.match(roster.heroSpecEffect(roster.heroBuild(p, 'urasil'), 'power'), /Атака/);
 });
 
 test('Сундук экипировки: оплата, граничные шансы, камни и гарантия', () => {
@@ -697,9 +697,20 @@ test('Боевая роль и улучшение уровня влияют на
   const gugu = new roster.HeroAbility({id:'gugu',rank:1,spec:null});
   assert.deepEqual(Array.from({length:4}, () => gugu.defend()), [100,100,100,0]);
   const arthur = new roster.HeroAbility({id:'kingarthur',rank:1,spec:null});
-  assert.equal(arthur.defend(),0); arthur.walk(3); assert.equal(arthur.defend(),30);
+  assert.equal(arthur.defend(),0); for(let i=0;i<5;i++){arthur.walk(.4);arthur.tick(.25);} assert.equal(arthur.defend(),30);
   const sylvan = new roster.HeroAbility({id:'sylvan',rank:1,spec:null});
-  assert.deepEqual(Array.from({length:4}, () => sylvan.element()), ['poisonArrow','ember','frostArrow','boltArrow']);
+  const random = Math.random;
+  try {
+    for (const [i, element] of ['poisonArrow','ember','frostArrow','boltArrow'].entries()) {
+      Math.random = () => i/4;
+      assert.equal(sylvan.element(), element);
+    }
+  } finally { Math.random = random; }
+  const helix = new roster.HeroAbility({id:'helix',rank:1,spec:null});
+  assert.equal(helix.power(.5,1,'bow'),1.6);
+  const elaine = new roster.HeroAbility({id:'elaine',rank:1,spec:null});
+  elaine.tick(15); assert.equal(elaine.defend(),100);
+  elaine.tick(2); assert.equal(elaine.defend(),0);
   const ryan = new roster.HeroAbility({id:'ryan',rank:1,spec:null});
   assert.ok(ryan.revive()); ryan.reset(); assert.equal(ryan.revive(),false);
 });

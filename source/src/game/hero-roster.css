@@ -109,3 +109,22 @@
 .hero-stat-stage > div span { display: flex; align-items: center; gap: 3px; white-space: nowrap; color: #f2d6a2; font-size: 11px; }
 .hero-stat-stage svg, .hero-stat-skill svg { flex: none; }
 .hero-stat-stage p { margin-top: 1px; }
+
+.hr .hero-stage { min-height: 0; grid-template-columns: minmax(88px,34%) 1fr; align-items:center; padding:8px; gap:10px; border:0; background:radial-gradient(ellipse at 16% 40%,#584532,#25242a 48%,#1b1c21); }
+.hr .hero-stage-art { padding:0; align-content:center; gap:4px; }
+.hr .hero-stage-skill { padding:0; margin:0; border:0; background:none; min-width:0; }
+.hr .hero-stage-skill h3 { font-size:18px; color:#ffdfaa; }
+.hr .hero-stage-skill p,.hr .hr-level small,.hr .hr-hint { font-size:12px; line-height:1.35; color:#dfd9d1; }
+.hr .hero-stars { letter-spacing:0; line-height:1.3; }
+.hr .hr-stats { margin-top:5px; gap:8px; }
+.hr .hr-stats span { margin:0; font-size:10px; }
+.hr .hr-level { gap:6px; }
+.hr .hr-level button { flex:none; margin:0; padding:4px 9px; font-size:12px; }
+.hr .hr-panel { padding:7px 9px; }
+.hr .hr-thumb[aria-pressed=true] { border-color:#ffc776; box-shadow:inset 0 0 0 1px #ffc776; }
+.hr .hr-thumb img { height:clamp(48px,15vw,72px); }
+.hero-stat-sheet .hero-stat-scroll { padding:8px 10px; overflow-y:auto; min-height:0; }
+.hero-stat-sheet .hero-stat-stage p,.hero-stat-sheet .hero-stat-skill p { line-height:1.35; }
+.hero-stat-sheet .hero-stat-table th { font-size:11px; }
+.hero-stat-sheet .hero-stat-stage { padding:6px 2px; }
+.hero-stat-sheet [data-locked=true] { opacity:.9; }

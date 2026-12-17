@@ -691,7 +691,7 @@ export class Engine {
     this.aimEnemy = target;
     this.aimReady = target !== null && h.cd <= 0;
     if (h.still >= (this.stats.weapon === 'staff' ? (this.stats.weaponRank ?? 0) >= 13 ? .036 : (this.stats.weaponRank ?? 0) >= 7 ? .06 : .12 : .12) && h.cd <= 0 && target) {
-      this.fire(target); if (this.sound) sfx('shot'); h.cd = this.stats.period / (this.gearRank('invincible_bracelet') >= 15 && this.roomClock < 3.5 ? 1.21 : 1) * (this.gearRank('quickshot_bracelet') >= 0 && this.roomClock < (this.gearRank('quickshot_bracelet') >= 8 ? 3.5 : 1.5) ? .8 : 1) * (this.perks.has('string') ? 0.88 : 1) / ((this.perks.has('quick') ? 1.03 : 1) * this.weaponRate());
+      this.fire(target); if (this.sound) sfx('shot'); h.cd = this.stats.period / (this.ability.rate?.(h.hp/h.max) ?? 1) / (this.gearRank('invincible_bracelet') >= 15 && this.roomClock < 3.5 ? 1.21 : 1) * (this.gearRank('quickshot_bracelet') >= 0 && this.roomClock < (this.gearRank('quickshot_bracelet') >= 8 ? 3.5 : 1.5) ? .8 : 1) * (this.perks.has('string') ? 0.88 : 1) / ((this.perks.has('quick') ? 1.03 : 1) * this.weaponRate());
     }
 
     if (this.repeats?.length) retain(this.repeats, (shot) => {
@@ -998,6 +998,7 @@ export class Engine {
     const primary = a.ranged === 0 && a.hit.size === 1 && !a.banked;
     const bonus = primary ? (a.heroBonus || this.ability.hit(e.id)) : 0;
     let dmg = a.dmg * (1 + bonus / 100) * (this.perks.has('close') && a.dist < 3 ? 1.18 : 1);
+    if (this.ability?.build?.id === 'athena' && a.dist < 3) dmg *= 1.5;
     if (bonus) {
       const hero = HEROES[this.ability.build.id];
       this.addFx(e.x + 0.35, e.y - 1.25, hero.sigil, hero.color);
@@ -1057,7 +1058,11 @@ export class Engine {
     }
     if (primary && this.ability) {
       const element = this.ability.element?.();
-      if (element) this.applyArrowElements(e, a, new Set([element]), false);
+      if (element) {
+        const before = e.frostUntil ?? 0;
+        this.applyArrowElements(e, a, new Set([element]), false);
+        if (this.ability.build?.id === 'rolla' && !isBoss(e.type) && (e.frostUntil ?? 0) > before) e.frostUntil! += .35;
+      }
       const pulse = this.ability.pulse?.();
       if (pulse) {
         const color = HEROES[this.ability.build.id].color;

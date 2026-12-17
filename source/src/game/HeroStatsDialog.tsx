@@ -5,7 +5,7 @@ import type { Profile } from './model';
 import {
   HEROES, RARITIES, HERO_MAX_LEVEL, MAX_HERO_RANK, SPEC_RANK,
   ascensionRank, ascensionRecipe, heroAbilityScales, heroAbilityStrength, heroArt,
-  heroBase, heroBuild, heroEffect, heroProgress, heroSpecEffect, maxHeroBuild, type HeroId,
+  levelPreview, heroBase, heroBuild, heroEffect, heroProgress, heroSpecEffect, maxHeroBuild, type HeroId,
 } from './heroes';
 
 const number = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 3 });
@@ -68,7 +68,7 @@ export function HeroStatsDialog({ p, id, restoreFocus }: { p: Profile; id: HeroI
         <section aria-labelledby="hero-stat-growth-title">
           <h3 className="hero-stat-subtitle" id="hero-stat-growth-title">Развитие героя</h3>
           <ul className="hero-stat-stages">
-            <Stage name="Уровень" note={`${build.level ?? 1}/${HERO_MAX_LEVEL}`} locked={!open}>Повышает атаку и здоровье.</Stage>
+            <Stage name="Уровень" note={`${build.level ?? 1}/${HERO_MAX_LEVEL}`} locked={!open}>{levelPreview(build)}</Stage>
             <Stage name="Ранг" note={`${build.rank}/${MAX_HERO_RANK}`} locked={!open}>
               Повышает атаку.{heroAbilityScales(id) && <> Сила навыка от ранга: {multiplier(heroAbilityStrength({ ...build, spec: null, courage: 0 }))} → {multiplier(heroAbilityStrength({ ...full, courage: 0 }))}.</>}
             </Stage>
