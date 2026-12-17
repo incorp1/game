@@ -36,7 +36,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   const idleStick = useRef<HTMLDivElement>(null);
   const stickUi = useRef<HTMLDivElement>(null);
   const thumb = useRef<HTMLDivElement>(null);
-  const pointer = useRef<{ id: number; x: number; y: number; scale: number } | null>(null);
+  const pointer = useRef<{ id: number; x: number; y: number; scaleX: number; scaleY: number } | null>(null);
   const [roomName, setRoomName] = useState('');
   const junction = useRef(resume?.junction);
   const nodeRef = useRef(node);
@@ -62,13 +62,8 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
     const area = arena.current!;
     // Размер игрового мира фиксируется на весь поход. При изменении окна меняется только масштаб.
     setRows(COLS * area.clientHeight / Math.max(1, area.clientWidth));
-    const fit = () => {
-      cv.current!.style.width = `${Math.min(area.clientWidth, area.clientHeight * W / H)}px`;
-    };
-    fit();
-    const observer = new ResizeObserver(fit);
-    observer.observe(area);
-    return () => observer.disconnect();
+    cv.current!.width = W;
+    cv.current!.height = H;
   }, []);
   /** Снимок на границе комнаты: приёмы, здоровье и предопределённый дроп. */
   const snap = (n: number, cleared: boolean) => {
@@ -196,8 +191,9 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
     unlockAudio();
     if (eng.current?.hero.dead || pointer.current || ov.k !== 'none' || (ev.target as HTMLElement).closest('button')) return;
     const bounds = root.current!.getBoundingClientRect();
-    const x = ev.clientX, y = ev.clientY, scale = W / cv.current!.getBoundingClientRect().width;
-    pointer.current = { id: ev.pointerId, x, y, scale };
+    const x = ev.clientX, y = ev.clientY;
+    const rect = cv.current!.getBoundingClientRect();
+    pointer.current = { id: ev.pointerId, x, y, scaleX: W / Math.max(1, rect.width), scaleY: H / Math.max(1, rect.height) };
     try { root.current!.setPointerCapture(ev.pointerId); } catch { /* iOS */ }
     eng.current?.pointerDown(ev.pointerId, 0, 0);
     const ui = stickUi.current!;
@@ -209,7 +205,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
     const ptr = pointer.current;
     if (!ptr || ptr.id !== ev.pointerId) return;
     const dx = ev.clientX - ptr.x, dy = ev.clientY - ptr.y;
-    eng.current?.pointerMove(ev.pointerId, dx * ptr.scale, dy * ptr.scale);
+    eng.current?.pointerMove(ev.pointerId, dx * ptr.scaleX, dy * ptr.scaleY);
     const k = Math.min(1, 22 / (Math.hypot(dx, dy) || 1));
     thumb.current!.style.transform = `translate(calc(-50% + ${dx * k}px), calc(-50% + ${dy * k}px))`;
   };
@@ -263,8 +259,8 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
       <div className="mx-2 mb-0.5 h-1 shrink-0 overflow-hidden rounded bg-[#27232b]" style={{ visibility: hud.boss ? 'visible' : 'hidden' }}>
         {hud.boss && <div className="h-full bg-[#a8573f]" style={{ width: `${(hud.boss.hp / hud.boss.max) * 100}%` }} />}
       </div>
-      <div ref={arena} className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden">
-        <canvas ref={cv} className="battle-canvas block h-auto" />
+      <div ref={arena} className="relative min-h-0 flex-1 overflow-hidden">
+        <canvas ref={cv} className="battle-canvas absolute inset-0 block h-full w-full" />
       </div>
       {node === 1 && !training && p.stats.runs <= 1 && <div className="pointer-events-none absolute inset-x-0 bottom-3 text-center text-[11px] text-[#a59d92]">Тяни палец где угодно. Стой — стреляешь.</div>}
       <div ref={idleStick} hidden={ov.k !== 'none'} className="battle-stick battle-stick-idle" aria-hidden="true"><i /></div>

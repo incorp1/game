@@ -12,7 +12,7 @@ export const WEAPONS = {
   staff: { name: 'Посох следопыта', atk: 1, rate: 1.15, speed: 9, slug: 'Stalker_Staff', titan: .09, trait: 'Самонаводящиеся снаряды не проходят сквозь укрытия.' },
   spear: { name: 'Яркое копье', atk: 1.2, rate: .95, speed: 30, slug: 'Brightspear', titan: .09, trait: 'Быстрый энергетический луч проходит сквозь укрытия.' },
   scythe: { name: 'Коса смерти', atk: 1.45, rate: .85, speed: 11, slug: 'Death_Scythe', titan: .08, trait: 'Тяжёлые броски с высоким уроном и низким темпом.' },
-  demon: { name: 'Дождь из лезвий демонов', atk: 1.5, rate: .67, speed: 12, slug: 'Demon_Blade_Rain', titan: .11, trait: 'До 2,2 клетки: взмах ×1,85 вместо ×1,5 и защита от фронтальных столкновений.' },
+  demon: { name: 'Дождь из лезвий демонов', atk: 1.5, rate: .67, speed: 12, slug: 'Demon_Blade_Rain', titan: .11, trait: 'До 2,2 клетки: удар полукругом по всем врагам перед героем без укрытия; множитель ×1,85 вместо ×1,5 и защита от фронтальных столкновений.' },
   sword: { name: 'Старомодный меч', atk: 1.5, rate: .75, speed: 12, slug: 'Antiquated_Sword', titan: .12, trait: 'Вблизи: ×1,8 одной рукой, ×1,95 двумя. Через 0,9 с покоя двуручный хват расширяет взмах, но замедляет атаки. По крупным целям взмах сильнее.' },
 } as const;
 export type WeaponId = keyof typeof WEAPONS;
@@ -24,6 +24,13 @@ export function weaponPower(id: WeaponId, q: number) {
     (r >= 10 ? 1 + WEAPONS[id].titan : 1) * (r >= 11 ? 1.10 : 1) * (r >= 12 ? 1.10 : 1) * (id === 'demon' && r >= 3 ? 1.18 : 1);
 }
 export const weaponTempo = (id: WeaponId, q: number) => id === 'demon' && weaponRank(q) >= 2 ? .95 : 1;
+export const DEMON_MELEE_RADIUS = 2.2;
+export const DEMON_MELEE_HALF = Math.PI / 2;
+export function inDemonSweep(dx: number, dy: number, angle: number) {
+  return dx * dx + dy * dy <= DEMON_MELEE_RADIUS ** 2 + 1e-8 &&
+    dx * Math.cos(angle) + dy * Math.sin(angle) >= -1e-8;
+}
+
 export const CROSSBOW_CHARGE_TIME = .85;
 
 // Пустые M+2/T+3 на Wiki не задают конкретных чисел; у ряда оружий здесь сохранены местные усиления.

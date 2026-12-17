@@ -1,16 +1,17 @@
 // Камера смотрит вдоль оси комнаты: объём даёт высота объектов, а не поворот пола.
-const DEPTH = .84;
 const WALL = 12;
+const TOP = 23, BOTTOM = 11;
+const groundRatio = (height: number) => (height - TOP - BOTTOM) / height;
 
-export function screenToBattle(dx: number, dy: number) {
-  return { x: dx, y: dy / DEPTH };
+export function screenToBattle(dx: number, dy: number, height = 480) {
+  return { x: dx, y: dy * ((360 - WALL * 2) / 360) / groundRatio(height) };
 }
 
 export function battleView(width: number, height: number) {
-  const scale = Math.min((width - WALL * 2) / width, (height - 56) / (height * DEPTH));
-  const sy = scale * DEPTH;
-  const tx = (width - width * scale) / 2;
-  const ty = (height - height * sy) / 2 + 3;
+  const scale = (width - WALL * 2) / width;
+  const sy = groundRatio(height);
+  const tx = WALL;
+  const ty = TOP;
   return {
     ground(g: CanvasRenderingContext2D) { g.transform(scale, 0, 0, sy, tx, ty); },
     x(x: number) { return tx + scale * x; },

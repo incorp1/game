@@ -28,13 +28,14 @@ test('Проекция боя сохраняет направление джой
   for (const height of [480, 540, 660]) {
     const camera = view.battleView(360, height);
     for (const x of [0, 360]) assert.ok(camera.x(x) >= 12 && camera.x(x) <= 348);
-    for (const y of [0, height]) assert.ok(camera.y(y) >= 24 && camera.y(y) <= height - 24);
+    assert.equal(camera.y(0), 23);
+    assert.equal(camera.y(height), height - 11);
     let matrix;
     camera.ground({ transform: (...args) => { matrix = args; } });
     assert.equal(matrix[1], 0, 'горизонтальные линии не наклонены');
     assert.equal(matrix[2], 0, 'вертикальные линии не наклонены');
     for (const [dx, dy] of [[1, 0], [0, 1], [-1, -1], [2, -1]]) {
-      const world = view.screenToBattle(dx, dy);
+      const world = view.screenToBattle(dx, dy, height);
       const x = camera.x(world.x) - camera.x(0);
       const y = camera.y(world.y) - camera.y(0);
       assert.ok(Math.abs(x * dy - y * dx) < 1e-9);
@@ -1384,6 +1385,32 @@ test('Арбалет расходует заряд, посох наводитс�
   assert.ok(fire('sword', 1, 1).every((a) => a.melee && a.pierce === 1));
 });
 
+
+test('Демонический клинок бьёт по всем открытым целям в полукруге и стреляет только на дистанции', () => {
+  const target = arrowTarget(1, 7.8, 6);
+  const side = arrowTarget(2, 6, 7.9);
+  const rear = arrowTarget(3, 5.9, 6);
+  const far = arrowTarget(4, 8.3, 6);
+  const covered = arrowTarget(5, 6.8, 4.9);
+  const spawning = { ...arrowTarget(6, 6.5, 6), st: 'spawn' };
+  const targets = [side, covered, far, rear, target, spawning];
+  const eng = arrowEngine([], targets);
+  Object.assign(eng, {
+    hero: { x: 6, y: 6, hp: 100, max: 100 },
+    ability: { volley: () => 0 },
+    stats: { weapon: 'demon', crit: 0, arrowSpeed: 12 },
+    pillars: [{ x: 6.3, y: 5.3, w: .3, h: .3 }],
+  });
+  const hits = [];
+  eng.hitEnemy = (e, attack) => hits.push([e.id, attack.hit.size, attack.melee]);
+  eng.fire(target);
+  assert.deepEqual(hits, [[1, 1, true], [2, 2, true]]);
+  assert.equal(eng.arrows.length, 0);
+  assert.equal(eng.meleeFx[0].kind, 'demon');
+  eng.fire(far);
+  assert.equal(eng.arrows.length, 1);
+  assert.equal(eng.arrows[0].melee, false);
+});
 
 test('Сохранение переносит старые вещи, слоты и ожидающую награду без сброса прогресса', () => {
   const p = newProfile();

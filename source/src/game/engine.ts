@@ -1,6 +1,6 @@
 import type { GearBonus } from './gear-catalog';
 import { ARROW_TUNING, ELEMENTS, ELEMENT_IDS, ELEMENT_BOOST, ELEMENT_CRIT_CHANCE, ELEMENT_CRIT_POWER, extraArrowPattern, type Element } from './run-arrows';
-import { CROSSBOW_CHARGE_TIME, type WeaponId } from './weapons';
+import { CROSSBOW_CHARGE_TIME, inDemonSweep, type WeaponId } from './weapons';
 import { drawBuffs, drawMelee, MELEE_DURATION, PROJECTILES, type MeleeFx } from './combat-art';
 import { combatBalance, type RunRoute } from './difficulty';
 import { HeroAbility, HEROES, HERO_IDS, heroBattleSprite, STARTER, type HeroBuild } from './heroes';
@@ -647,7 +647,7 @@ export class Engine {
     const deadZone = h.still > 0 ? 8 : 5;
     if (s.on && mag > deadZone) {
       const k = Math.min(1, (mag - 5) / 30) ** 1.45;
-      const dir = screenToBattle(s.dx, s.dy);
+      const dir = screenToBattle(s.dx, s.dy, H);
       const m = Math.hypot(dir.x, dir.y);
       const tx = dir.x / m * k * speed, ty = dir.y / m * k * speed;
       const response = Math.hypot(h.vx, h.vy) > 0.05 && h.vx * tx + h.vy * ty < 0 ? 0.043 : 0.09;
@@ -778,7 +778,9 @@ export class Engine {
     const w = st.weapon, r = st.weaponRank ?? 0, a = this.arsenal ??= { shots: 0, charge: 0, stacks: 0, stackUntil: 0, hasteUntil: 0, powerUntil: 0, hurtUntil: 0, guardUntil: 0, chain: 0, chainUntil: 0, shotStacks: 0, swordHits: 0, swordReady: false, painCrit: 0 };
     const rank = this.roomClock, distance = dist(h.x, h.y, t.x, t.y);
     const twoHand = w === 'sword' && h.still >= .9;
-    const melee = (w === 'demon' || w === 'sword' || w === 's-0-0') && distance <= (twoHand ? 2.85 : 2.2);
+    const ang = Math.atan2(t.y - h.y, t.x - h.x);
+    const demonSweep = w === 'demon' && inDemonSweep(t.x - h.x, t.y - h.y, ang);
+    const melee = demonSweep || (w === 'sword' || w === 's-0-0') && distance <= (twoHand ? 2.85 : 2.2);
     a.shots++;
     const chargedShot = w === 'crossbow' && a.charge >= CROSSBOW_CHARGE_TIME;
     if (chargedShot) a.charge = 0;
@@ -805,7 +807,7 @@ export class Engine {
     const base = this.attackPower() * rage * (warGod ? 1.20 : 1) * (doubleCrit ? 1.5 : 1) * damageMul * (swordFinisher ? 1.25 : 1) * (bowStep && r >= 7 ? (r >= 13 ? 1.25 : 1.16) : 1) * (crit ? critPower : 1) * (this.charged ? 1.2 : 1) * (this.stopBuff ? 1.25 : 1); this.charged = false; this.stopBuff = false;
     const amp = this.tempoReady ? 1.3 : 1;
     if (this.tempoReady) { this.tempoReady = false; this.tempoCd = 3; }
-    const ang = Math.atan2(t.y - h.y, t.x - h.x); h.aim = this.shotAngle = ang;
+    h.aim = this.shotAngle = ang;
     if (melee && (w === 'demon' || w === 'sword' || w === 's-0-0')) {
       this.meleeFx.push({ x: h.x, y: h.y, angle: ang, life: MELEE_DURATION, kind: w, heavy: twoHand, crit });
     }
@@ -818,10 +820,25 @@ export class Engine {
       x: h.x, y: h.y, vx: Math.cos(a) * st.arrowSpeed, vy: Math.sin(a) * st.arrowSpeed, dist: 0,
       dmg: base * mul * amp, crit, pierce, hit: new Set(), target: t.id, ranged: 0, melee, twoHand, chargedShot, homing: w === 'staff', passesCover: w === 'ss-weapon' || w === 'spear' && r < 5 || this.gearRank('piercer_locket') >= 0 && h.hp < h.max * .12, bounce: w === 'spear' && r >= 5 ? 2 : 0, perkBounce: this.perks.has('wallBounce'),
     });
-    const main = mk(ang, this.perks.has('split') ? 0.65 : 1);
+    const main = mk(ang, !demonSweep && this.perks.has('split') ? 0.65 : 1);
     main.stormStrike = stormStrike;
     main.heroBonus = this.ability.volley();
-    if (this.perks.has('split')) {
+    if (demonSweep) {
+      const targets = this.enemies.filter((e) => e.hp > 0 && e.st !== 'spawn' &&
+        inDemonSweep(e.x - h.x, e.y - h.y, ang) && this.los(h.x, h.y, e.x, e.y));
+      // Цель прицела получает эффекты первого попадания; остальные делят лимит стихий залпа.
+      if (targets[0] !== t && targets.includes(t)) { targets.splice(targets.indexOf(t), 1); targets.unshift(t); }
+      for (const e of targets) {
+        if (e.hp <= 0) continue;
+        if (st.accuracy && Math.random() < missRate(st.accuracy, this.spec.horizon, isBoss(e.type), e.elite)) {
+          this.addFx(e.x, e.y - .6, 'Промах', '#d9e2e6');
+          continue;
+        }
+        const angle = Math.atan2(e.y - h.y, e.x - h.x);
+        main.hit.add(e.id);
+        this.hitEnemy(e, { ...main, vx: Math.cos(angle), vy: Math.sin(angle), dist: dist(h.x, h.y, e.x, e.y) });
+      }
+    } else if (this.perks.has('split')) {
       const px = -Math.sin(ang) * 0.2, py = Math.cos(ang) * 0.2;
       const extra = mk(ang, 0.65); main.x += px; main.y += py; extra.x -= px; extra.y -= py; extra.ranged = 1;
       this.arrows.push(main, extra);
@@ -1946,7 +1963,7 @@ export class Engine {
       }
       const [tile, size] = PROJECTILES[weapon as WeaponId] ?? PROJECTILES.bow;
       const width = size * (a.chargedShot || a.twoHand ? 1.2 : 1);
-      const rotation = weapon === 'needler' || weapon === 'scythe' ? a.dist * 1.7 : 0;
+      const rotation = weapon === 'demon' ? Math.PI / 2 : weapon === 'needler' || weapon === 'scythe' ? a.dist * 1.7 : 0;
       g.save(); g.translate(x, y); g.rotate(heading);
       if (a.crit || a.chargedShot) {
         g.strokeStyle = a.chargedShot ? '#b5e4ff' : '#ffe3a0'; g.lineWidth = 1.4;
@@ -1988,7 +2005,7 @@ export class Engine {
       const a = this.arsenal, r = this.stats.weaponRank ?? 0;
       const starter = this.stats.weapon === 'needler' && r >= 3 ? (r >= 9 ? 5 : 3) : 0;
       timers[4] = Math.max(0, starter && 1 - now / starter, (a.hasteUntil - now) / (this.stats.weapon === 'scythe' ? 2 : this.stats.weapon === 'sword' && r >= 9 ? 2.5 : 1.8), (a.stackUntil - now) / 2, (a.powerUntil - now) / 2, (a.hurtUntil - now) / 2.5);
-      drawBuffs(g, timers, hx * C, hy * C, W, (i) => {
+      drawBuffs(g, timers, hx * C, hy * C, W, view, (i) => {
         const art = SPR[`buff:${TIMED_PERKS[i]}`];
         return ok(art) ? art : undefined;
       });
