@@ -798,7 +798,15 @@ export class Engine {
     a.shots++;
     const chargedShot = w === 'crossbow' && a.charge >= CROSSBOW_CHARGE_TIME;
     if (chargedShot) a.charge = 0;
-    const extraCrit = w === 'staff' && r >= 3 ? (1 - t.hp / t.max) * (r >= 9 ? .20 : .12)
+    const secondPunch = w === 's-0-0' && melee && a.chain === 1 && a.chainUntil > rank;
+    if (w === 's-0-0') {
+      a.chain = melee && !secondPunch ? 1 : 0;
+      a.chainUntil = rank + 3;
+    }
+    const stormHits = w === 's-1-0' ? a.chain : 0;
+    const extraCrit = secondPunch && r >= 5 ? .1
+      : stormHits ? Math.min(r >= 9 ? .28 : .20, stormHits * .01)
+      : w === 'staff' && r >= 3 ? (1 - t.hp / t.max) * (r >= 9 ? .20 : .12)
       : w === 'crossbow' && r >= 3 && (!chargedShot || r >= 14) ? Math.min(1, distance / 8) * (chargedShot ? .09 : r >= 14 ? .17 : r >= 9 ? .11 : .06)
       : a.hurtUntil > rank && r >= 7 && (w === 'demon' || w === 'sword') ? (r >= 13 ? .15 : .09) : 0;
     const run = this.runBonuses();
@@ -807,18 +815,18 @@ export class Engine {
     if (w === 'crossbow' && crit && r >= 5 && Math.random() < .65) a.charge = Math.min(CROSSBOW_CHARGE_TIME, a.charge + .30);
     if (w === 'demon' && melee) a.guardUntil = rank + .23;
     const damageMul = chargedShot ? (r >= 13 ? 2.35 : r >= 7 ? 2.16 : 2)
-      : w === 'sword' && melee ? (twoHand ? 1.95 : 1.80) / 1.5 : melee ? 1.85 / (w === 's-0-0' ? 1.75 : 1.5)
+      : w === 'sword' && melee ? (twoHand ? 1.95 : 1.80) / 1.5 : melee ? (secondPunch ? 2.30 : 1.85) / (w === 's-0-0' ? 1.75 : 1.5)
       : w === 'scythe' && r >= 7 ? 1 + Math.max(0, 1 - distance / 5) * (r >= 13 ? .27 : .18) : 1;
     const invincible = this.gearRank('invincible_bracelet');
-    const critPower = st.critPower + run.critPower + (invincible >= 8 && this.roomClock < 3.5 ? invincible >= 14 ? .55 : .30 : 0) + (w === 'demon' && r >= 4 ? a.painCrit : 0);
+    const critPower = st.critPower + Math.min(r >= 9 ? .50 : .44, stormHits * .02) + run.critPower + (invincible >= 8 && this.roomClock < 3.5 ? invincible >= 14 ? .55 : .30 : 0) + (w === 'demon' && r >= 4 ? a.painCrit : 0);
     const bowStep = w === 'bow' && h.run >= 1.6 && h.still < .22;
     this.releaseT = 0.10;
     const swordFinisher = w === 'sword' && twoHand && a.swordReady;
     if (swordFinisher) a.swordReady = false;
-    const doubleCrit = crit && w === 'ss-weapon' && Math.random() < .10;
+    const doubleCrit = crit && w === 'ss-weapon' && Math.random() < (.10 + (r >= 10 ? .05 * h.hp / h.max : 0));
     const warGod = this.gearRank('ss-bracelet') >= 0 && rank < 6;
     const rage = w === 's-0-0' && r >= 7 ? 1 + .35 * (1 - h.hp / h.max) : 1;
-    const base = this.attackPower() * rage * (warGod ? 1.20 : 1) * (doubleCrit ? 1.5 : 1) * damageMul * (swordFinisher ? 1.25 : 1) * (bowStep && r >= 7 ? (r >= 13 ? 1.25 : 1.16) : 1) * (crit ? critPower : 1) * (this.charged ? 1.2 : 1) * (this.stopBuff ? 1.25 : 1); this.charged = false; this.stopBuff = false;
+    const base = this.attackPower() * rage * (warGod ? 1.20 : 1) * (doubleCrit ? (r >= 10 ? 1.8 : 1.5) : 1) * damageMul * (swordFinisher ? 1.25 : 1) * (bowStep && r >= 7 ? (r >= 13 ? 1.25 : 1.16) : 1) * (crit ? critPower : 1) * (this.charged ? 1.2 : 1) * (this.stopBuff ? 1.25 : 1); this.charged = false; this.stopBuff = false;
     const amp = this.tempoReady ? 1.3 : 1;
     if (this.tempoReady) { this.tempoReady = false; this.tempoCd = 3; }
     h.aim = this.shotAngle = ang;
@@ -892,7 +900,8 @@ export class Engine {
     const power = this.ability?.power?.(this.hero.hp / this.hero.max, this.spec?.node ?? 0, this.stats.weapon) ?? 1;
     if (!a) return this.stats.dmg * power * (1 + (this.perks.has('force') ? BASIC_PERK_BONUS : 0) + this.runBonuses().attack);
     const stacks = a.stackUntil > this.roomClock ? a.stacks : 0;
-    return this.stats.dmg * power * (1 + (this.perks.has('force') ? BASIC_PERK_BONUS : 0) + this.runBonuses().attack) *
+    const stormBoost = this.stats.weapon === 's-1-0' && r >= 7 && a.powerUntil > this.roomClock;
+    return this.stats.dmg * power * (stormBoost ? 1.4 : 1) * (1 + (this.perks.has('force') ? BASIC_PERK_BONUS : 0) + this.runBonuses().attack) *
       (1 + stacks * (r >= 13 ? .023 : .016) + (this.stats.weapon === 'sword' && r >= 4 ? Math.min(.20, a.swordHits * .02) : 0) + (this.stats.weapon === 'needler' && r >= 14 && a.powerUntil > this.roomClock ? a.shotStacks * .045 : 0) + (this.stats.weapon === 'scythe' && a.powerUntil > this.roomClock ? .14 : 0));
   }
 
@@ -1001,6 +1010,7 @@ export class Engine {
       dmg *= 1 + chain * (r >= 9 ? .04 : .03);
       state.chain = Math.min(10, chain + 1); state.chainUntil = now + 3;
     }
+    if (w === 's-1-0' && primary) state.chain = Math.min(28, state.chain + 1);
     if (w === 'sword' && primary && r >= 4) state.swordHits = Math.min(10, state.swordHits + 1);
     if (w === 'sword' && r >= 14 && primary && a.twoHand && !a.melee) {
       const chain = state.chainUntil > now ? state.chain : 0;
@@ -1293,6 +1303,7 @@ export class Engine {
     }
     if (d > 0) { if (a) {
       a.hurtUntil = this.roomClock + 2.5;
+      if (this.stats.weapon === 's-1-0') a.powerUntil = this.roomClock + 5;
       if (w === 'demon' && r >= 4) a.painCrit = Math.min(.45, a.painCrit + .45 * Math.min(d, h.max) / h.max);
     } h.inv = 1.5; if (this.sound) sfx('hurt'); } this.dmgBy[src] = (this.dmgBy[src] ?? 0) + d;
     if (d > 0) this.addFx(h.x, h.y - 0.7, `−${d}`, '#ff836c'); if (this.shake && d > 0) this.shakeT = 0.15;

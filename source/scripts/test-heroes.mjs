@@ -1389,6 +1389,15 @@ test('Оружейный каталог: восемь баз, исходные �
   const ordinary = Object.keys(WEAPONS).filter((id) => !/^(s|ss)-/.test(id));
   assert.equal(Object.keys(WEAPONS).length, 12);
   assert.equal(ordinary.length, 8);
+  for (const id of ['s-0-0', 's-1-0', 's-2-0']) {
+    assert.equal(weaponPower(id, 3), 1);
+    assert.equal(weaponPower(id, 9), 1.1);
+    assert.equal(weaponPower(id, 11), id === 's-2-0' ? 1.1 : 1.1 * 1.15);
+  }
+  assert.equal(weaponPower('s-2-0', 14), 1.2 * 1.15);
+  assert.equal(weaponPower('ss-weapon', 8), 1.15);
+  assert.equal(weaponPower('ss-weapon', 10), 1.30);
+  assert.equal(weaponPower('ss-weapon', 12), 1.30 * 1.12);
   assert.deepEqual(ordinary.map((id) => WEAPONS[id].atk), [1, 1.55, .8, 1, 1.2, 1.45, 1.5, 1.5]);
   assert.deepEqual(ordinary.map((id) => WEAPONS[id].rate), [1, .75, 1.5, 1.15, .95, .85, .67, .75]);
   for (const id of ordinary) {

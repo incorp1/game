@@ -408,15 +408,15 @@ export function itemRarityChecklist(item: Item) {
     const base = baseOf(item.base);
     if (base?.effects) effects.push(...base.effects.filter(([tier]) => weaponRank(tier) === weaponRank(q) && (extended || q !== 5)).map(gearEffectText));
     for (const trait of base?.traits ?? []) if (q === (trait.startsWith('С эпического:') ? 3 : 0)) effects.push(trait);
-    if (weapon && index > 0) {
-      const previous = weaponRank(tiers[index - 1]);
+    if (weapon) {
+      const previous = index === 0 ? -1 : weaponRank(tiers[index - 1]);
       const rank = weaponRank(q);
       effects.push(...weaponLines.filter(([r]) => r > previous && r <= rank).map(([, text]) => text));
     }
     const inscription = q === 5 && item.named ? NAMED_FX[item.named]?.[1] : undefined;
     if (inscription) effects.push(`Вторая надпись «${inscription[1]}»: ${inscription[2]}`);
     if (!effects.length) effects.push('Нет новых гарантированных эффектов.');
-    const status = q === item.q ? 'current' : q === next ? 'next' : index < current ? 'open' : 'locked';
+    const status = q === item.q ? 'current' : q === next ? 'next' : (extended ? weaponRank(q) : index) < current ? 'open' : 'locked';
     return { q, effects, status } as const;
   });
 }
