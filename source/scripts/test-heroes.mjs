@@ -183,6 +183,24 @@ test('Карточка оружия: порядок редкостей, эффе
   assert.equal(legacy.find(({ status }) => status === 'next').q, 7);
 });
 
+test('Старый лечебный эффект удаляется без подмены и потери предмета', () => {
+  const p = newProfile();
+  Object.assign(p.items[0], { q: 3, cond: true, epic: 'regen' });
+  const restored = importProfile(JSON.stringify(p));
+  assert.equal(restored.items[0].id, p.items[0].id);
+  assert.equal(restored.items[0].epic, undefined);
+  assert.ok(!restored.items[0].cond && !game.EPICS.regen);
+});
+
+test('У кольца сокола ускорение не масштабируется вместе с базовым уроном', () => {
+  const p = newProfile();
+  p.items.push({id:'falcon',base:'falcon_ring',q:13,props:[]});
+  p.equip.ring = 'falcon';
+  const stats = game.heroStats(p);
+  assert.equal(stats.gear.rate, .1);
+  assert.ok(Math.abs(stats.gear.air - .15) < 1e-8);
+});
+
 test('Карточка брони и старого именного трофея показывает правильную лестницу', () => {
   const armor = game.itemRarityChecklist({ base: 'golden_chestplate', q: 2 });
   assert.deepEqual(armor.map(({ q }) => q), weapons.WEAPON_TIERS);

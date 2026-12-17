@@ -57,7 +57,6 @@ export interface Item {
 
 export const EPICS: Record<string, [string, string]> = {
   pierce: ['Сквозной шаг', 'После 2 клеток пути первая стрела пробивает одну цель (перерыв 4 с).'],
-  regen: ['Корневой вдох', 'После 2 клеток пути остановка лечит 4 здоровья (перерыв 4 с).'],
   toll: ['Звонкая стойка', 'После 2 клеток пути первая стрела с остановки +25% урона (перерыв 4 с).'],
 };
 export type SkinShape = 'line' | 'bolt' | 'feather' | 'flame' | 'star' | 'frost';
@@ -215,6 +214,10 @@ function migrateEquipment(p: Profile) {
   const oldEquip = p.equip as Profile['equip'] & { boots?: string | null };
   const loadout: Profile['equip'] = { weapon: null, armor: null, ring: null, ring2: null, amulet: null, bracelet: null };
   const migrateItems = (items: Item[]) => items.filter((item) => {
+    if (item.epic === 'regen') {
+      delete item.epic;
+      item.cond = false;
+    }
     const replacement = Object.prototype.hasOwnProperty.call(LEGACY_GEAR, item.base) ? LEGACY_GEAR[item.base] : undefined;
     if (replacement) {
       item.base = replacement;
@@ -404,7 +407,7 @@ export function itemRarityChecklist(item: Item) {
     if (q === 0) effects.push(weapon?.trait ?? 'Базовые свойства предмета.');
     if (q === 1) effects.push('Одно случайное свойство для этого слота.');
     if (q === 2) effects.push('Второе случайное свойство для этого слота.');
-    if (q === 3) effects.push('Случайный условный эпический эффект.');
+    if (q === 3 && (current < 3 || item.cond !== false)) effects.push('Случайный условный эпический эффект.');
     const base = baseOf(item.base);
     if (base?.effects) effects.push(...base.effects.filter(([tier]) => weaponRank(tier) === weaponRank(q) && (extended || q !== 5)).map(gearEffectText));
     for (const trait of base?.traits ?? []) if (q === (trait.startsWith('С эпического:') ? 3 : 0)) effects.push(trait);
@@ -457,7 +460,12 @@ function equipmentBonuses(p: Profile) {
     const rank = weaponRank(item.q);
     const previous = gearRanks[item.base];
     if (previous === undefined || rank > weaponRank(previous)) gearRanks[item.base] = item.q;
-    for (const [tier, key, value] of baseOf(item.base).effects ?? []) if (weaponRank(tier) <= rank) gear[key] = (gear[key] ?? 0) + value;
+    const effects = baseOf(item.base).effects ?? [];
+    const scale = 1 + effects.reduce((sum, [q, key, value]) => key === 'baseStat' && weaponRank(q) <= rank ? sum + value : sum, 0);
+    for (const [tier, key, value] of effects) {
+      if (key === 'baseStat' || weaponRank(tier) > rank) continue;
+      gear[key] = (gear[key] ?? 0) + value * (tier === 0 && slotKind(slot) === 'ring' ? scale : 1);
+    }
   }
   return { gear, gearRanks };
 }
@@ -475,15 +483,18 @@ export function heroStats(p: Profile, build = heroBuild(p, p.activeHero)): HeroS
     if (b?.slot !== slotKind(s) || equippedIds.has(it.id)) continue;
     equippedIds.add(it.id);
     if (s === 'weapon') { w = b; wq = it.q; dmgBonus += gearProgress(p, it.base).level / 100; }
-    if (b.armor) armor += b.armor * (1 + .02*p.attr.equipment); if (b.hp) hp += b.hp * (1 + .02*p.attr.equipment);
+    const baseScale = 1 + .02 * p.attr.equipment + (b.effects ?? []).reduce((sum, [q, key, value]) =>
+      key === 'baseStat' && weaponRank(q) <= weaponRank(it.q) ? sum + value : sum, 0);
+    if (b.armor) armor += b.armor * baseScale;
+    if (b.hp) hp += b.hp * baseScale;
     if (s === 'armor') armorUpgrade += gearProgress(p, it.base).level / 100;
     if (s === 'ring' || s === 'ring2' || s === 'amulet') hpUpgrade += gearProgress(p, it.base).level / 100;
-    if (s === 'bracelet') dmgBonus += gearProgress(p, it.base).level / 100;
+    if (s === 'bracelet') dmgBonus += gearProgress(p, it.base).level / 100 * (baseScale - .02 * p.attr.equipment);
     for (const pr of it.props) {
       if (pr === 'hp') hp += 4; if (pr === 'armor') armor += 2; if (pr === 'crit') crit += 0.02;
       if (pr === 'range') range += 0.3; if (pr === 'arrowSpeed') as++; if (pr === 'moveSpeed') ms++;
     }
-    if (it.cond) { const ep = it.epic ?? 'pierce'; epics.push(ep); if (ep === 'pierce') pierceMove = true; }
+    if (it.cond && it.epic !== 'regen') { const ep = it.epic ?? 'pierce'; epics.push(ep); if (ep === 'pierce') pierceMove = true; }
     if (it.named && NAMED_FX[it.named]) named.push(NAMED_FX[it.named][it.alt ? it.ins ?? 0 : 0][0]);
   }
   const { gear, gearRanks } = equipmentBonuses(p);

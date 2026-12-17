@@ -301,6 +301,8 @@ export class Engine {
   }
   private spec!: RoomSpec; private pillars: Rect[] = [];
   private nova: { x: number; y: number; t: number; c: string }[] = []; private enemies: Enemy[] = []; private arrows: Arrow[] = []; private shots: Shot[] = []; private hazards: Hazard[] = []; private fx: Fx[] = [];
+  private heartsTaken = 0;
+  private armorPulseAt = 0;
   private potionAt = Infinity;
   private potionRandom = Math.random;
   private potion: { x: number; y: number; left: number } | null = null;
@@ -317,7 +319,7 @@ export class Engine {
   private readonly buffTimers = [0, 0, 0, 0];
   private roomClock = 0; private junctionClock = 0; private pulseClock = 0;
   private waveIdx = 0; private kills = 0; private nextId = 1; private cleared = false; private clearT = 0;
-  hero = { regenCd: 0, stopCd: 0, reloadCd: 0, shotN: 0, x: 6, y: 13, vx: 0, vy: 0, hp: 120, max: 120, inv: 0, still: 0, cd: 0, shield: 0, shieldT: 0, run: 0, soleCd: 0, pierceCd: 0, aim: -Math.PI / 2, target: -1, dead: false };
+  hero = { stopCd: 0, reloadCd: 0, shotN: 0, x: 6, y: 13, vx: 0, vy: 0, hp: 120, max: 120, inv: 0, still: 0, cd: 0, shield: 0, shieldT: 0, run: 0, soleCd: 0, pierceCd: 0, aim: -Math.PI / 2, target: -1, dead: false };
   perks = new Set<string>(); dmgBy: Record<string, number> = {};
   laws: Law[] = []; sound = true;
   private tempoReady = false; private tempoCd = 0;
@@ -407,7 +409,9 @@ export class Engine {
       else if (dist(h.x, h.y, p.x, p.y) <= HERO_RADIUS + .35) {
         this.potion = null;
         if (this.stats?.weapon === 's-2-0') this.giveShield(Math.round(h.max * .15), 5);
-        this.potionRegen.push({ left: 5, rate: h.max * .02 * (1 + .02*(this.stats?.training?.recovery ?? 0)) * (1 + Math.min(.6, this.gearBonus('heal'))) });
+        this.heartsTaken = (this.heartsTaken ?? 0) + 1;
+        const heartBoost = this.gearRank('counterattack_charm') >= 3 ? Math.min(1, this.heartsTaken * .1) : 0;
+        this.potionRegen.push({ left: 5, rate: h.max * .02 * (1 + .02*(this.stats?.training?.recovery ?? 0)) * (1 + Math.min(.6, this.gearBonus('heal')) + heartBoost) });
         this.addFx(h.x, h.y - .8, 'Лечение', '#a5e4ad');
       }
     }
@@ -440,6 +444,8 @@ export class Engine {
     this.nova = []; this.impacts = []; this.enemies = []; this.arrows = []; this.weaponFollowup = []; this.repeats = []; this.darkMarks = []; this.shots = []; this.hazards = []; this.fx = [];
     this.tempoReady = false; this.tempoCd = 0;
     Object.assign(this.arsenal, { shots: 0, charge: 0, stacks: 0, stackUntil: 0, hasteUntil: 0, powerUntil: 0, hurtUntil: 0, guardUntil: 0, chain: 0, chainUntil: 0, shotStacks: 0, swordReady: false });
+    this.heartsTaken = 0;
+    this.armorPulseAt = .25;
     this.roomClock = 0; this.inspireUntil = 0; this.schedulePotion(rng(((spec.seed ?? 1) ^ 0x81a56e39) >>> 0)); this.junctionClock = 0; this.pulseClock = 4;
     this.inkTrail = []; this.waveIdx = 0; this.kills = 0; this.cleared = false; this.clearT = 0;
     this.biome = biomeOf(spec.horizon); this.drops = []; this.delayed = []; this.laws = lawsOf(spec.horizon); this.zaps = []; this.parts = []; this.safe = null; this.stopBuff = false;
@@ -640,7 +646,7 @@ export class Engine {
     const h = this.hero; if (h.dead) return;
     this.ability.tick(dt); this.tempoCd = Math.max(0, this.tempoCd - dt);
     h.inv = h.inv > dt + 1e-8 ? h.inv - dt : 0; h.cd = Math.max(0, h.cd - dt);
-    h.soleCd -= dt; h.pierceCd -= dt; h.reloadCd -= dt; h.regenCd -= dt; h.stopCd -= dt;
+    h.soleCd -= dt; h.pierceCd -= dt; h.reloadCd -= dt; h.stopCd -= dt;
     retain(this.impacts, (f) => (f.t -= dt) > 0);
     retain(this.nova, (n) => (n.t -= dt) > 0);
     retain(this.zaps, (z) => (z.t -= dt) > 0);
@@ -676,7 +682,6 @@ export class Engine {
       if (h.still === 0 && h.run >= 2 && this.perks.has('sole') && h.soleCd <= 0) { this.giveShield(8, 1); h.soleCd = 4; }
       if (h.still === 0 && h.run >= 2 && this.perks.has('tempo') && this.tempoCd <= 0) this.tempoReady = true;
       if (h.still === 0 && h.run >= 2 && this.stats.pierceMove && h.pierceCd <= 0) h.pierceCd = -99;
-      if (h.still === 0 && h.run >= 2 && this.stats.epics.includes('regen') && h.regenCd <= 0) { h.hp = Math.min(h.max, h.hp + 4); h.regenCd = 4; this.addFx(h.x, h.y - 0.8, '+4', '#6fbf73'); }
       if (h.still === 0 && h.run >= 2 && this.stats.epics.includes('toll') && h.stopCd <= 0) { this.stopBuff = true; h.stopCd = 4; }
       h.vx = h.vy = 0; h.still += dt; if (h.still > 0.2) h.run = 0;
     }
@@ -686,7 +691,7 @@ export class Engine {
     this.aimEnemy = target;
     this.aimReady = target !== null && h.cd <= 0;
     if (h.still >= (this.stats.weapon === 'staff' ? (this.stats.weaponRank ?? 0) >= 13 ? .036 : (this.stats.weaponRank ?? 0) >= 7 ? .06 : .12 : .12) && h.cd <= 0 && target) {
-      this.fire(target); if (this.sound) sfx('shot'); h.cd = this.stats.period * (this.gearRank('quickshot_bracelet') >= 0 && this.roomClock < (this.gearRank('quickshot_bracelet') >= 8 ? 3.5 : 1.5) ? .8 : 1) * (this.perks.has('string') ? 0.88 : 1) / ((this.perks.has('quick') ? 1.03 : 1) * this.weaponRate());
+      this.fire(target); if (this.sound) sfx('shot'); h.cd = this.stats.period / (this.gearRank('invincible_bracelet') >= 15 && this.roomClock < 3.5 ? 1.21 : 1) * (this.gearRank('quickshot_bracelet') >= 0 && this.roomClock < (this.gearRank('quickshot_bracelet') >= 8 ? 3.5 : 1.5) ? .8 : 1) * (this.perks.has('string') ? 0.88 : 1) / ((this.perks.has('quick') ? 1.03 : 1) * this.weaponRate());
     }
 
     if (this.repeats?.length) retain(this.repeats, (shot) => {
@@ -706,7 +711,10 @@ export class Engine {
     this.updateContact(dt);
     this.updateDrops(dt);
 
-    if (!this.cleared) this.roomClock += dt;
+    if (!this.cleared) {
+      this.roomClock += dt;
+      if (this.roomClock >= this.armorPulseAt) this.armorPulse();
+    }
     retain(this.meleeFx, (fx) => (fx.life -= dt) > 0);
     this.updatePotion(dt);
     if (!this.cleared) {
@@ -826,7 +834,7 @@ export class Engine {
     const doubleCrit = crit && w === 'ss-weapon' && Math.random() < (.10 + (r >= 10 ? .05 * h.hp / h.max : 0));
     const warGod = this.gearRank('ss-bracelet') >= 0 && rank < 6;
     const rage = w === 's-0-0' && r >= 7 ? 1 + .35 * (1 - h.hp / h.max) : 1;
-    const base = this.attackPower() * rage * (warGod ? 1.20 : 1) * (doubleCrit ? (r >= 10 ? 1.8 : 1.5) : 1) * damageMul * (swordFinisher ? 1.25 : 1) * (bowStep && r >= 7 ? (r >= 13 ? 1.25 : 1.16) : 1) * (crit ? critPower : 1) * (this.charged ? 1.2 : 1) * (this.stopBuff ? 1.25 : 1); this.charged = false; this.stopBuff = false;
+    const base = this.attackPower() * (melee ? 1 + this.gearBonus('closeHit') : 1) * rage * (warGod ? 1.20 : 1) * (doubleCrit ? (r >= 10 ? 1.8 : 1.5) : 1) * damageMul * (swordFinisher ? 1.25 : 1) * (bowStep && r >= 7 ? (r >= 13 ? 1.25 : 1.16) : 1) * (crit ? critPower : 1) * (this.charged ? 1.2 : 1) * (this.stopBuff ? 1.25 : 1); this.charged = false; this.stopBuff = false;
     const amp = this.tempoReady ? 1.3 : 1;
     if (this.tempoReady) { this.tempoReady = false; this.tempoCd = 3; }
     h.aim = this.shotAngle = ang;
@@ -901,7 +909,8 @@ export class Engine {
     if (!a) return this.stats.dmg * power * (1 + (this.perks.has('force') ? BASIC_PERK_BONUS : 0) + this.runBonuses().attack);
     const stacks = a.stackUntil > this.roomClock ? a.stacks : 0;
     const stormBoost = this.stats.weapon === 's-1-0' && r >= 7 && a.powerUntil > this.roomClock;
-    return this.stats.dmg * power * (stormBoost ? 1.4 : 1) * (1 + (this.perks.has('force') ? BASIC_PERK_BONUS : 0) + this.runBonuses().attack) *
+    const heartPower = this.heartsTaken && this.gearRank('s-0-4') >= 4 ? 1.25 : 1;
+    return this.stats.dmg * power * heartPower * (stormBoost ? 1.4 : 1) * (1 + (this.perks.has('force') ? BASIC_PERK_BONUS : 0) + this.runBonuses().attack) *
       (1 + stacks * (r >= 13 ? .023 : .016) + (this.stats.weapon === 'sword' && r >= 4 ? Math.min(.20, a.swordHits * .02) : 0) + (this.stats.weapon === 'needler' && r >= 14 && a.powerUntil > this.roomClock ? a.shotStacks * .045 : 0) + (this.stats.weapon === 'scythe' && a.powerUntil > this.roomClock ? .14 : 0));
   }
 
@@ -1065,13 +1074,8 @@ export class Engine {
       this.openedGear = true;
       const gearElements = new Set<Element>();
       if (this.gearRank('frozen_bracelet') >= 0) gearElements.add('frostArrow');
-      if (this.gearRank('thunder_bracelet') >= 0 || this.gearRank('vest_of_dexterity') >= 3 || this.gearRank('s-1-1') >= 3 || this.gearRank('s-1-3') >= 3) gearElements.add('boltArrow');
-      if (this.gearRank('blazing_bracelet') >= 0 || this.gearRank('golden_chestplate') >= 3) gearElements.add('ember');
-      if (this.gearRank('shadow_robe') >= 3) gearElements.add('darkArrow');
-      if (this.gearRank('void_robe') >= 3) {
-        gearElements.add('poisonArrow');
-        for (const near of this.elementTargets(e, 5, 2)) this.applyArrowElements(near, a, new Set(['poisonArrow']), false);
-      }
+      if (this.gearRank('thunder_bracelet') >= 0 || this.gearRank('s-1-1') >= 3 || this.gearRank('s-1-3') >= 3) gearElements.add('boltArrow');
+      if (this.gearRank('blazing_bracelet') >= 0) gearElements.add('ember');
       this.applyArrowElements(e, a, gearElements);
     } else this.applyArrowElements(e, a);
     if (primary) this.triggerBell();
@@ -1168,6 +1172,29 @@ export class Engine {
     return (e.aura ? this.balance.armor : 1) * (this.heroicGuard(e) ? .68 : 1);
   }
 
+  private armorPulse() {
+    const gold = this.gearRank('golden_chestplate');
+    const vest = this.gearRank('vest_of_dexterity');
+    const poison = this.gearRank('void_robe');
+    const dark = this.gearRank('shadow_robe');
+    if (Math.max(gold, vest, poison, dark) < 3) { this.armorPulseAt = Infinity; return; }
+    this.armorPulseAt = this.roomClock + (gold >= 3 ? .25 : dark >= 3 ? 2 : 1);
+    const element = gold >= 3 ? 'ember' : vest >= 3 ? 'boltArrow' : poison >= 3 ? 'poisonArrow' : 'darkArrow';
+    const fraction = gold >= 3 ? .15 : vest >= 3 ? (vest >= 10 ? 1.1 : .8)
+      : poison >= 3 ? (poison >= 10 ? .56 : .4) : (dark >= 10 ? 1.65 : 1.35);
+    const amount = this.attackPower() * fraction * (1 + this.gearBonus(element));
+    let nearest: Enemy | undefined;
+    let range = 4;
+    for (const enemy of this.enemies) {
+      if (enemy.st === 'spawn' || enemy.hp <= 0) continue;
+      const distance = dist(this.hero.x, this.hero.y, enemy.x, enemy.y);
+      if (vest >= 3) {
+        if (distance < range) { nearest = enemy; range = distance; }
+      } else if (poison >= 3 || distance <= 2.5) this.damageEnemy(enemy, amount);
+    }
+    if (nearest) this.damageEnemy(nearest, amount);
+  }
+
   private damageEnemy(e: Enemy, dmg: number, crit = false, color?: string) {
     const relic = this.stats.relic;
     if (relic && dmg > 0) {
@@ -1188,6 +1215,7 @@ export class Engine {
     if (dmg > 0 && this.stats.gear) {
       const flying = e.type === 'moth';
       const distant = flying || ['copper', 'binder', 'root', 'mother'].includes(e.type);
+      if (e.hp === e.max) dmg *= 1 + this.gearBonus('fullHealth');
       dmg *= 1 + Math.min(.30, this.gearBonus(flying ? 'air' : 'ground') + this.gearBonus(distant ? 'ranged' : 'melee') +
         this.gearBonus(isBoss(e.type) ? 'boss' : e.elite ? 'elite' : 'mob') +
         (['salt', 'watcher', 'binder', 'warden'].includes(e.type) ? this.gearBonus('human') : 0));
@@ -1310,16 +1338,17 @@ export class Engine {
     if (d > 0 && attacker && attacker.hp > 0) {
       if (this.gearRank('phantom_cloak') >= 3 && this.roomClock >= this.phantomUntil) {
         this.phantomUntil = this.roomClock + 2;
+        if (h.hp > 0 && attacker.hp > 0) this.damageEnemy(attacker, this.attackPower() * (this.gearRank('phantom_cloak') >= 10 ? 2.8 : 2));
         attacker.frostUntil = this.roomClock + (isBoss(attacker.type) ? .45 : .65);
       }
       const counter = this.gearRank('counterattack_charm');
-      if (h.hp > 0 && counter >= 0 && Math.random() < (counter >= 11 ? .31 : .16)) this.damageEnemy(attacker, this.attackPower() * .35 * (counter >= 8 && isBoss(attacker.type) ? 2.2 : 1));
+      if (h.hp > 0 && attacker.hp > 0 && counter >= 0 && Math.random() < (counter >= 11 ? .31 : .16)) this.damageEnemy(attacker, this.attackPower() * .35 * (counter >= 8 && isBoss(attacker.type) ? 2.2 : 1));
     }
     if (h.hp <= 0 && !this.angelUsed && this.ability?.revive()) { this.angelUsed = true; h.hp = Math.ceil(h.max * .30); h.inv = 2; }
     if (h.hp <= 0 && !this.angelUsed && this.gearRank('angel_locket') >= 0) {
       this.angelUsed = true;
       const angel = this.gearRank('angel_locket');
-      if (Math.random() < (angel >= 14 ? .30 : angel >= 8 ? .25 : .20)) { h.hp = 1; h.inv = Math.max(h.inv, angel >= 8 ? 4 : 1.5); this.addFx(h.x, h.y - 1, 'Спасение', '#fff0bb'); }
+      if (Math.random() < (angel >= 8 ? .35 : .20)) { h.hp = 1; h.inv = Math.max(h.inv, angel >= 8 ? 4 : 1.5); this.addFx(h.x, h.y - 1, 'Спасение', '#fff0bb'); }
     }
     if (h.hp <= 0) { h.hp = 0; h.dead = true; this.emitHud(); this.deadTimer = window.setTimeout(() => this.cb.onDeath(src), 600); }
   }
