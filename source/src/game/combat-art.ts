@@ -1,5 +1,5 @@
 import type { BattleView } from './battle-view';
-import { DEMON_MELEE_HALF, DEMON_MELEE_RADIUS, type WeaponId } from './weapons';
+import { DEMON_MELEE_HALF, DEMON_MELEE_RADIUS, meleeArea, type MeleeWeapon, type WeaponId } from './weapons';
 
 // Номер ячейки атласа и размер в логических пикселях Canvas.
 export const PROJECTILES: Record<WeaponId, readonly [number, number]> = {
@@ -45,19 +45,20 @@ export function drawBuffs(g: CanvasRenderingContext2D, timers: readonly number[]
   g.restore();
 }
 
-export type MeleeFx = { x: number; y: number; angle: number; life: number; kind: 'demon' | 'sword' | 's-0-0'; heavy: boolean; crit: boolean };
+export type MeleeFx = { x: number; y: number; angle: number; life: number; kind: MeleeWeapon; heavy: boolean; crit: boolean; secondary: boolean };
 export const MELEE_DURATION = .20;
 export function drawMelee(g: CanvasRenderingContext2D, fx: MeleeFx, cell: number) {
   const p = 1 - fx.life / MELEE_DURATION;
+  const intensity = fx.secondary ? .5 : 1;
   if (fx.kind === 'demon') {
     const radius = DEMON_MELEE_RADIUS * cell;
     g.save(); g.translate(fx.x * cell, fx.y * cell); g.rotate(fx.angle);
-    g.globalAlpha = (1 - p) * .26;
+    g.globalAlpha = (1 - p) * (fx.secondary ? .06 : .26);
     g.fillStyle = '#3ee3d0'; g.beginPath(); g.moveTo(0, 0);
     g.arc(0, 0, radius, -DEMON_MELEE_HALF, DEMON_MELEE_HALF);
     g.closePath(); g.fill();
-    g.globalAlpha = (1 - p) * .8;
-    g.strokeStyle = '#43dccc'; g.lineWidth = 7;
+    g.globalAlpha = (1 - p) * .8 * intensity;
+    g.strokeStyle = '#43dccc'; g.lineWidth = fx.secondary ? 3 : 7;
     g.beginPath(); g.arc(0, 0, radius - 4, -DEMON_MELEE_HALF, DEMON_MELEE_HALF); g.stroke();
     g.strokeStyle = fx.crit ? '#fff2bf' : '#cefff4'; g.lineWidth = 2;
     g.beginPath(); g.arc(0, 0, radius - 1, -DEMON_MELEE_HALF, DEMON_MELEE_HALF); g.stroke();
@@ -65,11 +66,11 @@ export function drawMelee(g: CanvasRenderingContext2D, fx: MeleeFx, cell: number
   }
   const punch = fx.kind === 's-0-0';
   const hue = punch ? '#ff9e7c' : '#ebcb8d';
-  const span = punch ? .32 : fx.heavy ? 1.1 : .81;
-  const reach = cell * (punch ? 2.05 : fx.heavy ? 2.75 : 2.14) * (.78 + p * .22);
+  const { reach: cells, half: span } = meleeArea(fx.kind, fx.heavy);
+  const reach = cell * cells * (.78 + p * .22);
   const from = -span, to = Math.min(span, from + span * (1 + p * 2.6));
   g.save(); g.translate(fx.x * cell, fx.y * cell); g.rotate(fx.angle);
-  g.globalAlpha = (1 - p) * .84; g.strokeStyle = hue;
+  g.globalAlpha = (1 - p) * .84 * intensity; g.strokeStyle = hue;
   if (punch) {
     g.lineWidth = 2; g.beginPath(); g.ellipse(reach * .78, 0, 5 + p * 13, 9 + p * 14, 0, 0, Math.PI * 2); g.stroke();
     g.beginPath(); g.moveTo(reach * .21, 0); g.lineTo(reach, 0); g.stroke();

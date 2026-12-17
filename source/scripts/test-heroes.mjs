@@ -1370,10 +1370,12 @@ test('Арбалет расходует заряд, посох наводитс�
     const { eng } = arena(t, 6, 6);
     eng.hero.still = still; eng.hero.hp = eng.hero.max = 100;
     Object.assign(eng, { stats: { weapon, weaponRank, dmg: 30, crit: 0, arrowSpeed: 12 }, arrows: [], perks: new Set(), ability: { volley: () => 0 }, roomClock: 2 });
+    const hits = [];
+    eng.hitEnemy = (_enemy, hit) => hits.push(hit);
     eng.fire(t);
     if (weapon === 'crossbow') eng.arsenal.charge = weapons.CROSSBOW_CHARGE_TIME;
     eng.fire(t); eng.fire(t);
-    return eng.arrows;
+    return [...eng.arrows, ...hits];
   }
   const bolts = fire('crossbow', 2);
   assert.deepEqual(bolts.map((a) => [a.dmg, a.pierce]), [[30, 0], [60, 1], [30, 0]]);
@@ -1410,6 +1412,28 @@ test('Демонический клинок бьёт по всем открыт�
   eng.fire(far);
   assert.equal(eng.arrows.length, 1);
   assert.equal(eng.arrows[0].melee, false);
+});
+
+test('Направленные усиления складываются в одно ближнее попадание и не создают снарядов', () => {
+  const front = arrowTarget(1, 7.5, 6);
+  const rear = arrowTarget(2, 4.5, 6);
+  const far = arrowTarget(3, 9, 6);
+  const eng = arrowEngine(['diagonalArrow', 'sideArrow', 'rearArrow', 'multishot'], [front, rear, far]);
+  Object.assign(eng, {
+    hero: { x: 6, y: 6, hp: 100, max: 100 }, ability: { volley: () => 0 },
+    stats: { weapon: 'demon', crit: 0, arrowSpeed: 12 }, attackPower: () => 150,
+  });
+  const hits = [];
+  eng.hitEnemy = (e, attack) => hits.push([e.id, Math.round(attack.dmg * 100) / 100]);
+  eng.fire(front);
+  assert.deepEqual(hits, [[1, 595.7], [2, 286.75]]);
+  assert.equal(eng.arrows.length, 0);
+  assert.equal(eng.repeats?.length ?? 0, 0);
+  assert.deepEqual(eng.meleeFx.map(({ angle }) => angle), [0, -Math.PI / 4, Math.PI / 4, -Math.PI / 2, Math.PI / 2, Math.PI]);
+  eng.fire(far);
+  assert.equal(eng.arrows.length, 6);
+  assert.equal(eng.repeats.length, 1);
+  assert.equal(eng.meleeFx.length, 6);
 });
 
 test('Сохранение переносит старые вещи, слоты и ожидающую награду без сброса прогресса', () => {

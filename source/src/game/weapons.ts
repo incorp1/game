@@ -26,9 +26,17 @@ export function weaponPower(id: WeaponId, q: number) {
 export const weaponTempo = (id: WeaponId, q: number) => id === 'demon' && weaponRank(q) >= 2 ? .95 : 1;
 export const DEMON_MELEE_RADIUS = 2.2;
 export const DEMON_MELEE_HALF = Math.PI / 2;
-export function inDemonSweep(dx: number, dy: number, angle: number) {
-  return dx * dx + dy * dy <= DEMON_MELEE_RADIUS ** 2 + 1e-8 &&
-    dx * Math.cos(angle) + dy * Math.sin(angle) >= -1e-8;
+export type MeleeWeapon = 'demon' | 'sword' | 's-0-0';
+export function meleeArea(weapon: MeleeWeapon, heavy: boolean) {
+  if (weapon === 'demon') return { reach: DEMON_MELEE_RADIUS, half: DEMON_MELEE_HALF };
+  if (weapon === 's-0-0') return { reach: 2.2, half: .32 };
+  return heavy ? { reach: 2.85, half: 1.1 } : { reach: 2.2, half: .81 };
+}
+
+export function inMeleeArea(dx: number, dy: number, angle: number, reach: number, half: number) {
+  const distance = Math.hypot(dx, dy);
+  return distance <= reach + 1e-8 &&
+    dx * Math.cos(angle) + dy * Math.sin(angle) >= distance * Math.cos(half) - 1e-8;
 }
 
 export const CROSSBOW_CHARGE_TIME = .85;

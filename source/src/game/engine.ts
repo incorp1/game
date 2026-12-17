@@ -1,6 +1,6 @@
 import type { GearBonus } from './gear-catalog';
 import { ARROW_TUNING, ELEMENTS, ELEMENT_IDS, ELEMENT_BOOST, ELEMENT_CRIT_CHANCE, ELEMENT_CRIT_POWER, extraArrowPattern, type Element } from './run-arrows';
-import { CROSSBOW_CHARGE_TIME, inDemonSweep, type WeaponId } from './weapons';
+import { CROSSBOW_CHARGE_TIME, inMeleeArea, meleeArea, type MeleeWeapon, type WeaponId } from './weapons';
 import { drawBuffs, drawMelee, MELEE_DURATION, PROJECTILES, type MeleeFx } from './combat-art';
 import { combatBalance, type RunRoute } from './difficulty';
 import { HeroAbility, HEROES, HERO_IDS, heroBattleSprite, STARTER, type HeroBuild } from './heroes';
@@ -779,8 +779,10 @@ export class Engine {
     const rank = this.roomClock, distance = dist(h.x, h.y, t.x, t.y);
     const twoHand = w === 'sword' && h.still >= .9;
     const ang = Math.atan2(t.y - h.y, t.x - h.x);
-    const demonSweep = w === 'demon' && inDemonSweep(t.x - h.x, t.y - h.y, ang);
-    const melee = demonSweep || (w === 'sword' || w === 's-0-0') && distance <= (twoHand ? 2.85 : 2.2);
+    const meleeWeapon: MeleeWeapon | null = w === 'demon' || w === 'sword' || w === 's-0-0' ? w : null;
+    const area = meleeWeapon ? meleeArea(meleeWeapon, twoHand) : null;
+    const melee = area !== null && distance <= area.reach;
+    const directions = extraArrowPattern(this.perks);
     a.shots++;
     const chargedShot = w === 'crossbow' && a.charge >= CROSSBOW_CHARGE_TIME;
     if (chargedShot) a.charge = 0;
@@ -808,9 +810,6 @@ export class Engine {
     const amp = this.tempoReady ? 1.3 : 1;
     if (this.tempoReady) { this.tempoReady = false; this.tempoCd = 3; }
     h.aim = this.shotAngle = ang;
-    if (melee && (w === 'demon' || w === 'sword' || w === 's-0-0')) {
-      this.meleeFx.push({ x: h.x, y: h.y, angle: ang, life: MELEE_DURATION, kind: w, heavy: twoHand, crit });
-    }
     const pierce = (this.perks.has('pierce') ? 1 : 0) + (h.pierceCd === -99 ? 1 : 0) + (w === 'ss-weapon' ? 2 : 0) + Number(chargedShot && r >= 2 || w === 'spear' && r >= 14 || twoHand && r >= 1);
     if (h.pierceCd === -99) h.pierceCd = 4;
     const stormStrike = w === 's-1-0' && a.shots % 4 === 0;
@@ -820,23 +819,32 @@ export class Engine {
       x: h.x, y: h.y, vx: Math.cos(a) * st.arrowSpeed, vy: Math.sin(a) * st.arrowSpeed, dist: 0,
       dmg: base * mul * amp, crit, pierce, hit: new Set(), target: t.id, ranged: 0, melee, twoHand, chargedShot, homing: w === 'staff', passesCover: w === 'ss-weapon' || w === 'spear' && r < 5 || this.gearRank('piercer_locket') >= 0 && h.hp < h.max * .12, bounce: w === 'spear' && r >= 5 ? 2 : 0, perkBounce: this.perks.has('wallBounce'),
     });
-    const main = mk(ang, !demonSweep && this.perks.has('split') ? 0.65 : 1);
+    const frontDamage = (this.perks.has('split') ? (melee ? 1.3 : .65) : 1) +
+      (melee && this.perks.has('multishot') ? ARROW_TUNING.multiDamage : 0);
+    const main = mk(ang, melee ? 1 : frontDamage);
     main.stormStrike = stormStrike;
     main.heroBonus = this.ability.volley();
-    if (demonSweep) {
-      const targets = this.enemies.filter((e) => e.hp > 0 && e.st !== 'spawn' &&
-        inDemonSweep(e.x - h.x, e.y - h.y, ang) && this.los(h.x, h.y, e.x, e.y));
-      // Цель прицела получает эффекты первого попадания; остальные делят лимит стихий залпа.
-      if (targets[0] !== t && targets.includes(t)) { targets.splice(targets.indexOf(t), 1); targets.unshift(t); }
-      for (const e of targets) {
-        if (e.hp <= 0) continue;
+    if (melee && meleeWeapon && area) {
+      const strikes = [{ offset: 0, damage: frontDamage }, ...directions];
+      for (const { offset } of strikes) {
+        this.meleeFx.push({ x: h.x, y: h.y, angle: ang + offset, life: MELEE_DURATION, kind: meleeWeapon, heavy: twoHand, crit, secondary: offset !== 0 });
+      }
+      // Сначала цель прицела; пересечения взмахов дают одно попадание, а не повторные эффекты.
+      for (const e of [t, ...this.enemies.filter((e) => e !== t)]) {
+        if (e.hp <= 0 || e.st === 'spawn') continue;
+        const dx = e.x - h.x, dy = e.y - h.y;
+        let multiplier = 0;
+        for (const { offset, damage } of strikes) {
+          if (inMeleeArea(dx, dy, ang + offset, area.reach, area.half)) multiplier += damage;
+        }
+        if (!multiplier || !this.los(h.x, h.y, e.x, e.y)) continue;
         if (st.accuracy && Math.random() < missRate(st.accuracy, this.spec.horizon, isBoss(e.type), e.elite)) {
           this.addFx(e.x, e.y - .6, 'Промах', '#d9e2e6');
           continue;
         }
-        const angle = Math.atan2(e.y - h.y, e.x - h.x);
+        const angle = Math.atan2(dy, dx);
         main.hit.add(e.id);
-        this.hitEnemy(e, { ...main, vx: Math.cos(angle), vy: Math.sin(angle), dist: dist(h.x, h.y, e.x, e.y) });
+        this.hitEnemy(e, { ...main, dmg: main.dmg * multiplier, vx: Math.cos(angle), vy: Math.sin(angle), dist: Math.hypot(dx, dy) });
       }
     } else if (this.perks.has('split')) {
       const px = -Math.sin(ang) * 0.2, py = Math.cos(ang) * 0.2;
@@ -854,11 +862,11 @@ export class Engine {
     if (split >= 0 && a.shots === 1) this.arrows.push(extraShot(ang, .28 * (split >= 4 ? 1.15 : 1) * (split >= 8 ? 1 + (1 - h.hp / h.max) * (split >= 14 ? .45 : .30) : 1), true));
     const shield = this.gearRank('shield_bracelet');
     if (shield >= 8 && crit && Math.random() < (shield >= 14 ? .25 : .15)) this.giveShield(8, 2.5);
-    if (this.perks.has('multishot')) {
+    if (!melee && this.perks.has('multishot')) {
       const arrow = extraShot(ang, ARROW_TUNING.multiDamage, true);
       (this.repeats ??= []).push({ at: rank + ARROW_TUNING.multiDelay, arrow });
     }
-    for (const { offset, damage } of extraArrowPattern(this.perks)) this.arrows.push(extraShot(ang + offset, damage));
+    if (!melee) for (const { offset, damage } of directions) this.arrows.push(extraShot(ang + offset, damage));
     if (bowStep && r >= 5 && h.hp < h.max * .45 && Math.random() < .4) this.arrows.push({ ...mk(ang + .055, .55), ranged: 1 });
     if (twoHand && melee && r >= 3 && a.shots % (r >= 5 ? (h.hp < h.max / 2 ? 2 : 3) : 4) === 0) {
       this.nova.push({ x: h.x, y: h.y, t: .25, c: '#f4cf8f' });
