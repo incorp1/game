@@ -409,10 +409,33 @@ test('Слава, цена, лимит, распределение и сохра
   for(const id of game.TALENT_IDS) assert.equal(p.attr[id],game.TALENTS[id].max);
   assert.equal(game.talentPool(p).length,0);
 });
-test('Темп кампании: даже при двух единицах света за минуту нужно 200 часов',()=>{
-  let wins=0;
-  for(let i=1;i<99;i++) wins+=Math.ceil(game.lightNeed(i)/2);
-  assert.ok(wins>=12000); assert.equal(game.beaconGain(1,80,'epic'),0);
+test('Базовые параметры растут без экипировки и не сбрасываются на раннем этаже', () => {
+  const p = newProfile(); p.equip = {};
+  const first = game.heroStats(p);
+  assert.deepEqual([first.accuracy,first.crit,first.critPower,first.dodge,first.armor,first.range],[.82,.02,1.35,.01,0,9]);
+  assert.ok(Math.abs(missRate(first.accuracy,1,false,false)-.18)<1e-8);
+  assert.equal(evadeRate(0,99,true),0);
+  p.maxHorizon = 99;
+  const late = game.heroStats(p);
+  assert.deepEqual([late.accuracy,late.crit,late.critPower,late.dodge],[.96,.08,1.59,.05]);
+  assert.ok(missRate(late.accuracy,99,true,false)<.10);
+  p.attr.accuracy=8; assert.equal(game.heroStats(p).accuracy,1);
+});
+test('Кампания: любой темп побед требует не менее 200 часов после обучения', () => {
+  for (const seconds of [10,30,60,90,180,240]) {
+    let time=0;
+    for(let h=11;h<99;h++) {
+      const best=game.earnedLight(h,h,'epic',seconds);
+      assert.ok(best<=seconds/30);
+      time+=seconds*Math.ceil(game.lightNeed(h)/best);
+    }
+    assert.ok(time>=720000);
+  }
+  assert.equal(game.earnedLight(1,80,'epic',90),0);
+  assert.equal(game.earnedLight(20,20,'standard',0),0);
+  assert.equal(game.earnedLight(20,20,'heroic',30),.75);
+  assert.equal(game.earnedLight(20,20,'epic',300),6);
+  assert.equal(game.earnedLight(10,10,'standard',3),1);
 });
 
 for (const hz of [60, 120]) {

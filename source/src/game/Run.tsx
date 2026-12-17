@@ -27,6 +27,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   const cv = useRef<HTMLCanvasElement>(null);
   const eng = useRef<Engine | null>(null);
   const [node, setNode] = useState(training ? 9 : resume?.node ?? 1);
+  const combatSeconds = useRef(Math.min(180, Math.max(0, resume?.combatSeconds ?? 0)));
   const [battleStats] = useState(() => heroStats(profile, resume && !training ? readHeroBuild(resume.hero) : heroBuild(profile, profile.activeHero)));
   const [hud, setHud] = useState<Hud>({ hp: 1, max: 1, shield: 0, potionRegen: false, alive: 0 });
   const [ov, setOv] = useState<Overlay>({ k: 'none' });
@@ -68,7 +69,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   /** Снимок на границе комнаты: приёмы, здоровье и предопределённый дроп. */
   const snap = (n: number, cleared: boolean) => {
     if (training) return; const e = eng.current!;
-    p.run = { gearBases, heroFocus: focus, combatVersion: legacyCombat ? undefined : 2, hero: build, h: horizon, route, seed, junction: junction.current, pending: pending.current, inv: e.hero.inv, angelUsed: e.angelUsed, weaponProgress: e.weaponProgress, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, potionRegen: e.potionRegen.map((effect) => ({ ...effect })), roll: cleared || (n === 6 && junction.current !== 'elite') ? null : roll.current, total: resume?.total ?? emptyReward() };
+    p.run = { combatSeconds: combatSeconds.current, gearBases, heroFocus: focus, combatVersion: legacyCombat ? undefined : 2, hero: build, h: horizon, route, seed, junction: junction.current, pending: pending.current, inv: e.hero.inv, angelUsed: e.angelUsed, weaponProgress: e.weaponProgress, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, potionRegen: e.potionRegen.map((effect) => ({ ...effect })), roll: cleared || (n === 6 && junction.current !== 'elite') ? null : roll.current, total: resume?.total ?? emptyReward() };
     saveProfile(p);
   };
   const startRoom = (spec: RoomSpec, saved?: Roll | null) => {
@@ -101,9 +102,11 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
     const st = battleStats;
     const e = new Engine(cv.current!, st, {
       onHud: setHud,
-      onClear: (kills) => {
+      onClear: (kills, seconds) => {
         const n = nodeRef.current;
         if (training) { setOv({ k: 'end', win: true }); return; }
+        combatSeconds.current = Math.min(180, combatSeconds.current + seconds);
+        if (p.run) p.run.combatSeconds = combatSeconds.current;
         const encounter = roll.current!;
         if (taken.current.has('respite')) e.heal(.05);
         if (encounter.kind !== 'boss') {

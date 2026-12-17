@@ -97,19 +97,26 @@ export const lightNeed = (depth: number) => depth <= 10 ? 1 : Math.ceil(.84 * (d
 export function beaconGain(depth: number, frontier: number, route: Route) {
   return depth < frontier - 8 ? 0 : route === 'epic' ? 2 : route === 'heroic' ? 1.5 : 1;
 }
+// До трёх минут за победу: затягивать бой сверх этого невыгодно.
+export function earnedLight(depth: number, frontier: number, route: Route, seconds: number) {
+  const rate = beaconGain(depth, frontier, route);
+  if (frontier <= 10) return rate;
+  const duration = Number.isFinite(seconds) ? Math.max(0, Math.min(180, seconds)) : 0;
+  return rate * duration / 60;
+}
 function recordRouteClear(p: Profile, route: RunRoute, depth: number) {
   if (route === 'ricochet' || route === 'siege') return;
   if (!routeUnlocked(p, route, depth)) return;
   if (!p.routeClears[route].includes(depth)) p.routeClears[route].push(depth);
   if (p.maxHorizon >= MAX_OPEN_HORIZON) return;
-  p.light = (p.light ?? 0) + beaconGain(depth, p.maxHorizon, route);
+  p.light = (p.light ?? 0) + earnedLight(depth, p.maxHorizon, route, p.run?.combatSeconds ?? 0);
   if (p.routeClears.standard.includes(p.maxHorizon) && p.light >= lightNeed(p.maxHorizon)) {
     p.light = 0;
     p.maxHorizon++;
     p.horizon = p.maxHorizon;
   }
 }
-export interface RunSave { gearBases?: string[]; angelUsed?: boolean; weaponProgress?: { swordHits: number; painCrit: number }; combatVersion?: 2; pending?: PendingRoom[]; inv?: number; hero?: HeroBuild; heroFocus?: HeroId; junction?: 'elite' | 'rest'; route?: RunRoute; seed?: number; h: number; node: number; cleared: boolean; perks: string[]; hp: number; max: number; flask?: number; potionRegen?: { left: number; rate: number }[]; roll: Roll | null; total: Reward }
+export interface RunSave { combatSeconds?: number; gearBases?: string[]; angelUsed?: boolean; weaponProgress?: { swordHits: number; painCrit: number }; combatVersion?: 2; pending?: PendingRoom[]; inv?: number; hero?: HeroBuild; heroFocus?: HeroId; junction?: 'elite' | 'rest'; route?: RunRoute; seed?: number; h: number; node: number; cleared: boolean; perks: string[]; hp: number; max: number; flask?: number; potionRegen?: { left: number; rate: number }[]; roll: Roll | null; total: Reward }
 
 import { grantRelicDrop, normalizeRelics, relicBonuses, relicFraction, rollRelicDrop, type RelicBonuses, type RelicDrop, type RelicState } from './relics';
 
@@ -470,9 +477,22 @@ function equipmentBonuses(p: Profile) {
   return { gear, gearRanks };
 }
 
+// Вклад персонажа без героя и снаряжения. Рост зависит от рекорда, не от выбранного этажа.
+export function characterBase(frontier: number) {
+  const progress = Math.max(0, Math.min(98, Math.floor(frontier) - 1));
+  return {
+    hp: 120, armor: 0, range: 9,
+    accuracy: (82 + Math.floor(14 * progress / 98)) / 100,
+    dodge: (1 + Math.floor(progress / 24)) / 100,
+    crit: (2 + Math.floor(progress / 16)) / 100,
+    critPower: (135 + Math.floor(progress / 4)) / 100,
+  };
+}
 export function heroStats(p: Profile, build = heroBuild(p, p.activeHero)): HeroStats {
   const hero = heroBase(build);
-  let hp = 120 + p.attr.vit * 4, armor = p.attr.guard ?? 0, crit = 0.05 + (p.attr.aim ?? 0) * 0.005, range = 9 + (p.attr.reach ?? 0) * 0.08, as = 0, ms = 0;
+  const base = characterBase(p.maxHorizon);
+  let hp = base.hp + p.attr.vit * 4, armor = base.armor + (p.attr.guard ?? 0);
+  let crit = base.crit + (p.attr.aim ?? 0) * .005, range = base.range + (p.attr.reach ?? 0) * .08, as = 0, ms = 0;
   let hpUpgrade = 0, armorUpgrade = 0;
   let dmgBonus = p.attr.str * 0.02, pierceMove = false; const named: string[] = []; const epics: string[] = [];
   let w = baseOf('bow'), wq = 0;
@@ -503,10 +523,10 @@ export function heroStats(p: Profile, build = heroBuild(p, p.activeHero)): HeroS
   const bonus = (key: keyof RelicBonuses) => relicFraction(relic, key);
   return {
     training: p.attr,
-    accuracy: .96 + p.attr.accuracy * .01,
-    relic, gear, gearRanks, dodge: .04 + bonus('dodge') + p.attr.dodge * .008 + g('dodge'),
-    critPower: 1.5 + (w.id === 'bow' && weaponRank(wq) >= 3 ? (weaponRank(wq) >= 9 ? .75 : .50) : 0) + bonus('critPower') + p.attr.impact * .04 + g('critPower'),
-    maxHp: Math.round((hp + collectionHp(p) + hero.hp + (120 + hero.hp)*.01*p.attr.hero) * (1 + hpUpgrade + bonus('hp') + g('hp'))), armor: (armor + hero.armor + (relic.armor ?? 0)) * (1 + armorUpgrade), dmg: w.dmg! * (1 + .02*p.attr.equipment) * (1 + .01*p.attr.hero) * weaponPower(w.id as WeaponId, wq) * (1 + dmgBonus + g('attack')) * hero.damage * (1 + bonus('attack')), period: w.period! * (1 - (p.attr.dex + p.attr.tempo) * 0.01) / (hero.rate * (1 + g('rate')) * (1 + bonus('rate')) * weaponTempo(w.id as WeaponId, wq)),
+    accuracy: Math.min(1, base.accuracy + p.attr.accuracy * .01),
+    relic, gear, gearRanks, dodge: Math.min(.25, base.dodge + bonus('dodge') + p.attr.dodge * .008 + g('dodge')),
+    critPower: base.critPower + (w.id === 'bow' && weaponRank(wq) >= 3 ? (weaponRank(wq) >= 9 ? .75 : .50) : 0) + bonus('critPower') + p.attr.impact * .04 + g('critPower'),
+    maxHp: Math.round((hp + collectionHp(p) + hero.hp + (base.hp + hero.hp)*.01*p.attr.hero) * (1 + hpUpgrade + bonus('hp') + g('hp'))), armor: (armor + hero.armor + (relic.armor ?? 0)) * (1 + armorUpgrade), dmg: w.dmg! * (1 + .02*p.attr.equipment) * (1 + .01*p.attr.hero) * weaponPower(w.id as WeaponId, wq) * (1 + dmgBonus + g('attack')) * hero.damage * (1 + bonus('attack')), period: w.period! * (1 - (p.attr.dex + p.attr.tempo) * 0.01) / (hero.rate * (1 + g('rate')) * (1 + bonus('rate')) * weaponTempo(w.id as WeaponId, wq)),
     arrowSpeed: w.speed! * (1 + as * 0.02 + bonus('arrow') + g('arrow')), range, crit: Math.max(0, Math.min(0.3, crit + bonus('crit') + g('crit') + (w.id === 'bow' && weaponRank(wq) === 14 || w.id === 'sword' && weaponRank(wq) >= 3 ? .05 : w.id === 'demon' && weaponRank(wq) >= 3 ? -.05 : 0))), moveMul: Math.min(1.15, 1 + ms * 0.02 + bonus('speed') + g('speed')) * hero.move,
     pierceMove, named, epics, weapon: w.id, weaponRank: weaponRank(wq),
   };

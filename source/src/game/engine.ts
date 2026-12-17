@@ -200,7 +200,7 @@ export function perkOptions(taken: Set<string>, seed: number, node = 2) {
 
 export interface Hud { hp: number; max: number; shield: number; potionRegen: boolean; alive: number; ability?: { charge: number; active: boolean }; boss?: { hp: number; max: number } }
 export interface Zap { color?: string; x1: number; y1: number; x2: number; y2: number; t: number }
-export interface EngineCb { onClear: (kills: number) => void; onDeath: (src: string) => void; onHud: (h: Hud) => void }
+export interface EngineCb { onClear: (kills: number, seconds: number) => void; onDeath: (src: string) => void; onHud: (h: Hud) => void }
 
 const dist = (ax: number, ay: number, bx: number, by: number) => Math.hypot(ax - bx, ay - by);
 
@@ -726,7 +726,7 @@ export class Engine {
         this.cleared = true; this.potion = null; this.shots = []; this.hazards = []; this.clearT = 0.85;
       }
     } else if (this.clearT > 0) {
-      this.clearT -= dt; if (this.clearT <= 0 || (this.drops.length === 0 && this.clearT < 0.42)) { this.clearT = 0; this.emitHud(); this.cb.onClear(this.kills); }
+      this.clearT -= dt; if (this.clearT <= 0 || (this.drops.length === 0 && this.clearT < 0.42)) { this.clearT = 0; this.emitHud(); this.cb.onClear(this.kills, this.roomClock); }
     }
   }
 
@@ -2302,13 +2302,13 @@ export class Engine {
   getStick() { return this.stick; }
 }
 
-// Точность выше 100% компенсирует уклонение цели. После 41-го этажа рост прекращается.
+// Уклонение противников растёт медленнее точности игрока.
 export function missRate(accuracy: number, floor: number, boss: boolean, elite: boolean) {
-  const depth = Math.min(1, Math.max(0, floor - 1) / 40);
-  return Math.max(0, Math.min(.12, 1 - accuracy + depth * .04 + (boss ? .03 : elite ? .015 : 0)));
+  const depth = Math.min(1, Math.max(0, floor - 1) / 98);
+  return Math.max(0, Math.min(.22, 1 - accuracy + depth * .03 + (boss ? .02 : elite ? .01 : 0)));
 }
 export function evadeRate(dodge: number, floor: number, boss: boolean) {
-  return Math.max(.01, Math.min(.25, dodge - Math.min(.02, (floor - 1) * .0005) - (boss ? .01 : 0)));
+  return Math.max(0, Math.min(.25, dodge - Math.min(.01, Math.max(0, floor - 1) * .0001) - (boss ? .005 : 0)));
 }
 
 // ——— Генерация маршрута ———
