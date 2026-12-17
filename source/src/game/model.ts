@@ -594,7 +594,7 @@ export function trainTalent(p: Profile, random = Math.random): { id: Talent } | 
 const QROWS = { enemy: [70, 25, 4.8, 0.2], elite: [35, 45, 18, 2], boss: [0, 60, 35, 5] };
 export function gearQualityWeights(row: keyof typeof QROWS, depth: number) {
   const t = lootDepth(depth);
-  const high = { enemy: [37, 38, 22, 3], elite: [8, 33, 45, 14], boss: [0, 19, 55, 26] }[row];
+  const high = { enemy: [54, 35, 10, 1], elite: [22, 44, 28, 6], boss: [0, 45, 44, 11] }[row];
   return QROWS[row].map((n, i) => n + (high[i] - n) * t);
 }
 function rollQ(row: keyof typeof QROWS, depth = 1) {
@@ -693,16 +693,17 @@ export interface Roll {
 /** Предопределяет добычу комнаты на её границе (повторная попытка не перебрасывает). */
 // Рост быстрее в начале, затем плавно замедляется без ступеней до 99-го этажа.
 const lootDepth = (depth: number) => Math.log1p(Math.max(0, Math.min(MAX_OPEN_HORIZON, depth) - 1) / 12) / Math.log1p((MAX_OPEN_HORIZON - 1) / 12);
-export const MOB_COIN_CHANCE = 0.8;
-export function floorLoot(depth: number, route: RunRoute = 'standard') {
+export const MOB_COIN_CHANCE = 0.6;
+export function floorLoot(depth: number, route: RunRoute = 'standard', relic?: RelicBonuses) {
+  const gear = 1 + relicFraction(relic, 'gearDrop');
   const t = lootDepth(depth);
   const bonus = ROUTE_BOSS_BONUS[route];
   return {
-    enemy: { coins: 2 + 4.5 * t, coinChance: MOB_COIN_CHANCE, gearChance: .02 + .07 * t },
-    elite: { coins: 15 + 34 * t, coinChance: MOB_COIN_CHANCE, gearChance: .25 + .40 * t },
-    junction: { coins: 20 + 55 * t, gearChance: .30 + .47 * t, epicChance: .03 + .27 * t },
-    boss: { coins: 70 + 285 * t + bonus.coins,
-      extraGearChance: .85 * t },
+    enemy: { coins: 2 + 1.5 * t, coinChance: MOB_COIN_CHANCE, gearChance: (.015 + .015 * t) * gear },
+    elite: { coins: 12 + 10 * t, coinChance: MOB_COIN_CHANCE, gearChance: (.15 + .10 * t) * gear },
+    junction: { coins: 20 + 20 * t, gearChance: (.30 + .15 * t) * gear, epicChance: (.03 + .03 * t) * gear },
+    boss: { coins: 70 + 90 * t + bonus.coins,
+      extraGearChance: .28 * t * gear },
   };
 }
 
@@ -714,7 +715,7 @@ export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: nu
   const bonus = ROUTE_BOSS_BONUS[route];
   r.xp = kind === 'boss' ? 75 + bonus.xp : 15;
   const killXp = (i: number) => Math.floor(r.xp * (i + 1) / kills) - Math.floor(r.xp * i / kills);
-  const { enemy, elite, junction, boss } = floorLoot(depth, route);
+  const { enemy, elite, junction, boss } = floorLoot(depth, route, relicBonuses(p));
   if (kind === 'fight') {
     // Подкрепления меняют бой, но не увеличивают средний доход за комнату.
     const density = Math.min(1, 5 / kills);

@@ -302,6 +302,8 @@ export class Engine {
   private spec!: RoomSpec; private pillars: Rect[] = [];
   private nova: { x: number; y: number; t: number; c: string }[] = []; private enemies: Enemy[] = []; private arrows: Arrow[] = []; private shots: Shot[] = []; private hazards: Hazard[] = []; private fx: Fx[] = [];
   private heartsTaken = 0;
+  private landedCrit = false;
+  private lostHealth = false;
   private armorPulseAt = 0;
   private potionAt = Infinity;
   private potionRandom = Math.random;
@@ -389,7 +391,7 @@ export class Engine {
   private schedulePotion(random: () => number) {
     this.potionRandom = random;
     this.potion = null;
-    this.potionAt = random() < Math.min(.70, .5 * (1 + this.gearBonus('heart'))) ? 1 + 4 * random() : Infinity;
+    this.potionAt = random() < Math.min(.70, .5 * (1 + this.gearBonus('heart') + relicFraction(this.stats?.relic, 'heartDrop'))) ? 1 + 4 * random() : Infinity;
   }
 
   private updatePotion(dt: number) {
@@ -411,7 +413,8 @@ export class Engine {
         if (this.stats?.weapon === 's-2-0') this.giveShield(Math.round(h.max * .15), 5);
         this.heartsTaken = (this.heartsTaken ?? 0) + 1;
         const heartBoost = this.gearRank('counterattack_charm') >= 3 ? Math.min(1, this.heartsTaken * .1) : 0;
-        this.potionRegen.push({ left: 5, rate: h.max * .02 * (1 + .02*(this.stats?.training?.recovery ?? 0)) * (1 + Math.min(.6, this.gearBonus('heal')) + heartBoost) });
+        this.potionRegen.push({ left: 5, rate: h.max * .02 * (1 + .02*(this.stats?.training?.recovery ?? 0)) * (1 + Math.min(.6, this.gearBonus('heal')) + heartBoost) *
+          (1 + relicFraction(this.stats?.relic, 'heal') + relicFraction(this.stats?.relic, 'redHeal')) });
         this.addFx(h.x, h.y - .8, 'Лечение', '#a5e4ad');
       }
     }
@@ -445,6 +448,7 @@ export class Engine {
     this.tempoReady = false; this.tempoCd = 0;
     Object.assign(this.arsenal, { shots: 0, charge: 0, stacks: 0, stackUntil: 0, hasteUntil: 0, powerUntil: 0, hurtUntil: 0, guardUntil: 0, chain: 0, chainUntil: 0, shotStacks: 0, swordReady: false });
     this.heartsTaken = 0;
+    this.landedCrit = this.lostHealth = false;
     this.armorPulseAt = .25;
     this.roomClock = 0; this.inspireUntil = 0; this.schedulePotion(rng(((spec.seed ?? 1) ^ 0x81a56e39) >>> 0)); this.junctionClock = 0; this.pulseClock = 4;
     this.inkTrail = []; this.waveIdx = 0; this.kills = 0; this.cleared = false; this.clearT = 0;
@@ -909,8 +913,13 @@ export class Engine {
     if (!a) return this.stats.dmg * power * (1 + (this.perks.has('force') ? BASIC_PERK_BONUS : 0) + this.runBonuses().attack);
     const stacks = a.stackUntil > this.roomClock ? a.stacks : 0;
     const stormBoost = this.stats.weapon === 's-1-0' && r >= 7 && a.powerUntil > this.roomClock;
+    const relic = this.stats.relic;
+    const conditional = (this.heartsTaken ? relicFraction(relic, 'afterHeart') : 0) +
+      (this.landedCrit ? relicFraction(relic, 'afterCrit') : 0) +
+      (this.kills ? relicFraction(relic, 'afterKill') : 0) +
+      (this.lostHealth ? relicFraction(relic, 'afterHit') : 0);
     const heartPower = this.heartsTaken && this.gearRank('s-0-4') >= 4 ? 1.25 : 1;
-    return this.stats.dmg * power * heartPower * (stormBoost ? 1.4 : 1) * (1 + (this.perks.has('force') ? BASIC_PERK_BONUS : 0) + this.runBonuses().attack) *
+    return this.stats.dmg * power * (1 + conditional) * heartPower * (stormBoost ? 1.4 : 1) * (1 + (this.perks.has('force') ? BASIC_PERK_BONUS : 0) + this.runBonuses().attack) *
       (1 + stacks * (r >= 13 ? .023 : .016) + (this.stats.weapon === 'sword' && r >= 4 ? Math.min(.20, a.swordHits * .02) : 0) + (this.stats.weapon === 'needler' && r >= 14 && a.powerUntil > this.roomClock ? a.shotStacks * .045 : 0) + (this.stats.weapon === 'scythe' && a.powerUntil > this.roomClock ? .14 : 0));
   }
 
@@ -1097,7 +1106,7 @@ export class Engine {
     if (!activeElements.length) return;
     const now = this.roomClock, timers = e.elemental ??= {};
     const power = this.attackPower() * (a.ranged === 0 && a.hit.size === 1 && !a.banked ? 1 : ARROW_TUNING.extraElementPower);
-    const scale = (id: Element) => power * (1 + .02*(this.stats.training?.rune ?? 0)) * (1 + Math.min(.6, this.gearBonus(id) + this.gearBonus('magic'))) * (id !== 'holyArrow' && this.perks.has('elementBoost') ? ELEMENT_BOOST : 1) *
+    const scale = (id: Element) => power * (1 + relicFraction(this.stats.relic, 'skill')) * (1 + .02*(this.stats.training?.rune ?? 0)) * (1 + Math.min(.6, this.gearBonus(id) + this.gearBonus('magic'))) * (id !== 'holyArrow' && this.perks.has('elementBoost') ? ELEMENT_BOOST : 1) *
       (id !== 'holyArrow' && this.perks.has('elementCrit') && Math.random() < ELEMENT_CRIT_CHANCE ? ELEMENT_CRIT_POWER : 1);
     for (const id of activeElements) {
       if ((timers[id] ?? 0) > now) continue;
@@ -1227,6 +1236,7 @@ export class Engine {
       if (this.gearRank('phantom_cloak') >= 8 && e.frostUntil > this.roomClock) dmg *= 1.10;
     }
     dmg *= this.enemyArmor(e);
+    if (crit && dmg > 0) this.landedCrit = true;
     e.hp -= dmg;
     if (dmg > 0) {
       e.flash = 0.10;
@@ -1327,6 +1337,7 @@ export class Engine {
     }
     if (reduction) this.addFx(h.x + 0.25, h.y - 1.2, '⬡', HEROES[this.ability.build.id].color);
     if (h.shield > 0) { const ab = Math.min(h.shield, d); h.shield -= ab; d -= ab; this.addFx(h.x - 0.24, h.y - 0.95, `◇${ab}`, '#a8d7fb'); if (this.sound) sfx(h.shield ? 'block' : 'break'); }
+    if (d > 0) this.lostHealth = true;
     h.hp -= d;
     if (d > 0 && h.hp > 0 && h.hp <= h.max * .25 && !this.rescueUsed && this.gearRank('s-0-4') >= 0) {
       this.rescueUsed = true;

@@ -35,6 +35,8 @@ import { drawArrow } from './engine';
 import { useRef } from 'react';
 import { createContext, useContext } from 'react';
 
+import { relicBonuses } from './relics';
+
 type Tab = 'run' | 'gear' | 'forge' | 'hero' | 'bestiary' | 'shop' | 'relic';
 const TABS: [Tab, string][] = [['run', 'Бой'], ['gear', 'Инвентарь'], ['bestiary', 'Монстры'], ['shop', 'Магазин']];
 const INVENTORY_TABS = [['gear', 'Снаряжение'], ['forge', 'Кузница'], ['hero', 'Герои'], ['relic', 'Реликвии']] as const;
@@ -245,7 +247,7 @@ function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
       <button className="btn-primary" onClick={() => onStart(false, true)}>Продолжить</button>
     </section>}
     <section className="expedition" aria-label="Новый поход">
-      <LootSheet area={area} depth={p.horizon} route={route} />
+      <LootSheet profile={p} area={area} depth={p.horizon} route={route} />
       <div className="expedition-hero">
         <img src={`./assets/spr/${{ salt: 'bull', archive: 'mother', bronze: 'bell' }[area]}.png`} alt="" />
         <p>{zone.name}</p><h1 className="font-display">Этаж {p.horizon}</h1><small>9 комнат · {zone.boss}</small>
@@ -282,14 +284,14 @@ function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
   </>;
 }
 
-function LootSheet({ area, depth, route }: { area: Biome; depth: number; route: Route }) {
+function LootSheet({ profile, area, depth, route }: { profile: Profile; area: Biome; depth: number; route: Route }) {
   return <Dialog.Root>
     <Dialog.Trigger className="expedition-loot" aria-label="Добыча на этаже" title="Добыча"><Gift size={19} aria-hidden="true" /></Dialog.Trigger>
     <Dialog.Portal><Dialog.Overlay className="inv-overlay" />
       <Dialog.Content className="inv-sheet gear-detail-sheet loot-sheet">
         <div className="inv-sheet-head"><Dialog.Title className="font-display">Добыча · этаж {depth} · {ROUTES[route].name}</Dialog.Title><Dialog.Close className="btn-sec" aria-label="Закрыть добычу">×</Dialog.Close></div>
         <Dialog.Description className="sr-only">Награды и шансы выпадения на выбранном этаже</Dialog.Description>
-        <div className="inv-sheet-scroll"><DropTable b={area} depth={depth} route={route} /></div>
+        <div className="inv-sheet-scroll"><DropTable profile={profile} b={area} depth={depth} route={route} /></div>
       </Dialog.Content>
     </Dialog.Portal>
   </Dialog.Root>;
@@ -841,8 +843,8 @@ function BestiaryTab({ p, onStart }: { p: Profile; onStart: Start }) {
   </>);
 }
 
-function DropTable({ b, depth, route }: { b: Biome; depth: number; route: Route }) {
-  const { enemy, elite, boss, junction } = floorLoot(depth, route);
+function DropTable({ profile, b, depth, route }: { profile: Profile; b: Biome; depth: number; route: Route }) {
+  const { enemy, elite, boss, junction } = floorLoot(depth, route, relicBonuses(profile));
   const pct = (x: number) => `${Number((x * 100).toFixed(1))}%`;
   const amount = (x: number) => Number.isInteger(x) ? String(x) : `${Math.floor(x)}–${Math.ceil(x)}`;
   const rows = [

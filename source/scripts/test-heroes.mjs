@@ -222,7 +222,7 @@ test('Реликвии: выпадение без цели поиска, ред�
   const p = { maxHorizon: 40, coins: 0, relicFocus: RELICS[0].id };
   const sequence = (...rolls) => () => rolls.shift();
   assert.equal(rollRelicDrop(p, 2, 'boss', 1, 0, () => 0), undefined);
-  assert.deepEqual(rollRelicDrop(p, 3, 'boss', 1, 0, sequence(0, .5, .99)), { id: RELICS[11].id, amount: 8 });
+  assert.deepEqual(rollRelicDrop(p, 3, 'boss', 1, 0, sequence(0, .5, .99)), { id: RELICS[11].id, amount: 4 });
   assert.equal(rollRelicDrop(p, 12, 'fight', 10, 0, () => .08), undefined);
   assert.equal(RELIC_BY_ID.get(rollRelicDrop(p, 25, 'elite', 1, 2, () => 0).id).tier, 1);
   assert.equal(rollRelicDrop(p, 13, 'boss', 1, 0, () => 0).amount, 30);
@@ -853,7 +853,7 @@ test('Выстрел запоминает тот же угол, что скор�
 });
 
 
-test('Монеты мобов выпадают примерно в 80% случаев при базовой плотности, значения на поле совпадают с наградой', () => {
+test('Монеты мобов выпадают примерно в 60% случаев при базовой плотности, значения на поле совпадают с наградой', () => {
   for (const kind of ['fight', 'elite']) {
     const p = newProfile(); p.rng = 42; game.bindRng(p);
     let hits = 0;
@@ -863,7 +863,7 @@ test('Монеты мобов выпадают примерно в 80% случ�
       assert.equal(roll.vis.reduce((a, d) => a + d.xp, 0), roll.r.xp);
       hits += roll.vis.filter((d) => d.coins > 0).length;
     }
-    assert.ok(hits / 2000 > 0.77 && hits / 2000 < 0.83);
+    assert.ok(Math.abs(hits / 2000 - 0.60) < 0.03);
   }
   const p = newProfile(); assert.equal(rollRoom(p, 'boss', 1, 9, 'salt').r.coins, 70);
 });
@@ -1640,6 +1640,20 @@ test('Добыча плавно растёт на этажах 1–99 на вс�
       assert.ok(now.boss.extraGearChance > prev.boss.extraGearChance);
     }
   }
+});
+
+test('Реликвии изменяют нужный параметр, а не постоянную атаку или здоровье', () => {
+  const { RELIC_BY_ID, relicEffects } = relicModule;
+  for (const [id, key] of Object.entries({ 'holy-water': 'afterHeart', 'smilling-mask': 'afterCrit',
+    'unmerciful-mask': 'afterKill', 'shiny-gemmed-belt': 'afterHit', 'healing-potion': 'heartDrop',
+    'princess-teddy-bear': 'gearDrop', 'healing-grail': 'redHeal' })) {
+    assert.equal(relicEffects(RELIC_BY_ID.get(id), 0, 0)[1].key, key);
+  }
+  const base = game.floorLoot(99), boosted = game.floorLoot(99, 'standard', {gearDrop: 5});
+  assert.equal(base.boss.coins, 160);
+  assert.equal(boosted.boss.extraGearChance, base.boss.extraGearChance * 1.05);
+  assert.equal(boosted.enemy.gearChance, base.enemy.gearChance * 1.05);
+  assert.equal(boosted.boss.coins, base.boss.coins);
 });
 
 test('Средняя добыча босса соответствует предпросмотру на ранних, средних и поздних этажах', () => {

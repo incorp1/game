@@ -119,7 +119,7 @@ export function rollRelicDrop(_p: RelicState, depth: number, kind: 'fight' | 'el
   if (depth < RELIC_FLOOR) return;
   const boss = kind === 'boss';
   const elite = kind === 'elite' && eliteEnemy;
-  const chance = boss ? 1 : elite ? .65 : .14 * Math.min(1, 5 / Math.max(1, kills));
+  const chance = boss ? 1 : elite ? .30 : .065 * Math.min(1, 5 / Math.max(1, kills));
   if (!boss && random() >= chance) return;
   const roll = random();
   const high = depth >= 25 && boss ? .018 + difficulty * .006 + Math.min(.027, (depth - 25) * .00065) : 0;
@@ -129,14 +129,18 @@ export function rollRelicDrop(_p: RelicState, depth: number, kind: 'fight' | 'el
   const tier = (roll < high ? 3 : roll < high + gold ? 2 : roll < high + gold + purple ? 1 : 0) as Tier;
   const pool = POOLS[tier];
   const target = pool[Math.floor(random() * pool.length)];
-  const complete = boss && random() < [.18, .13, .10, .08][tier];
-  return { id: target.id, amount: complete ? RELIC_RARITIES[tier].unlock : boss ? [8, 10, 12, 14][tier] : elite ? 3 : 1, ...(complete ? { complete } : {}) };
+  const complete = boss && random() < [.045, .03, .02, .012][tier];
+  return { id: target.id, amount: complete ? RELIC_RARITIES[tier].unlock : boss ? [4, 5, 6, 8][tier] : elite ? 2 : 1, ...(complete ? { complete } : {}) };
 }
 
 export const BONUS = {
+  gearDrop: ['Шанс выпадения экипировки', 8], heartDrop: ['Шанс появления сердца', 10],
+  afterHeart: ['Атака после сердца до конца комнаты', 5], afterCrit: ['Атака после крита до конца комнаты', 5],
+  afterKill: ['Атака после убийства до конца комнаты', 5], afterHit: ['Атака после потери ОЗ до конца комнаты', 5],
+  redHeal: ['Лечение сердцем', 10],
   attack: ['Атака', 8], hp: ['Макс. здоровье', 12], armor: ['Броня', 8], rate: ['Темп стрельбы', 6],
   crit: ['Шанс крита, п. п.', 4], critPower: ['Урон крита, п. п.', 18], dodge: ['Уворот, п. п.', 4],
-  speed: ['Скорость бега', 5], arrow: ['Скорость стрел', 9], skill: ['Сила навыка', 12], heal: ['Лечение', 12],
+  speed: ['Скорость бега', 5], arrow: ['Скорость стрел', 9], skill: ['Урон стихий', 12], heal: ['Лечение', 12],
   boss: ['Урон боссам', 12], elite: ['Урон элите', 10], mob: ['Урон обычным врагам', 9],
   air: ['Урон летающим', 9], ground: ['Урон наземным', 9], melee: ['Урон ближним врагам', 9], ranged: ['Урон дальним врагам', 9],
   projectile: ['Защита от снарядов', 9], contact: ['Защита от столкновений', 12], guard: ['Снижение входящего урона', 8],
@@ -147,6 +151,14 @@ export type RelicBonuses = Partial<Record<Bonus, number>>;
 function adaptEffect(label: string | null): Bonus | undefined {
   const s = (label ?? '').toLowerCase().trim();
   if (/hero patrol|quick patrol|quick raid|^hero duel|^hero duo|chest|privilege|^privilege|pouch|fishing|undersea|ancient cavern|age of voyage|estate|mysterious mage|sub gem|s grade|random shards|random hero shard|energy|jewel drop|logg?ed in|^unlock/.test(s)) return;
+  if (/equipment drop rate/.test(s)) return 'gearDrop';
+  if (/^hp drops/.test(s)) return 'heartDrop';
+  if (/healing effect of red heart/.test(s)) return 'redHeal';
+  if (/attack after looting hearts/.test(s)) return 'afterHeart';
+  if (/attack after crit hit/.test(s)) return 'afterCrit';
+  if (/attack after killing/.test(s)) return 'afterKill';
+  if (/attack when taking damage/.test(s)) return 'afterHit';
+  if (/hp recovery/.test(s)) return 'heal';
   if (/projectile.*resist/.test(s)) return 'projectile';
   if (/collision/.test(s)) return 'contact';
   if (/resist|reduction|reduced|counterattack|revival|blue heart/.test(s)) return 'guard';

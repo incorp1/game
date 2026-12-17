@@ -227,7 +227,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   const restHealAmount = Math.round(hud.max * .30 * (1 + relicFraction(battleStats.relic, 'heal')));
   const openedFloor = p.maxHorizon > startingMaxHorizon;
   const openedRoute = !nextWasOpen && nextRoute && routeUnlocked(p, nextRoute, horizon) ? nextRoute : null;
-  const junctionLoot = floorLoot(horizon, route).junction;
+  const junctionLoot = floorLoot(horizon, route, battleStats.relic).junction;
   const hpPct = (hud.hp / hud.max) * 100;
   const riskText = hpPct <= 50 ? 'Мало здоровья: лучше выбрать привал.' : 'На поле может появиться лечебное сердце.';
   const kind = node === 6 && junction.current === 'elite' ? 'elite' : NODE_KINDS[node - 1];
