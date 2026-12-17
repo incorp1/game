@@ -7,8 +7,8 @@ import { RelicIcon } from './RelicVault';
 import { AbilityIcon } from './AbilityIcon';
 import { RELIC_BY_ID, RELIC_RARITIES, relicFraction } from './relics';
 import { HEROES, heroBuild, heroEffect, heroFocus, readHeroBuild } from './heroes';
-import { useEffect, useRef, useState } from 'react';
-import { Engine, H, W, ROWS, setRows, PERKS, PERK_RARITY, ATTACK_NAMES, LESSONS, makeRoom, NODE_KINDS, perkOptions, type Hud, type RoomSpec } from './engine';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Engine, H, W, COLS, setRows, PERKS, PERK_RARITY, ATTACK_NAMES, LESSONS, makeRoom, NODE_KINDS, perkOptions, type Hud, type RoomSpec } from './engine';
 import { sfx, unlockAudio } from './sfx';
 import { rollRoom, finishFloor, biomeOf, BIOMES, lawsOf, LAWS, type Roll, heroStats, equippedGearBases, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward, type RunSave, type PendingRoom, routeUnlocked, floorLoot } from './model';
 import { skinOf, ENGRAVINGS } from './model';
@@ -57,12 +57,19 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   const biome = biomeOf(horizon); const B = BIOMES[biome]; const laws = lawsOf(horizon);
   const legacyCombat = !training && !!resume && resume.combatVersion !== 2;
   const room = (n: number) => makeRoom(n, horizon, route, seed, false, false, legacyCombat);
-  // Поле занимает всю высоту под HUD: ширина 12 клеток, высота 16–22 клетки по пропорциям экрана.
-  const [rows] = useState(() => {
-    const w = Math.min(window.innerWidth, 430), h = window.innerHeight - 80;
-    setRows(h / (w / 12)); return ROWS;
-  });
-  void rows;
+  const arena = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const area = arena.current!;
+    // Размер игрового мира фиксируется на весь поход. При изменении окна меняется только масштаб.
+    setRows(COLS * area.clientHeight / Math.max(1, area.clientWidth));
+    const fit = () => {
+      cv.current!.style.width = `${Math.min(area.clientWidth, area.clientHeight * W / H)}px`;
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, []);
   /** Снимок на границе комнаты: приёмы, здоровье и предопределённый дроп. */
   const snap = (n: number, cleared: boolean) => {
     if (training) return; const e = eng.current!;
@@ -256,8 +263,8 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
       <div className="mx-2 mb-0.5 h-1 shrink-0 overflow-hidden rounded bg-[#27232b]" style={{ visibility: hud.boss ? 'visible' : 'hidden' }}>
         {hud.boss && <div className="h-full bg-[#a8573f]" style={{ width: `${(hud.boss.hp / hud.boss.max) * 100}%` }} />}
       </div>
-      <div className="relative mx-auto w-full shrink-0" style={{ maxWidth: `min(100%, calc((100vh - 80px) * ${W / H}))` }}>
-        <canvas ref={cv} className="battle-canvas block w-full" style={{ aspectRatio: `${W}/${H}` }} />
+      <div ref={arena} className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden">
+        <canvas ref={cv} className="battle-canvas block h-auto" />
       </div>
       {node === 1 && !training && p.stats.runs <= 1 && <div className="pointer-events-none absolute inset-x-0 bottom-3 text-center text-[11px] text-[#a59d92]">Тяни палец где угодно. Стой — стреляешь.</div>}
       <div ref={idleStick} hidden={ov.k !== 'none'} className="battle-stick battle-stick-idle" aria-hidden="true"><i /></div>
@@ -309,7 +316,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
                     taken.current.add(o.id); eng.current!.addPerk(o.id); setOv({ k: 'none' }); advance(nodeRef.current);
                   }}>
                     <small>{rarity.name}</small><b>{o.name}</b>
-                    <span className="perk-card-emblem" data-emblem={o.role}>{Glyph ? <Glyph size={27} color={o.tint ?? rarity.color} aria-hidden="true" /> : <AbilityIcon icon={o.icon} />}</span>
+                    <span className="perk-card-emblem" data-emblem={o.role}>{o.art ? <img src={o.art} width={40} height={40} alt="" className="rounded-md" /> : Glyph ? <Glyph size={27} color={o.tint ?? rarity.color} aria-hidden="true" /> : <AbilityIcon icon={o.icon} />}</span>
                     <span className="perk-card-desc">{o.desc}</span>
                   </button>
                 ); })}

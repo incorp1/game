@@ -496,7 +496,7 @@ test('Выбор усилений детерминирован, предлага
 
 const arrowTarget = (id, x, y, type = 'salt') => ({ id, x, y, type, hp: 1000, max: 1000, st: 'pos', r: .3 });
 const arrowEngine = (perks, enemies = []) => Object.assign(Object.create(Engine.prototype), {
-  perks: new Set(perks), enemies, pillars: [], arrows: [], weaponFollowup: [], darkMarks: [], zaps: [], nova: [], impacts: [],
+  perks: new Set(perks), enemies, pillars: [], arrows: [], weaponFollowup: [], darkMarks: [], zaps: [], nova: [], impacts: [], meleeFx: [],
   roomClock: 5, stats: { range: 10, arrowSpeed: 20 }, balance: { speed: 1 },
   attackPower: () => 100, addFx() {}, hitEnemy(e, a) { e.hp -= a.dmg; }, damageEnemy(e, dmg) { e.hp -= dmg; },
 });
@@ -647,7 +647,7 @@ function arena(e, x, y, pillars = []) {
   const hits = [];
   const eng = Object.assign(Object.create(Engine.prototype), {
     balance: combatBalance(),
-    enemies: [e], pillars, hero: { x, y, inv: 0 }, contactCd: 0, fx: [], impacts: [],
+    enemies: [e], pillars, hero: { x, y, inv: 0 }, contactCd: 0, fx: [], impacts: [], meleeFx: [],
     hurt: (damage, source) => hits.push([damage, source]),
   });
   return { eng, hits };

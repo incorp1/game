@@ -20,10 +20,13 @@ export const RUN_UPGRADES = [
   { id: 'priceOfPower', name: 'Цена силы', desc: '+25% к атаке, −20% к максимальному здоровью при выборе.', rarity: 'epic', role: 'attack', icon: 15 },
 ] as const;
 
+export const auraTimeLeft = (clock: number) => clock >= 8 ? Math.max(0, 2 - clock % 8) : 0;
+export const TIMED_PERKS = ['speedAura', 'criticalAura', 'dodgeHalo', 'inspire'] as const;
+
 export function runUpgradeBonuses(perks: ReadonlySet<string>, health: number, clock: number, inspireUntil = 0) {
   const bonus = (id: string, value: number) => perks.has(id) ? value : 0;
   const missing = 1 - Math.max(0, Math.min(1, health));
-  const aura = clock >= 8 && clock % 8 < 2;
+  const aura = auraTimeLeft(clock) > 0;
   return {
     attack: bonus('attackMajor', .15) + bonus('attackMinor', .07) + bonus('runRage', .4 * missing) + bonus('priceOfPower', .25),
     rate: bonus('speedMajor', .10) + bonus('speedMinor', .05) + bonus('runFury', .35 * missing) +

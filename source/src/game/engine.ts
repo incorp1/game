@@ -1,6 +1,7 @@
 import type { GearBonus } from './gear-catalog';
 import { ARROW_TUNING, ELEMENTS, ELEMENT_IDS, ELEMENT_BOOST, ELEMENT_CRIT_CHANCE, ELEMENT_CRIT_POWER, extraArrowPattern, type Element } from './run-arrows';
-import { CROSSBOW_CHARGE_TIME } from './weapons';
+import { CROSSBOW_CHARGE_TIME, type WeaponId } from './weapons';
+import { drawBuffs, drawMelee, MELEE_DURATION, PROJECTILES, type MeleeFx } from './combat-art';
 import { combatBalance, type RunRoute } from './difficulty';
 import { HeroAbility, HEROES, HERO_IDS, heroBattleSprite, STARTER, type HeroBuild } from './heroes';
 // Боевой движок: один 2D-холст, мир 12×16 клеток, фиксированный шаг 1/30 с.
@@ -8,7 +9,7 @@ import { dmgMulH, hpMul, BIOMES, biomeOf, lawsOf, Q_COLORS, type HeroStats, type
 import { sfx } from './sfx';
 import { RELIC_BY_ID, RELIC_RARITIES, relicFraction } from './relics';
 
-import { RUN_UPGRADES, runUpgradeBonuses } from './run-upgrades';
+import { auraTimeLeft, RUN_UPGRADES, runUpgradeBonuses, TIMED_PERKS } from './run-upgrades';
 import { nearestOpenPoint, nextWaypoint, type Point } from './navigation';
 import { BATTLE_STONE, battleView, drawBattleBlock, drawBattleShadow, drawBattleSprite, screenToBattle, type BattleView } from './battle-view';
 
@@ -27,9 +28,9 @@ const ok = (i?: HTMLImageElement) => !!i && i.complete && i.naturalWidth > 0;
 interface Pickup { x: number; y: number; vx: number; vy: number; art: { kind: 'gear'; base: string; q: number } | { kind: 'relic'; icon: number; color: string }; age: number; got?: boolean }
 
 export const COLS = 12, CELL = 30, W = COLS * CELL;
-/** Высота мира подстраивается под экран (16–22 клетки), ширина всегда 12. */
+/** Высота мира подстраивается под экран (16–26 клеток), ширина всегда 12. */
 export let ROWS = 16, H = ROWS * CELL;
-export function setRows(r: number) { ROWS = Math.max(16, Math.min(22, Math.floor(r))); H = ROWS * CELL; }
+export function setRows(r: number) { H = Math.floor(Math.max(16, Math.min(26, r)) * CELL); ROWS = H / CELL; }
 const isBoss = (t: string) => t === 'bull' || t === 'mother' || t === 'bell';
 const STEP = 1 / 30;
 // Начало шага для интерполяции и проверок столкновения в относительном движении.
@@ -126,7 +127,7 @@ export const PERK_RARITY = {
   common: { name: 'Обычное', color: '#d0c1af' }, rare: { name: 'Редкое', color: '#8fc5f6' }, epic: { name: 'Эпическое', color: '#dcb2f1' },
 };
 type PerkRole = 'attack' | 'defense' | 'utility';
-type Perk = { id: string; name: string; desc: string; rarity: keyof typeof PERK_RARITY; role: PerkRole; icon: number; glyph?: string; tint?: string };
+type Perk = { id: string; name: string; desc: string; rarity: keyof typeof PERK_RARITY; role: PerkRole; icon: number; glyph?: string; tint?: string; art?: string };
 const BASIC_PERK_BONUS = 0.05;
 export const PERKS: Perk[] = [
   { id: 'force', name: 'Сила', desc: `+${BASIC_PERK_BONUS * 100}% к атаке.`, rarity: 'common', role: 'attack', icon: 0 },
@@ -160,7 +161,7 @@ export const PERKS: Perk[] = [
   { id: 'holyArrow', name: 'Светлая стрела', desc: 'Два пробивающих луча в стороны по 30% атаки.', rarity: 'rare', role: 'attack', icon: 8, glyph: 'holy', tint: ELEMENTS.holyArrow.color },
   { id: 'elementBoost', name: 'Сила стихий', desc: '+30% урона стихиями, кроме света.', rarity: 'rare', role: 'attack', icon: 8, glyph: 'holy' },
   { id: 'elementCrit', name: 'Взрыв стихий', desc: 'Стихии, кроме света: 15% шанс нанести ×1,5 урона.', rarity: 'common', role: 'attack', icon: 8, glyph: 'bolt' },
-  ...RUN_UPGRADES,
+  ...RUN_UPGRADES.map((upgrade) => ({ ...upgrade, art: `./assets/spr/perk-${upgrade.id}.webp` })),
   { id: 'resolve', name: 'Стойкость', desc: 'При здоровье ниже 40% входящий урон снижается на 20%.', rarity: 'rare', role: 'defense', icon: 2 },
 ];
 
@@ -303,6 +304,8 @@ export class Engine {
   private gearBonus(key: GearBonus) { return this.stats?.gear?.[key] ?? 0; }
   private gearRank(id: string) { return this.stats?.gearRanks?.[id] ?? -1; }
   private inspireUntil = 0;
+  private meleeFx: MeleeFx[] = [];
+  private readonly buffTimers = [0, 0, 0, 0];
   private roomClock = 0; private junctionClock = 0; private pulseClock = 0;
   private waveIdx = 0; private kills = 0; private nextId = 1; private cleared = false; private clearT = 0;
   hero = { regenCd: 0, stopCd: 0, reloadCd: 0, shotN: 0, x: 6, y: 13, vx: 0, vy: 0, hp: 120, max: 120, inv: 0, still: 0, cd: 0, shield: 0, shieldT: 0, run: 0, soleCd: 0, pierceCd: 0, aim: -Math.PI / 2, target: -1, dead: false };
@@ -402,9 +405,9 @@ export class Engine {
     if (!(this.roomClock >= this.potionAt)) return;
     const cells: { x: number; y: number }[] = [];
     const far: typeof cells = [];
-    for (let j = 0; j < Math.floor(ROWS); j++) for (let i = 0; i < COLS; i++) {
-      const x = i + .5, y = j + .5, d = dist(h.x, h.y, x, y);
-      if (d < 6 || this.inPillar(x, y, HERO_RADIUS) || !this.los(h.x, h.y, x, y)) continue;
+    for (let j = 0; j < Math.ceil(ROWS); j++) for (let i = 0; i < COLS; i++) {
+      const y = j + .5, x = i + .5, d = dist(h.x, h.y, x, y);
+      if (y > ROWS - .35 || d < 6 || this.inPillar(x, y, HERO_RADIUS) || !this.los(h.x, h.y, x, y)) continue;
       (d <= 8.5 ? cells : far).push({ x, y });
     }
     const eligible = cells.length ? cells : far;
@@ -415,6 +418,11 @@ export class Engine {
 
   startRoom(spec: RoomSpec) {
     loadRoomSprites(spec, this.ability.build);
+    loadSprite('projectiles', './assets/spr/weapon-projectiles.webp');
+    for (const perk of TIMED_PERKS) {
+      if (this.perks.has(perk)) loadSprite(`buff:${perk}`, `./assets/spr/perk-${perk}.webp`);
+    }
+    this.meleeFx.length = 0;
     this.ability.reset();
     this.prepareAura(spec);
     this.spec = spec; this.contactCd = 0; this.hudLast = undefined; this.roomRandom = rng(spec.seed ?? 1); this.aimEnemy = null; this.aimReady = false; this.shakeT = 0; this.releaseT = 0; this.pillars = spec.pillars.map((p) => ({ ...p }));
@@ -687,6 +695,7 @@ export class Engine {
     this.updateDrops(dt);
 
     if (!this.cleared) this.roomClock += dt;
+    retain(this.meleeFx, (fx) => (fx.life -= dt) > 0);
     this.updatePotion(dt);
     if (!this.cleared) {
       if (h.dead) return;
@@ -797,6 +806,9 @@ export class Engine {
     const amp = this.tempoReady ? 1.3 : 1;
     if (this.tempoReady) { this.tempoReady = false; this.tempoCd = 3; }
     const ang = Math.atan2(t.y - h.y, t.x - h.x); h.aim = this.shotAngle = ang;
+    if (melee && (w === 'demon' || w === 'sword' || w === 's-0-0')) {
+      this.meleeFx.push({ x: h.x, y: h.y, angle: ang, life: MELEE_DURATION, kind: w, heavy: twoHand, crit });
+    }
     const pierce = (this.perks.has('pierce') ? 1 : 0) + (h.pierceCd === -99 ? 1 : 0) + (w === 'ss-weapon' ? 2 : 0) + Number(chargedShot && r >= 2 || w === 'spear' && r >= 14 || twoHand && r >= 1);
     if (h.pierceCd === -99) h.pierceCd = 4;
     const stormStrike = w === 's-1-0' && a.shots % 4 === 0;
@@ -1923,7 +1935,27 @@ export class Engine {
     }
     };
     const drawBolt = (a: Arrow) => {
-      drawArrow(g, drawX(a, alpha) * C, drawY(a, alpha) * C, Math.atan2(a.vy, a.vx), a.elementalOnly ? { ...this.skin, c: ELEMENTS.holyArrow.color, shape: 'line' } : this.skin, !!a.crit);
+      const x = drawX(a, alpha) * C, y = drawY(a, alpha) * C;
+      const heading = Math.atan2(a.vy, a.vx);
+      if (a.melee && !a.ricochet && !a.banked && a.hit.size === 0) return;
+      const atlas = SPR.projectiles;
+      const weapon = this.stats.weapon ?? 'bow';
+      if (a.elementalOnly || !ok(atlas)) {
+        drawArrow(g, x, y, heading, a.elementalOnly ? { ...this.skin, c: ELEMENTS.holyArrow.color, shape: 'line' } : this.skin, !!a.crit);
+        return;
+      }
+      const [tile, size] = PROJECTILES[weapon as WeaponId] ?? PROJECTILES.bow;
+      const width = size * (a.chargedShot || a.twoHand ? 1.2 : 1);
+      const rotation = weapon === 'needler' || weapon === 'scythe' ? a.dist * 1.7 : 0;
+      g.save(); g.translate(x, y); g.rotate(heading);
+      if (a.crit || a.chargedShot) {
+        g.strokeStyle = a.chargedShot ? '#b5e4ff' : '#ffe3a0'; g.lineWidth = 1.4;
+        g.beginPath(); g.moveTo(-width * .7, 0); g.lineTo(0, 0); g.stroke();
+      }
+      g.rotate(rotation);
+      const cell = 64, half = width / 2;
+      g.drawImage(atlas, tile % 4 * cell, Math.floor(tile / 4) * cell, cell, cell, -half, -half, width, width);
+      g.restore();
     };
     const drawShot = (s: Shot) => {
       const x = drawX(s, alpha) * C, y = drawY(s, alpha) * C, speed = Math.hypot(s.vx, s.vy) || 1;
@@ -1948,6 +1980,19 @@ export class Engine {
       { depth: hy + HERO_RADIUS, draw: drawHero },
     ];
     for (const item of layers.sort((a, b) => a.depth - b.depth)) item.draw();
+    for (const fx of this.meleeFx) drawMelee(g, fx, C);
+    if (!h.dead && !this.cleared) {
+      const now = this.roomClock, aura = auraTimeLeft(now), timers = this.buffTimers;
+      for (let i = 0; i < 3; i++) timers[i] = this.perks.has(TIMED_PERKS[i]) ? aura / 2 : 0;
+      timers[3] = Math.max(0, this.inspireUntil - now) / 4;
+      const a = this.arsenal, r = this.stats.weaponRank ?? 0;
+      const starter = this.stats.weapon === 'needler' && r >= 3 ? (r >= 9 ? 5 : 3) : 0;
+      timers[4] = Math.max(0, starter && 1 - now / starter, (a.hasteUntil - now) / (this.stats.weapon === 'scythe' ? 2 : this.stats.weapon === 'sword' && r >= 9 ? 2.5 : 1.8), (a.stackUntil - now) / 2, (a.powerUntil - now) / 2, (a.hurtUntil - now) / 2.5);
+      drawBuffs(g, timers, hx * C, hy * C, W, (i) => {
+        const art = SPR[`buff:${TIMED_PERKS[i]}`];
+        return ok(art) ? art : undefined;
+      });
+    }
     for (const q of this.parts) { g.globalAlpha = Math.max(0, q.t / 0.35); g.fillStyle = q.c; g.fillRect(q.x * C - 1.5, q.y * C - 1.5, 3, 3); }
     g.globalAlpha = 1;
     for (const n of this.nova) { g.globalAlpha = Math.max(0, n.t * 2); g.strokeStyle = n.c; g.lineWidth = 3; g.beginPath(); g.arc(n.x * C, n.y * C, (0.45 - n.t) * C * 3, 0, Math.PI * 2); g.stroke(); }
