@@ -467,6 +467,8 @@ function GearTab({ p, act, initialItem = null }: { p: Profile; act: Act; initial
   const [outcome, setOutcome] = useState('');
 
   const st = heroStats(p);
+  const baseSprite = heroBattleSprite(p.activeHero);
+  const equippedSprite = heroBattleSprite(p.activeHero, st.weapon);
   const unequipped = p.items.filter((i) => !isEquipped(p, i.id));
   const bag = unequipped.filter((i) => filter === 'all' || baseOf(i.base).slot === filter).reverse();
   if (sort === 'rarity') bag.sort(compareGearByRarity);
@@ -491,7 +493,12 @@ function GearTab({ p, act, initialItem = null }: { p: Profile; act: Act; initial
       <div className="inv-title"><span>АКТИВНЫЙ ГЕРОЙ</span><h2 className="font-display">{HEROES[p.activeHero].name}</h2></div>
       <div className="inv-paperdoll">
         {slots(['weapon', 'armor', 'bracelet'], 'Оружие и доспехи')}
-        <div className="inv-stage"><div className="inv-pedestal" /><img src={heroBattleSprite(p.activeHero)} alt="" /></div>
+        <div className="inv-stage">
+          <div className="inv-pedestal" />
+          <img key={equippedSprite} src={equippedSprite} alt="" onError={(event) => {
+            if (event.currentTarget.getAttribute('src') !== baseSprite) event.currentTarget.src = baseSprite;
+          }} />
+        </div>
         {slots(['ring', 'ring2', 'amulet'], 'Украшения')}
       </div>
       <dl className="inv-stats">{([

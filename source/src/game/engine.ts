@@ -1,6 +1,6 @@
 import type { GearBonus } from './gear-catalog';
 import { ARROW_TUNING, ELEMENTS, ELEMENT_IDS, ELEMENT_BOOST, ELEMENT_CRIT_CHANCE, ELEMENT_CRIT_POWER, extraArrowPattern, type Element } from './run-arrows';
-import { CROSSBOW_CHARGE_TIME, inMeleeArea, meleeArea, weaponOf, type MeleeWeapon, type WeaponId } from './weapons';
+import { CROSSBOW_CHARGE_TIME, inMeleeArea, meleeArea, type MeleeWeapon, type WeaponId } from './weapons';
 import { drawBuffs, drawMelee, MELEE_DURATION, PROJECTILES, type MeleeFx } from './combat-art';
 import { combatBalance, type RunRoute } from './difficulty';
 import { HeroAbility, HEROES, HERO_IDS, heroBattleSprite, STARTER, type HeroBuild } from './heroes';
@@ -21,12 +21,13 @@ function loadSprite(key: string, src: string) {
 
 function loadRoomSprites(spec: RoomSpec, hero: HeroBuild, weapon: string) {
   loadSprite('arena', './assets/spr/slate-floor.webp');
-  loadSprite(hero.id, heroBattleSprite(hero.id));
+  const baseSprite = heroBattleSprite(hero.id);
+  const equippedSprite = heroBattleSprite(hero.id, weapon);
+  loadSprite(hero.id, baseSprite);
   for (const wave of spec.waves) for (const enemy of wave) loadSprite(enemy.type, `./assets/spr/iso-enemy-${enemy.type}.webp`);
-  if (hero.id !== 'atreus' || weapon === 'bow' || !weaponOf(weapon)) return;
-  const key = `atreus:${weapon}`;
-  loadSprite(key, `./assets/spr/iso-hero-atreus-${weapon}.webp`);
-  return SPR[key];
+  if (equippedSprite === baseSprite) return;
+  loadSprite(equippedSprite, equippedSprite);
+  return SPR[equippedSprite];
 }
 const ok = (i?: HTMLImageElement) => !!i && i.complete && i.naturalWidth > 0;
 interface Pickup { x: number; y: number; vx: number; vy: number; art: { kind: 'gear'; base: string; q: number } | { kind: 'relic'; icon: number; color: string }; age: number; got?: boolean }

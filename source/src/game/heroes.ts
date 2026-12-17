@@ -1,5 +1,6 @@
 import { HERO_CATALOG } from './hero-catalog';
 import type { Profile } from './model';
+import { weaponOf } from './weapons';
 
 export type HeroId = typeof HERO_CATALOG[number][0];
 export const HERO_IDS: HeroId[] = HERO_CATALOG.map(([id]) => id);
@@ -70,7 +71,10 @@ export const heroOpen = (p: Profile, id: HeroId) => heroProgress(p, id).open;
 export const rankGoal = (rank: number) => RANK_XP[rank] ?? MAX_HERO_XP;
 export const rankShardCost = (rank: number, id?: HeroId) => (id && HEROES[id].gradeS ? [20, 30, 50, 80, 120, 180, 260, 400][rank - 1] : RANK_SHARDS[rank - 1]) ?? 0;
 export const heroArt = (id: HeroId) => `./assets/spr/hero-${id}.webp`;
-export const heroBattleSprite = (id: HeroId) => `./assets/spr/iso-hero-${id}.webp`;
+export function heroBattleSprite(id: HeroId, weapon?: string) {
+  const variant = id === 'atreus' && weapon && weapon !== 'bow' && weaponOf(weapon) ? `-${weapon}` : '';
+  return `./assets/spr/iso-hero-${id}${variant}.webp`;
+}
 
 export function heroBuild(p: Profile, id: HeroId): HeroBuild {
   const { rank, spec, level, sun, courage } = heroProgress(p, id);

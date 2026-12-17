@@ -23,6 +23,21 @@ try {
 } finally { rmSync(out, { recursive: true, force: true }); }
 const { newProfile, importProfile, rollRoom, commitRoom, emptyReward, mergeReward } = game;
 
+test('Спрайт Атрея следует за надетым оружием, а другие герои сохраняют свой образ', () => {
+  const p = newProfile();
+  const sprite = () => roster.heroBattleSprite(p.activeHero, game.heroStats(p).weapon);
+  assert.equal(sprite(), './assets/spr/iso-hero-atreus.webp');
+  const weapon = p.items.find(({ id }) => id === p.equip.weapon);
+  for (const base of Object.keys(weapons.WEAPONS).filter((id) => id !== 'bow')) {
+    weapon.base = base;
+    assert.equal(sprite(), `./assets/spr/iso-hero-atreus-${base}.webp`);
+  }
+  p.equip.weapon = null;
+  assert.equal(sprite(), './assets/spr/iso-hero-atreus.webp');
+  assert.equal(roster.heroBattleSprite('atreus', 'unknown'), './assets/spr/iso-hero-atreus.webp');
+  assert.equal(roster.heroBattleSprite('gugu', 's-0-0'), './assets/spr/iso-hero-gugu.webp');
+});
+
 test('Опыт останавливается на 52 до повышения с уровня 3 на 4', () => {
   const p = newProfile();
   const base = p.items.find(({ id }) => id === p.equip.weapon).base;
