@@ -22,7 +22,7 @@ import { ArrowDownWideNarrow, ChevronLeft, ChevronRight, Clock3, Wind, Zap, Cros
 import { Fragment, useState } from 'react';
 import {
   ROUTES, routeUnlocked, ROUTE_BOSS_BONUS, type Biome, type Route,  BASES, SLOTS, gearSlotFor, toggleEquipment, slotKind, type EquipSlot, SLOT_NAMES, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
-  setInscription, NAMED_FX, lawsOf, LAWS, isAtlas, floorLoot, gearQualityWeights, gearProgress, GEAR_UPGRADES, upgradeGear, fuseItem, previewFusion, fuseAllItems, fusionCopies, fusionRecipes, fusionRule, compareGearByRarity,
+  setInscription, NAMED_FX, lawsOf, LAWS, isAtlas, floorLoot, gearQualityWeights, gearProgress, equippedGearItems, GEAR_UPGRADES, upgradeGear, fuseItem, previewFusion, fuseAllItems, fusionCopies, fusionRecipes, fusionRule, compareGearByRarity,
   TALENTS, TALENT_IDS, TALENT_RARITIES, talentPrice, talentBonus, talentFloor, talentPool, trainTalent, type Talent,
   saveProfile, importProfile, newProfile, replaceProfile, biomeOf, BIOMES, MAX_OPEN_HORIZON, type Profile, type Item, type Err, type Slot,
 } from './model';
@@ -682,23 +682,25 @@ function FusionPanel({ p, item, onCancel, onConfirm }: { p: Profile; item: Item;
 
 function ForgeTab({ p, act }: { p: Profile; act: Act }) {
   const [selected, setSelected] = useState('');
-  const byBase = new Map<string, Item>();
-  for (const copy of p.items) {
-    const current = byBase.get(copy.base);
-    if (!current || copy.q > current.q) byBase.set(copy.base, copy);
-  }
-  const gear = [...byBase.values()].sort(compareGearByRarity);
-  const item = byBase.get(selected) ?? findItem(p, p.equip.weapon) ?? gear[0];
+  const gear = equippedGearItems(p);
+  const item = gear.find((choice) => choice.id === selected) ?? gear[0];
   return <section className="space-y-3" aria-label="Кузница">
     <DivineForge p={p} act={act} />
-    {item ? <>
-      <label className="block text-sm">Вид экипировки
-        <select className="btn-sec mt-1 block min-h-11 w-full" value={item.base} onChange={(event) => setSelected(event.target.value)}>
-          {gear.map((choice) => <option key={choice.base} value={choice.base}>{baseOf(choice.base).name}</option>)}
-        </select>
-      </label>
-      <GearMastery p={p} item={item} act={act} />
-    </> : <p>Нет экипировки для улучшения.</p>}
+    <section aria-label="Улучшение экипировки">
+      <h3 className="font-display text-sm">Улучшение экипировки</h3>
+      {item ? <>
+        <div className="forge-gear-picker" role="group" aria-label="Надетая экипировка">
+          {gear.map((choice) => <button key={choice.id} type="button" className="forge-gear-choice"
+            style={{ borderColor: Q_COLORS[choice.q] }} aria-pressed={choice.id === item.id}
+            aria-label={`${itemName(choice)} · ${Q_NAMES[choice.q]}`} title={itemName(choice)}
+            onClick={() => setSelected(choice.id)}>
+            <span aria-hidden="true"><ItemImg base={choice.base} s={32} /></span>
+          </button>)}
+        </div>
+        <p className="text-sm font-semibold" style={{ color: Q_COLORS[item.q] }}>{itemName(item)}</p>
+        <GearMastery p={p} item={item} act={act} />
+      </> : <p className="mt-2 text-sm text-[#cbbdaf]">На герое ничего не надето. Надень предмет, чтобы улучшить его здесь.</p>}
+    </section>
   </section>;
 }
 

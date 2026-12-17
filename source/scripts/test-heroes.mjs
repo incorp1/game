@@ -999,6 +999,30 @@ test('Добыча содержит пять типов снаряжения б�
   assert.deepEqual([...slots].sort(), [...game.SLOTS].sort());
 });
 
+test('Улучшение в кузнице доступно только для надетых предметов, включая оба кольца', () => {
+  const p = newProfile();
+  const weapon = p.items.find((item) => item.id === p.equip.weapon);
+  const ringBase = game.BASES.find((base) => base.slot === 'ring').id;
+  const ring = { ...weapon, id: 'forge-ring', base: ringBase };
+  const secondRing = { ...ring, id: 'forge-ring-2', q: 3 };
+  p.items.push(ring, secondRing);
+  p.equip.ring = ring.id;
+  p.equip.ring2 = secondRing.id;
+  assert.ok(game.equippedGearItems(p).includes(ring));
+  assert.ok(game.equippedGearItems(p).includes(secondRing));
+  assert.equal(game.equippedGearBases(p).filter((base) => base === ringBase).length, 1);
+  for (const slot of game.EQUIP_SLOTS) p.equip[slot] = null;
+  assert.deepEqual(game.equippedGearItems(p), []);
+  p.gearProgress = { [weapon.base]: { level: 0, xp: 10 } };
+  p.coins = 70;
+  assert.match(game.upgradeGear(p, weapon.base), /надень/);
+  assert.equal(p.coins, 70);
+  assert.equal(game.gearProgress(p, weapon.base).level, 0);
+  p.equip.weapon = weapon.id;
+  assert.deepEqual(game.equippedGearItems(p), [weapon]);
+  assert.equal(game.upgradeGear(p, weapon.base), null);
+});
+
 test('100 уровней, +1% к базовой атаке за уровень и общий опыт для всех редкостей', () => {
   const p = newProfile(); const item = p.items[0];
   const upgrades = game.GEAR_UPGRADES;

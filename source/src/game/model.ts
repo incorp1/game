@@ -849,9 +849,13 @@ function migrateGearProgress(p: Profile) {
     : equippedGearBases(p);
 }
 
+export function equippedGearItems(p: Profile): Item[] {
+  return EQUIP_SLOTS.map((slot) => findItem(p, p.equip[slot]))
+    .filter((item): item is Item => !!item && BASE_BY_ID.has(item.base));
+}
+
 export function equippedGearBases(p: Profile): string[] {
-  const bases = EQUIP_SLOTS.map((slot) => findItem(p, p.equip[slot])?.base);
-  return [...new Set(bases.filter((base): base is string => !!base && BASE_BY_ID.has(base)))];
+  return [...new Set(equippedGearItems(p).map((item) => item.base))];
 }
 export function gearClearXp(depth: number, route: RunRoute) {
   const base = 4 + Math.min(3, Math.floor(Math.max(0, depth - 1) / 10));
@@ -868,7 +872,7 @@ function awardGearXp(p: Profile, bases: string[], depth: number, route: RunRoute
   }
 }
 export function upgradeGear(p: Profile, base: string): Err {
-  if (!p.items.some((item) => item.base === base)) return 'Нет предмета этого вида';
+  if (!equippedGearItems(p).some((item) => item.base === base)) return 'Сначала надень предмет этого вида';
   const progress = gearProgress(p, base);
   const cost = GEAR_UPGRADES[progress.level];
   if (!cost) return 'Достигнут максимум';
