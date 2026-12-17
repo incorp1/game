@@ -1,6 +1,6 @@
 import type { GearBonus } from './gear-catalog';
 import { ARROW_TUNING, ELEMENTS, ELEMENT_IDS, ELEMENT_BOOST, ELEMENT_CRIT_CHANCE, ELEMENT_CRIT_POWER, extraArrowPattern, type Element } from './run-arrows';
-import { CROSSBOW_CHARGE_TIME, inMeleeArea, meleeArea, type MeleeWeapon, type WeaponId } from './weapons';
+import { CROSSBOW_CHARGE_TIME, inMeleeArea, meleeArea, weaponOf, type MeleeWeapon, type WeaponId } from './weapons';
 import { drawBuffs, drawMelee, MELEE_DURATION, PROJECTILES, type MeleeFx } from './combat-art';
 import { combatBalance, type RunRoute } from './difficulty';
 import { HeroAbility, HEROES, HERO_IDS, heroBattleSprite, STARTER, type HeroBuild } from './heroes';
@@ -19,10 +19,14 @@ function loadSprite(key: string, src: string) {
   const image = new Image(); image.decoding = 'async'; image.src = src; SPR[key] = image;
 }
 
-function loadRoomSprites(spec: RoomSpec, hero: HeroBuild) {
+function loadRoomSprites(spec: RoomSpec, hero: HeroBuild, weapon: string) {
   loadSprite('arena', './assets/spr/slate-floor.webp');
   loadSprite(hero.id, heroBattleSprite(hero.id));
   for (const wave of spec.waves) for (const enemy of wave) loadSprite(enemy.type, `./assets/spr/iso-enemy-${enemy.type}.webp`);
+  if (hero.id !== 'atreus' || weapon === 'bow' || !weaponOf(weapon)) return;
+  const key = `atreus:${weapon}`;
+  loadSprite(key, `./assets/spr/iso-hero-atreus-${weapon}.webp`);
+  return SPR[key];
 }
 const ok = (i?: HTMLImageElement) => !!i && i.complete && i.naturalWidth > 0;
 interface Pickup { x: number; y: number; vx: number; vy: number; art: { kind: 'gear'; base: string; q: number } | { kind: 'relic'; icon: number; color: string }; age: number; got?: boolean }
@@ -416,8 +420,10 @@ export class Engine {
     this.potion = { ...eligible[Math.floor(this.potionRandom() * eligible.length)], left: 3 };
   }
 
+  private equippedHeroSprite?: HTMLImageElement;
+
   startRoom(spec: RoomSpec) {
-    loadRoomSprites(spec, this.ability.build);
+    this.equippedHeroSprite = loadRoomSprites(spec, this.ability.build, this.stats.weapon);
     loadSprite('projectiles', './assets/spr/weapon-projectiles.webp');
     for (const perk of TIMED_PERKS) {
       if (this.perks.has(perk)) loadSprite(`buff:${perk}`, `./assets/spr/perk-${perk}.webp`);
@@ -1933,7 +1939,7 @@ export class Engine {
         g.restore(); g.globalAlpha = 1; g.textBaseline = 'alphabetic';
       }
       drawBattleShadow(g, hx * C, hy * C, HERO_RADIUS * C);
-      const outfit = SPR[this.ability.build.id];
+      const outfit = ok(this.equippedHeroSprite) ? this.equippedHeroSprite : SPR[this.ability.build.id];
       if (ok(outfit)) {
         const bob = h.still === 0 ? Math.sin(ts / 78) * 1.4 : 0;
         g.save(); view.upright(g, hx * C, hy * C);
