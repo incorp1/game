@@ -74,7 +74,7 @@ export const ATTACK_NAMES: Record<string, string> = {
   bellHammer: 'Удар молота Звонаря', junctionPulse: 'Обвал на развилке', epicMark: 'Разлом ауры',
   contact: 'Касание врага', bossContact: 'Касание босса',
   salt: 'Кирка Солевика', moth: 'Чернильная капля', watcher: 'Рывок Щитоносца', root: 'Корень из-под пола',
-  motherFan: 'Пепельный веер Морвейны', motherRoot: 'Корни Морвейны', bullCharge: 'Рывок Варкана', bullStomp: 'Топот Варкана', bullBack: 'Обратный рывок Варкана', echo: 'Эхо элиты', copper: 'Рикошет Медника', bellToll: 'Звон Бронтара',
+  chime: 'Волна Камертона', motherFan: 'Пепельный веер Морвейны', motherRoot: 'Корни Морвейны', bullCharge: 'Рывок Варкана', bullStomp: 'Топот Варкана', bullBack: 'Обратный рывок Варкана', echo: 'Эхо элиты', copper: 'Рикошет Медника', bellToll: 'Звон Бронтара',
 };
 export const LESSONS: Record<string, string> = {
   epicMark: 'Круг фиксирует твою позицию. Выйди из него и не останавливайся, пока босс не поставит вторую метку.',
@@ -89,6 +89,7 @@ export const LESSONS: Record<string, string> = {
   motherFan: 'Морвейна раскрывает листы-укрытия. Ниже 40% здоровья выпускает второй веер с новым прицелом: останься за листом или смени сторону.',
   motherRoot: 'Корни метят две позиции, в ярости — три. Двигайся до последней отметки, затем используй паузу для выстрелов.',
   bullCharge: 'Варкан фиксирует линию за 1 с. Встань за опору — он застрянет на 1,8 с.',
+  chime: 'Зелёный луч Камертона указывает на проход в волне.',
   bullStomp: 'В кольце топота есть разрыв шириной 2 клетки — он отмечен лучом заранее.',
   bullBack: 'Ниже 50% Варкан делает обратный рывок с фиолетовым сигналом. Не стой у него за спиной.',
   echo: 'Эхо повторяет атаку элиты через 1,3 с по штрихованному следу. Не возвращайся в него.',
@@ -97,16 +98,19 @@ export const LESSONS: Record<string, string> = {
   bellHammer: 'Бронтар фиксирует круг удара заранее. Выйди из отметки и используй передышку, чтобы выстрелить.',
 };
 
-export interface Rect { x: number; y: number; w: number; h: number; hp?: number; leaf?: boolean }
+type Specialty = 'sculptor' | 'ink' | 'chime';
+export interface Rect { x: number; y: number; w: number; h: number; hp?: number; leaf?: boolean; expires?: number; cracked?: boolean }
 export interface RoomSpec {
   reinforcement?: boolean;
   challenge?: true;
   challengeVersion?: 2;
   kind: 'fight' | 'elite' | 'boss'; node: number; horizon: number;
-  waves: { type: EType; mod?: 'echo' | 'sealed'; x?: number; y?: number }[][]; pillars: Rect[]; route?: RunRoute; seed?: number; name?: string;
+  staged?: boolean; waves: { role?: Specialty; type: EType; mod?: 'echo' | 'sealed'; x?: number; y?: number }[][]; pillars: Rect[]; route?: RunRoute; seed?: number; name?: string;
 }
 
 interface Enemy extends RenderPosition {
+  role?: Specialty;
+  cast?: { x: number; y: number; until: number };
   aura?: boolean;
   elemental?: Partial<Record<Element, number>>;
   burns?: { id: 'ember' | 'poisonArrow'; next: number; remaining: number; damage: number }[];
@@ -437,7 +441,7 @@ export class Engine {
     this.tempoReady = false; this.tempoCd = 0;
     Object.assign(this.arsenal, { shots: 0, charge: 0, stacks: 0, stackUntil: 0, hasteUntil: 0, powerUntil: 0, hurtUntil: 0, guardUntil: 0, chain: 0, chainUntil: 0, shotStacks: 0, swordReady: false });
     this.roomClock = 0; this.inspireUntil = 0; this.schedulePotion(rng(((spec.seed ?? 1) ^ 0x81a56e39) >>> 0)); this.junctionClock = 0; this.pulseClock = 4;
-    this.waveIdx = 0; this.kills = 0; this.cleared = false; this.clearT = 0;
+    this.inkTrail = []; this.waveIdx = 0; this.kills = 0; this.cleared = false; this.clearT = 0;
     this.biome = biomeOf(spec.horizon); this.drops = []; this.delayed = []; this.laws = lawsOf(spec.horizon); this.zaps = []; this.parts = []; this.safe = null; this.stopBuff = false;
     Object.assign(this.hero, { x: 6, y: ROWS - 1.8, vx: 0, vy: 0, still: 0, cd: 0, shield: 0, run: 0, target: -1 });
     if (this.perks.has('ward')) this.giveShield(16, 8);
@@ -469,10 +473,10 @@ export class Engine {
       const point = this.spawnPoint(r, w.x ?? (isBoss(w.type) ? COLS / 2 : undefined), w.y ?? (isBoss(w.type) ? 3.4 : undefined), isBoss(w.type) || elite ? 3 : 1.55);
       if (!point) continue;
       const { x, y } = point;
-      const base = ENEMY_BASE_HP[w.type];
+      const base = ENEMY_BASE_HP[w.type] * (w.role ? 1.35 : 1);
       const max = Math.round(this.balance.hp * (aura ? this.balance.auraHp : 1) * base * hpMul(h, isBoss(w.type)) * (this.spec.challengeVersion === 2 ? (elite ? 3 : 1.15) : elite ? (this.spec.challenge ? 2.15 : 2.5) : 1));
       this.enemies.push({
-        id: this.nextId++, type: w.type, x, y, r, hp: max, max, aura,
+        id: this.nextId++, role: w.role, type: w.type, x, y, r, hp: max, max, aura,
         st: 'spawn', t: this.laws.includes('bell') ? 3 : 1, spawnTime: this.laws.includes('bell') ? 3 : 1, cd: (w.type === 'copper' ? 2.4 : 1) + this.roomRandom(), fx: 0, fy: 1, dash: 0, mod: w.mod, elite, shield: this.spec.challengeVersion === 2 && w.mod === 'sealed' ? 25 : 0, attacks: 0,
         dot: 0, dotT: 0, charges: 0, back: false, ax: 0, ay: 0, hitHero: false, slow: 0, link: 0,
       });
@@ -650,7 +654,8 @@ export class Engine {
     this.dodgeCd = Math.max(0, this.dodgeCd - dt); this.releaseT = Math.max(0, this.releaseT - dt);
     const s = this.stick; const mag = Math.hypot(s.dx, s.dy);
     const moveBonus = this.runBonuses().move;
-    const speed = 3.6 * Math.min(1.15 + moveBonus, this.stats.moveMul + moveBonus + (this.stats.weapon === 'demon' && this.stats.weaponRank === 14 ? .10 * (1 - h.hp / h.max) : 0) + (this.perks.has('swift') ? 0.08 : 0));
+    const inInk = this.inkTrail?.some(p => dist(h.x, h.y, p.x, p.y) < .59);
+    const speed = (inInk ? 2.7 : 3.6) * Math.min(1.15 + moveBonus, this.stats.moveMul + moveBonus + (this.stats.weapon === 'demon' && this.stats.weaponRank === 14 ? .10 * (1 - h.hp / h.max) : 0) + (this.perks.has('swift') ? 0.08 : 0));
     const deadZone = h.still > 0 ? 8 : 5;
     if (s.on && mag > deadZone) {
       const k = Math.min(1, (mag - 5) / 30) ** 1.45;
@@ -708,7 +713,7 @@ export class Engine {
       if (h.dead) return;
       if (this.spec.challengeVersion === 2) this.updateJunction(dt);
       else if (this.spec.reinforcement && this.waveIdx === 1) this.updateReinforcement();
-      else if (this.enemies.length <= (this.spec.challenge ? 0 : 1) && this.waveIdx < this.spec.waves.length && this.enemies.every((e) => e.st !== 'spawn')) this.spawnWave();
+      else if (this.enemies.length <= (this.spec.challenge || this.spec.staged ? 0 : 1) && this.waveIdx < this.spec.waves.length && this.enemies.every((e) => e.st !== 'spawn')) this.spawnWave();
       if (!this.enemies.length && this.waveIdx >= this.spec.waves.length) {
         this.cleared = true; this.potion = null; this.shots = []; this.hazards = []; this.clearT = 0.85;
       }
@@ -1331,7 +1336,59 @@ export class Engine {
     return count;
   }
 
+  private inkTrail: {x: number; y: number; until: number}[] = [];
+
+  private specialty(e: Enemy, dt: number, nx: number, ny: number, distance: number) {
+    const now = this.roomClock, h = this.hero;
+    if (e.role === 'ink') {
+      const last = this.inkTrail[this.inkTrail.length - 1];
+      if (!last || last.until <= now + 1.82) {
+        this.inkTrail.push({ x: e.x, y: e.y, until: now + 2.2 });
+      }
+      if (this.spec.route !== 'standard' && distance > 2.3) {
+        const side = e.id % 2 ? 1 : -1;
+        this.steer(e, h.x - ny * side * 2, h.y + nx * side * 2, 1.95 * this.movementMultiplier(e), dt);
+        return;
+      }
+      this.position(e, nx, ny, distance, dt);
+      return;
+    }
+    if (!e.cast) {
+      if (e.cd > 0) { this.position(e, nx, ny, distance, dt); return; }
+      if (e.role === 'sculptor' && e.attacks % 2 === 1) {
+        this.position(e, nx, ny, distance, dt);
+        return;
+      }
+      const partner = this.enemies.find(o => o.type === 'watcher' && o.hp > 0);
+      if (e.role === 'sculptor') e.attacks++;
+      const origin = partner ?? e;
+      const len = Math.max(.1, dist(origin.x, origin.y, h.x, h.y));
+      const offset = this.spec.route === 'standard' ? 0 : (e.id % 2 ? .22 : -.22);
+      const angle = Math.atan2(ny, nx) + offset;
+      e.cast = e.role === 'chime'
+        ? { x: Math.cos(angle), y: Math.sin(angle), until: now + 1.3 }
+        : { x: h.x + (origin.x - h.x) * 1.95 / len, y: h.y + (origin.y - h.y) * 1.95 / len, until: now + 1.2 };
+      if (partner && this.spec.route === 'epic' && partner.st === 'pos') partner.cd = .72;
+      return;
+    }
+    if (now < e.cast.until) return;
+    const { x, y } = e.cast;
+    e.cast = undefined;
+    e.cd = 4.8;
+    if (e.role === 'chime') {
+      this.hazards.push({ owner: e, kind: 'ring', x: e.x, y: e.y, r: .22, dir: 0, half: 0, t: 0,
+        dmg: 12 * this.attackMultiplier(e), src: 'chime', R: .1, gap: Math.atan2(y, x) });
+    } else if (x > 1.8 && x < COLS - 1.8 && y > 1.8 && y < ROWS - 1.8 && !this.inPillar(x, y, 1.8)
+      && dist(h.x, h.y, x, y) > 1.2 && !this.enemies.some(o => dist(o.x, o.y, x, y) < .8 + o.r)) {
+      this.pillars = [...this.pillars, { x: x - .5, y: y - .5, w: 1, h: 1, expires: now + 4 }];
+    }
+  }
+
   private updateEnemies(dt: number) {
+    if (this.inkTrail?.length) retain(this.inkTrail, p => p.until > this.roomClock);
+    if (this.pillars.some(p => p.expires && p.expires <= this.roomClock)) {
+      this.pillars = this.pillars.filter(p => !p.expires || p.expires > this.roomClock);
+    }
     const h = this.hero;
     const enemies = this.enemies;
     for (let i = 0; i < enemies.length; i++) {
@@ -1357,7 +1414,12 @@ export class Engine {
         case 'spawn': if (e.t <= 0) { e.st = 'pos'; } break;
         case 'stun': if (e.t <= 0) { e.st = 'rec'; e.t = 0.4; } break;
         case 'rec': if (e.t <= 0) e.st = 'pos'; break;
-        case 'pos': this.position(e, dx / d, dy / d, d, dt); break;
+        case 'pos': {
+          if (this.spec.staged && !e.cast && this.enemies.filter(o => o.st === 'sig' || o.cast).length >= 2) e.cd = Math.max(.2, e.cd);
+          if (e.role) this.specialty(e, dt, dx / d, dy / d, d);
+          else this.position(e, dx / d, dy / d, d, dt);
+          break;
+        }
         case 'sig':
           if (e.t <= 0) this.release(e, em);
           break;
@@ -1616,7 +1678,14 @@ export class Engine {
     if (wall && !reachesHero) {
       if (e.type === 'watcher') { e.st = 'stun'; e.t = 1.5; e.cd = 2.5; this.addFx(e.x, e.y - 0.8, 'УЯЗВИМ!', '#f2b544'); return; }
       const hitP = wall.pillar;
-      if (hitP) { this.pillars = this.pillars.filter((p) => p !== hitP); e.st = 'stun'; e.t = 1.8; this.addFx(e.x, e.y - 1, 'ОГЛУШЁН!', '#f2b544'); }
+      if (hitP) {
+        const tough = this.spec?.route === 'heroic' || this.spec?.route === 'epic';
+        if (tough && this.pillars.length === 1) hitP.cracked = false;
+        else if (tough && !hitP.cracked) hitP.cracked = true;
+        else {
+          this.pillars = this.pillars.filter(p => p !== hitP);
+          if (tough && this.pillars.length === 1) this.pillars[0].cracked = false;
+        } e.st = 'stun'; e.t = 1.8; this.addFx(e.x, e.y - 1, 'ОГЛУШЁН!', '#f2b544'); }
       else { e.st = 'rec'; e.t = 1.25; this.addFx(e.x, e.y - 1, 'ОКНО ДЛЯ ВЫСТРЕЛА', '#f2b544'); }
       this.endCharge(e); return;
     }
@@ -1667,11 +1736,11 @@ export class Engine {
     const h = this.hero, em = 1;
     this.hazards = this.hazards.filter((z) => {
       if (z.kind === 'ring') {
-        z.R! += 4.5 * dt; const dd = dist(h.x, h.y, z.x, z.y);
+        z.R! += (z.src === 'chime' ? 2.8 : 4.5) * dt; const dd = dist(h.x, h.y, z.x, z.y);
         if (Math.abs(dd - z.R!) < z.r + 0.25) {
           const ang = Math.atan2(h.y - z.y, h.x - z.x) - z.gap!;
           const along = Math.cos(ang) * dd, perp = Math.abs(Math.sin(ang) * dd);
-          if (!(along > 0 && perp < 1)) this.hurt(z.dmg * em, z.src, z.owner);
+          if (!(along > 0 && perp < (z.src === 'chime' ? 1.55 : 1))) this.hurt(z.dmg * em, z.src, z.owner);
         }
         return z.R! < 15;
       }
@@ -1847,7 +1916,7 @@ export class Engine {
       else if (z.kind === 'arc') { g.moveTo(z.x * C, z.y * C); g.arc(z.x * C, z.y * C, Math.max(0, z.r * C), z.dir - z.half, z.dir + z.half); g.closePath(); }
       else if (z.kind === 'ring') {
         g.lineWidth = z.r * C * 2; g.strokeStyle = 'rgba(217,84,63,0.55)';
-        const gapA = 1 / Math.max(z.R!, 1);
+        const gapA = Math.asin(Math.min(1, (z.src === 'chime' ? 1.55 : 1) / Math.max(z.R!, .01)));
         g.arc(z.x * C, z.y * C, Math.max(0, z.R! * C), z.gap! + gapA, z.gap! + Math.PI * 2 - gapA); g.stroke(); g.lineWidth = 1.5; continue;
       }
       g.fill(); g.stroke();
@@ -1879,6 +1948,13 @@ export class Engine {
       }
     }
     g.globalAlpha = 1;
+    g.save();
+    for (const p of this.inkTrail) {
+      g.globalAlpha = Math.min(.75, p.until - this.roomClock);
+      g.fillStyle = '#49285e'; g.strokeStyle = '#ce97ed'; g.lineWidth = 1;
+      g.beginPath(); g.arc(p.x*C, p.y*C, .59*C, 0, Math.PI*2); g.fill(); g.stroke();
+    }
+    g.restore();
     for (const e of this.enemies) this.drawEnemy(e, alpha, ts, view, true);
     const drawDrop = (p: Pickup) => {
       const x = drawX(p, alpha) * C, y = drawY(p, alpha) * C;
@@ -2007,7 +2083,15 @@ export class Engine {
       ...this.drops.map((p) => ({ depth: drawY(p, alpha), draw: () => drawDrop(p) })),
       ...this.arrows.map((a) => ({ depth: drawY(a, alpha), draw: () => drawBolt(a) })),
       ...this.shots.map((s) => ({ depth: drawY(s, alpha), draw: () => drawShot(s) })),
-      ...this.pillars.map((p) => ({ depth: p.y + p.h, draw: () => drawBattleBlock(g, view, p, C, stone) })),
+      ...this.pillars.map((p) => ({ depth: p.y + p.h, draw: () => {
+        drawBattleBlock(g, view, p, C, stone);
+        if (!p.cracked && !p.expires) return;
+        g.save(); g.translate((p.x + p.w/2)*C, (p.y + p.h/2)*C);
+        g.strokeStyle = p.cracked ? '#ffb36b' : '#a2faff'; g.lineWidth = 2.5; g.beginPath();
+        if (p.cracked) { g.moveTo(5,-21); g.lineTo(-4,-9); g.lineTo(3,-8); g.lineTo(-5,7); }
+        else g.arc(0,0,C*.67,-Math.PI/2,-Math.PI/2 + Math.PI*(p.expires! - this.roomClock)/2);
+        g.stroke(); g.restore();
+      } })),
       ...this.enemies.filter((e) => e.st !== 'spawn').map((e) => ({ depth: drawY(e, alpha) + e.r, draw: () => this.drawEnemy(e, alpha, ts, view, false) })),
       { depth: hy + HERO_RADIUS, draw: drawHero },
     ];
@@ -2056,6 +2140,12 @@ export class Engine {
       g.beginPath(); g.arc(x, y, r + 9, 0, Math.PI * 2); g.stroke(); g.setLineDash([]);
       g.strokeStyle = '#ffd2a0'; g.lineWidth = 2;
       g.beginPath(); g.arc(x, y, r + 9, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress); g.stroke(); return;
+    }
+    if (e.cast) {
+      g.save(); g.strokeStyle = '#93f6d8'; g.lineWidth = 2.5; g.setLineDash([5,4]);
+      if (e.role === 'sculptor') g.strokeRect((e.cast.x-.5)*C, (e.cast.y-.5)*C, C, C);
+      else { g.beginPath(); g.moveTo(x,y); g.lineTo(x + e.cast.x*18*C, y + e.cast.y*18*C); g.stroke(); }
+      g.restore(); return;
     }
     // Предупреждения контактных атак и опасных зон.
     if (e.st === 'sig' && (e.type === 'watcher' || (e.type === 'bull' && e.dash !== -1))) {
@@ -2126,6 +2216,14 @@ export class Engine {
       const sz = r * 2.9 * sc * (1 + Math.sin(ts / 220 + e.id) * 0.04);
       if (e.st === 'sig') { g.fillStyle = 'rgba(217,84,63,0.25)'; g.beginPath(); g.arc(x, y, r + 5, 0, Math.PI * 2); g.fill(); }
       g.save(); view.upright(g, x, y);
+      if (e.role) {
+        g.save();
+        const color = { ink: '#d894ff', sculptor: '#8ceaff', chime: '#ffd27a' }[e.role];
+        g.fillStyle = '#151420'; g.strokeStyle = color; g.lineWidth = 2;
+        g.beginPath(); g.arc(0,-sz+3,8,0,Math.PI*2); g.fill(); g.stroke();
+        g.fillStyle = color; g.font = 'bold 12px sans-serif'; g.textAlign = 'center';
+        g.fillText({ ink: '●', sculptor: '◆', chime: 'Ψ' }[e.role],0,-sz+7); g.restore();
+      }
       drawBattleSprite(g, spr, 0, e.type === 'moth' ? -7 : 0, sz, e.fx < 0);
       g.restore();
       if ((e.flash ?? 0) > 0) { g.globalAlpha = 0.55; g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1; }
@@ -2220,6 +2318,22 @@ export function makeRoom(node: number, horizon: number, route: RunRoute = 'stand
     return { ...meta, kind, waves: [[{ type: pair[0], mod: mods[0] }], [{ type: pair[1], mod: mods[1] }]], pillars: arrange(TEMPLATES[1]) };
   }
   const narrow: Rect[] = [{ x: 0.8, y: 7, w: 3.4, h: 1.1 }, { x: 7.8, y: 9.5, w: 3.4, h: 1.1 }];
+  if (!legacyCombat && [2, 4, 5, 8].includes(node) && route !== 'siege' && route !== 'ricochet') {
+    const role: Specialty = biome === 'salt' ? 'sculptor' : biome === 'archive' ? 'ink' : 'chime';
+    const type: EType = biome === 'salt' ? 'root' : biome === 'archive' ? 'salt' : 'copper';
+    const partner: EType = biome === 'salt' ? 'watcher' : biome === 'archive' ? 'moth' : 'root';
+    const special = { type, role, x: flip ? 8 : 4, y: 5 };
+    const ally = { type: partner, x: flip ? 4 : 8, y: 4 };
+    const scout = { type: 'salt' as const, x: 6, y: 3 };
+    const name = { sculptor: 'Соляной ваятель', ink: 'Клякса', chime: 'Камертон' }[role];
+    const room = { ...meta, kind: 'fight' as const, staged: true, pillars: node === 5 ? arrange(narrow) : [] };
+    if (node === 4) return { ...room, name: `Дуэль · ${name}`, waves: [[{ ...special, mod: 'sealed' }]] };
+    if (node === 8) return { ...room, name: `Дозор · ${name}`, waves: [[special, ally, scout]] };
+    const waves = route === 'epic' ? [[special], [ally], [special, ally]]
+      : route === 'heroic' ? [[ally, scout], [{ ...special, mod: 'sealed' as const }, ally]]
+      : [[special, scout], [ally, scout]];
+    return { ...room, name: `Арена · ${name}`, waves };
+  }
   if (!legacyCombat && horizon > 1) {
     const crossfire = route === 'ricochet' || biome === 'bronze';
     const support: EType = route === 'siege' || biome === 'archive' ? 'binder' : crossfire ? 'copper' : 'moth';

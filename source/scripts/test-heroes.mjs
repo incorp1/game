@@ -1228,7 +1228,14 @@ test('Ожидающая добыча переживает загрузку, н�
   p.run.node = 9; p.run.cleared = false; p.run.roll = boss;
   const won = restore(p);
   const loot = game.finishFloor(won, boss, 1, p.activeHero, 1);
-  assert.equal(loot.coins, [...rooms, boss].reduce((sum, r) => sum + r.r.coins, 0));
+  assert.equal(loot.coins, 45 + [...rooms, boss].reduce((sum, r) => sum + r.r.coins, 0));
+  for (const [depth, role] of [[1, 'sculptor'], [5, 'ink'], [9, 'chime']]) {
+    const room = makeRoom(2, depth, 'epic');
+    assert.deepEqual(room.waves.map(w => w.length), [1, 1, 2]);
+    assert.equal(room.waves[2][0].role, role);
+    assert.equal(makeRoom(4, depth).waves.flat().length, 1);
+    assert.equal(makeRoom(5, depth, 'heroic').waves[1][0].mod, 'sealed');
+  }
   assert.equal(won.coins, baseline[0] + loot.coins);
   assert.equal(won.items.length, baseline[1] + loot.items.length);
   assert.equal(won.run, null);

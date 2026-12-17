@@ -752,7 +752,14 @@ export function finishFloor(p: Profile, boss: Roll, kills: number, hero: HeroId,
     const shards = addChestShards(p, focus, 1);
     if (shards) total.notes.push(`${HEROES[focus].name}: +${shards} осколок за победу над боссом`);
   }
-  recordRouteClear(p, run.route ?? 'standard', depth);
+  const route = run.route ?? 'standard';
+  if (route !== 'ricochet' && route !== 'siege' && routeUnlocked(p, route, depth) && !p.routeClears[route].includes(depth)) {
+    const bonus = { standard: 45, heroic: 75, epic: 110 }[route];
+    p.coins += bonus;
+    total.coins += bonus;
+    total.notes.push(`Первая победа: +${bonus} монет на сундук`);
+  }
+  recordRouteClear(p, route, depth);
   if (p.maxHorizon >= 3 && !p.heroArchive?.entries.urasil?.open) migrateHeroes(p);
   p.run = null;
   return total;
