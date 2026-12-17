@@ -49,7 +49,8 @@
 .gear-xp-mark b { position: absolute; bottom: 4px; left: 0; color: #b8def7; background: #19222b; border-radius: 3px; padding: 0 2px; font-size: 9px; line-height: 12px; }
 .gear-xp-mark i { display: block; height: 100%; border-radius: inherit; background: #83b8df; }
 .forge-gear-picker { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
-.forge-gear-choice { display: grid; place-items: center; width: 44px; height: 44px; border: 2px solid; border-radius: 7px; background: #27232b; }
+.forge-gear-choice { position: relative; display: grid; place-items: center; width: 44px; height: 44px; border: 2px solid; border-radius: 7px; background: #27232b; }
+.forge-gear-level { position: absolute; top: 1px; right: 1px; padding: 0 2px; border-radius: 3px; background: #17141a; color: #f6d99f; font-size: 9px; font-weight: 700; line-height: 11px; font-variant-numeric: tabular-nums; pointer-events: none; }
 .forge-gear-choice[aria-pressed="true"] { background: #43323f; box-shadow: inset 0 0 0 2px #f2ce93; }
 .forge-gear-choice:focus-visible { outline: 2px solid #f2ce93; outline-offset: 2px; }
 .gear-mastery { margin: 8px 0; padding: 8px; border: 1px solid #42454d; border-radius: 7px; background: #25262c; color: #d5d3d4; font-size: 12px; }

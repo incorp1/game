@@ -818,6 +818,7 @@ export const GEAR_UPGRADES = Array.from({ length: 100 }, (_, i) => {
 export type GearProgress = { xp: number; level: number };
 const EMPTY_GEAR_PROGRESS: Readonly<GearProgress> = Object.freeze({ xp: 0, level: 0 });
 const MAX_GEAR_XP = GEAR_UPGRADES[GEAR_UPGRADES.length - 1].xp;
+const gearXpLimit = (level: number) => GEAR_UPGRADES[level]?.xp ?? MAX_GEAR_XP;
 const gearInteger = (n: unknown, max: number) => typeof n === 'number' && Number.isFinite(n) ? Math.floor(Math.min(max, Math.max(0, n))) : 0;
 export const gearProgress = (p: Profile, base: string): Readonly<GearProgress> => p.gearProgress?.[base] ?? EMPTY_GEAR_PROGRESS;
 
@@ -839,7 +840,7 @@ function migrateGearProgress(p: Profile) {
   const clean: Record<string, GearProgress> = {};
   for (const { id } of BASES) {
     const level = Math.max(legacy.get(id) ?? 0, p.gearProgressVersion === 2 ? gearInteger(old?.[id]?.level, 100) : gearInteger(old?.[id]?.level, 5) * 3);
-    const xp = Math.max(gearInteger(old?.[id]?.xp, p.gearProgressVersion === 2 ? MAX_GEAR_XP : 900), level ? GEAR_UPGRADES[level - 1].xp : 0);
+    const xp = Math.max(gearInteger(old?.[id]?.xp, Math.min(p.gearProgressVersion === 2 ? MAX_GEAR_XP : 900, gearXpLimit(level))), level ? GEAR_UPGRADES[level - 1].xp : 0);
     if (xp || level) clean[id] = { xp, level };
   }
   p.gearProgress = clean;
@@ -866,9 +867,9 @@ function awardGearXp(p: Profile, bases: string[], depth: number, route: RunRoute
   for (const base of new Set(bases)) {
     if (!BASE_BY_ID.has(base)) continue;
     const old = gearProgress(p, base);
-    const amount = Math.min(earned, MAX_GEAR_XP - old.xp);
-    if (amount <= 0) continue;
-    (p.gearProgress ??= {})[base] = { ...old, xp: old.xp + amount };
+    const xp = Math.min(old.xp + earned, gearXpLimit(old.level));
+    if (xp === old.xp) continue;
+    (p.gearProgress ??= {})[base] = { ...old, xp };
   }
 }
 export function upgradeGear(p: Profile, base: string): Err {
@@ -879,7 +880,7 @@ export function upgradeGear(p: Profile, base: string): Err {
   if (progress.xp < cost.xp) return 'Не хватает опыта экипировки';
   const error = pay(p, { coins: cost.coins });
   if (error) return error;
-  (p.gearProgress ??= {})[base] = { xp: progress.xp, level: progress.level + 1 };
+  (p.gearProgress ??= {})[base] = { xp: cost.xp, level: progress.level + 1 };
   return null;
 }
 

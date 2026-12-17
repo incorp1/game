@@ -11,7 +11,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { HeroShop } from './HeroShop';
 import HeroRoster from './HeroRoster';
 import { NoticeContext, NoticeMark } from './NoticeMark';
-import { collectNotices, milestones } from './notices';
+import { availableUpgradeCounts, collectNotices, milestones } from './notices';
 import { HEROES, heroBattleSprite } from './heroes';
 import * as Dialog from '@radix-ui/react-dialog';
 import './inventory.css';
@@ -92,6 +92,7 @@ export default function Camp({ profile, onStart }: { profile: Profile; onStart: 
   }, [jump]);
   const p = profile;
   const queued = p.notices ?? [];
+  const upgradeCounts = mainTab(tab) === 'gear' ? availableUpgradeCounts(p) : { hero: 0, relic: 0 };
   const dismiss = (keys: string[]) => {
     p.notices = queued.filter((notice) => !keys.includes(notice.key));
     saveProfile(p); force((x) => x + 1);
@@ -177,9 +178,13 @@ export default function Camp({ profile, onStart }: { profile: Profile; onStart: 
         {mainTab(tab) === 'gear' && <>
           <header className="inventory-heading"><h1 className="font-display">Инвентарь</h1><span>Личный арсенал</span></header>
           <div className="inventory-tabs" role="group" aria-label="Раздел инвентаря">
-            {INVENTORY_TABS.map(([id, label]) => <button key={id} aria-pressed={tab === id} onClick={() => openTab(id)}>
-              {id === 'relic' ? <RelicGem size={15} className="relic-nav-icon" aria-hidden="true" /> : <Ico n={`tab-${id}`} s={16} />}{label}{queued.some((notice) => notice.tab === id) && <i aria-label="Есть новые события" />}
-            </button>)}
+            {INVENTORY_TABS.map(([id, label]) => {
+              const count = id === 'hero' || id === 'relic' ? upgradeCounts[id] : 0;
+              return <button key={id} aria-pressed={tab === id} aria-label={count ? `${label}, можно улучшить или открыть: ${count}` : undefined} onClick={() => openTab(id)}>
+                {id === 'relic' ? <RelicGem size={15} className="relic-nav-icon" aria-hidden="true" /> : <Ico n={`tab-${id}`} s={16} />}{label}
+                {count > 0 ? <span className="inventory-tab-count" aria-hidden="true">{count}</span> : queued.some((notice) => notice.tab === id) && <i aria-label="Есть новые события" />}
+              </button>;
+            })}
           </div>
         </>}
         {tab === 'relic' && <RelicVault profile={p} act={act} />}
@@ -690,12 +695,16 @@ function ForgeTab({ p, act }: { p: Profile; act: Act }) {
       <h3 className="font-display text-sm">Улучшение экипировки</h3>
       {item ? <>
         <div className="forge-gear-picker" role="group" aria-label="Надетая экипировка">
-          {gear.map((choice) => <button key={choice.id} type="button" className="forge-gear-choice"
-            style={{ borderColor: Q_COLORS[choice.q] }} aria-pressed={choice.id === item.id}
-            aria-label={`${itemName(choice)} · ${Q_NAMES[choice.q]}`} title={itemName(choice)}
-            onClick={() => setSelected(choice.id)}>
-            <span aria-hidden="true"><ItemImg base={choice.base} s={32} /></span>
-          </button>)}
+          {gear.map((choice) => {
+            const { level } = gearProgress(p, choice.base);
+            return <button key={choice.id} type="button" className="forge-gear-choice"
+              style={{ borderColor: Q_COLORS[choice.q] }} aria-pressed={choice.id === item.id}
+              aria-label={`${itemName(choice)} · ${Q_NAMES[choice.q]} · уровень ${level}`} title={itemName(choice)}
+              onClick={() => setSelected(choice.id)}>
+              <span aria-hidden="true"><ItemImg base={choice.base} s={32} /></span>
+              <span className="forge-gear-level" aria-hidden="true">{level}</span>
+            </button>;
+          })}
         </div>
         <p className="text-sm font-semibold" style={{ color: Q_COLORS[item.q] }}>{itemName(item)}</p>
         <GearMastery p={p} item={item} act={act} />

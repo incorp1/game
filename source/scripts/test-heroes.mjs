@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const out = mkdtempSync(join(tmpdir(), 'kpm-heroes-'));
 const root = fileURLToPath(new URL('..', import.meta.url));
-let game, roster, relicModule, weapons, combatBalance, Engine, makeRoom, milestones, collectNotices, perkOptions, missRate, evadeRate, PERKS, ENEMY_BASE_HP, runUpgradeBonuses, RUN_UPGRADES;
+let game, roster, relicModule, weapons, combatBalance, Engine, makeRoom, milestones, collectNotices, availableUpgradeCounts, perkOptions, missRate, evadeRate, PERKS, ENEMY_BASE_HP, runUpgradeBonuses, RUN_UPGRADES;
 try {
   const result = spawnSync(process.execPath, ['node_modules/typescript/bin/tsc', 'src/game/model.ts', 'src/game/engine.ts', 'src/game/notices.ts', '--target', 'ES2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out], { cwd: root, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -19,9 +19,51 @@ try {
   relicModule = (await import(join(out, 'relics.js'))).default;
   ({ Engine, makeRoom, perkOptions, missRate, evadeRate, PERKS, ENEMY_BASE_HP } = (await import(join(out, 'engine.js'))).default);
   ({ runUpgradeBonuses, RUN_UPGRADES } = (await import(join(out, 'run-upgrades.js'))).default);
-  ({ milestones, collectNotices } = (await import(join(out, 'notices.js'))).default);
+  ({ milestones, collectNotices, availableUpgradeCounts } = (await import(join(out, 'notices.js'))).default);
 } finally { rmSync(out, { recursive: true, force: true }); }
 const { newProfile, importProfile, rollRoom, commitRoom, emptyReward, mergeReward } = game;
+
+test('Опыт останавливается на 52 до повышения с уровня 3 на 4', () => {
+  const p = newProfile();
+  const base = p.items.find(({ id }) => id === p.equip.weapon).base;
+  p.gearProgress = { [base]: { level: 3, xp: 51 } };
+  game.bindRng(p);
+  const clear = () => {
+    const boss = rollRoom(p, 'boss', 1, 9, 'salt');
+    p.run = { h: 1, node: 9, route: 'standard', roll: boss, total: emptyReward(), gearBases: [base] };
+    assert.ok(game.finishFloor(p, boss, 1, p.activeHero, 1));
+  };
+  clear();
+  assert.deepEqual(game.gearProgress(p, base), { level: 3, xp: 52 });
+  clear();
+  assert.equal(game.gearProgress(p, base).xp, 52);
+  p.gearProgress[base].xp = 100;
+  assert.deepEqual(game.gearProgress(restore(p), base), { level: 3, xp: 52 });
+  p.coins = game.GEAR_UPGRADES[3].coins;
+  assert.equal(game.upgradeGear(p, base), null);
+  assert.deepEqual(game.gearProgress(p, base), { level: 4, xp: 52 });
+  clear();
+  assert.equal(game.gearProgress(p, base).xp, 56);
+});
+
+test('Счётчики показывают только доступные карточки, по одной на героя или реликвию', () => {
+  const p = newProfile();
+  p.coins = 0;
+  assert.deepEqual(availableUpgradeCounts(p), { hero: 0, relic: 0 });
+  p.coins = roster.heroLevelPrice(1);
+  assert.equal(availableUpgradeCounts(p).hero, 1);
+  assert.equal(roster.levelUpHero(p, 'atreus'), null);
+  assert.equal(availableUpgradeCounts(p).hero, 0);
+  const relic = relicModule.RELICS[0];
+  const shards = relicModule.RELIC_RARITIES[relic.tier].unlock;
+  p.relics = { [relic.id]: { level: -1, stars: 0, shards } };
+  assert.equal(availableUpgradeCounts(p).relic, 1);
+  assert.equal(relicModule.upgradeRelic(p, relic.id), null);
+  assert.equal(availableUpgradeCounts(p).relic, 0);
+  p.relics[relic.id].shards = 999;
+  p.coins = 10000;
+  assert.equal(availableUpgradeCounts(p).relic, 1);
+});
 
 test('Проекция боя сохраняет направление джойстика и помещает комнату в холст', async () => {
   const view = await import('../src/game/battle-view.ts');
