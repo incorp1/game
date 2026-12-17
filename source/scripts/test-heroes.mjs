@@ -275,7 +275,7 @@ test('Реликвии: добыча сохраняется только при 
 test('Подсказки показывают суммарный бонус с учётом знака и дробной части', () => {
   assert.equal(game.talentBonus('str', 3), '+6% базового урона');
   assert.equal(game.talentBonus('dex', 5), '−5% к паузе между выстрелами');
-  assert.equal(game.talentBonus('reach', 7), '+0,56 клетки дальности');
+  assert.equal(game.talentBonus('recovery',7), '+14% лечения от сердец');
 });
 
 test('Три редких нагрудника превращаются в одни эпические без потери улучшений основы', () => {
@@ -369,46 +369,32 @@ test('Массовое объединение тратит только гото
   assert.equal(game.fuseAllItems(p), 0);
 });
 
-test('Розыгрыш талантов учитывает редкость, пороги и старые уровни', () => {
-  const p = importProfile(JSON.stringify({ ...newProfile(), coins: 1000, attr: { str: 2, vit: 4, dex: 1 } }));
-  assert.deepEqual(p.attr, { str: 2, vit: 4, dex: 1, guard: 0, aim: 0, reach: 0, accuracy: 0, dodge: 0, impact: 0 });
-  assert.equal(game.talentPrice(newProfile()), 80);
-  assert.equal(game.talentPrice(p), 185);
-  assert.deepEqual(game.talentPool(p).map(({ id }) => id), ['str', 'vit', 'dex']);
-  p.maxHorizon = 7;
-  const pool = game.talentPool(p);
-  assert.deepEqual(pool.map(({ weight }) => weight), [10, 4, 25, 25, 50, 50, 25, 25, 50]);
-  const total = pool.reduce((sum, { weight }) => sum + weight, 0);
-  const rollFor = (id) => {
-    const i = pool.findIndex((entry) => entry.id === id);
-    return (pool.slice(0, i).reduce((sum, { weight }) => sum + weight, 0) + .5) / total;
-  };
-  for (const { id: expected } of pool) {
-    const copy = importProfile(JSON.stringify(p));
-    assert.deepEqual(game.trainTalent(copy, () => rollFor(expected)), { id: expected });
-    assert.equal(copy.coins, 815);
-    assert.deepEqual(copy.attr, { ...p.attr, [expected]: p.attr[expected] + 1 });
-    assert.ok(game.talentPrice(copy) > 185);
-  }
-  const before = game.heroStats(p);
-  for (const id of ['guard', 'aim', 'reach']) assert.deepEqual(game.trainTalent(p, () => rollFor(id)), { id });
-  const after = game.heroStats(p);
-  assert.equal(after.armor, before.armor + 1);
-  assert.equal(after.crit, before.crit + 0.005);
-  assert.equal(after.range, before.range + 0.08);
-});
-
-test('Розыгрыш не списывает монеты при отказе и исключает максимальные таланты', () => {
+test('Слава, цена, лимит, распределение и сохранение старых бонусов', () => {
+  const old = importProfile(JSON.stringify({...newProfile(),attr:{dex:15,reach:7,vit:3}}));
+  assert.equal(old.attr.tempo,5); assert.equal(old.attr.reach,7); assert.equal(old.attr.vit,3);
   const p = newProfile();
-  assert.match(game.trainTalent(p, () => assert.fail('не должно быть розыгрыша')).error, /монет/);
-  assert.deepEqual(p.attr, newProfile().attr);
-  p.coins = 1000;
-  p.attr.str = p.attr.vit = p.attr.dex = 5;
-  assert.match(game.trainTalent(p, () => assert.fail('не должно быть розыгрыша')).error, /доступных/);
-  assert.equal(p.coins, 1000);
-  p.maxHorizon = 7;
-  p.attr.guard = 10;
-  assert.deepEqual(game.talentPool(p).map(({ id }) => id), ['str', 'vit', 'dex', 'aim', 'reach', 'accuracy', 'dodge', 'impact']);
+  assert.match(game.trainTalent(p).error,/монет/);
+  p.coins = 3000000;
+  assert.equal(game.talentPrice(p),80);
+  assert.equal(game.trainTalent(p).id,'glory');
+  assert.equal(p.coins,2999920);
+  assert.match(game.trainTalent(p).error,/доступных/);
+  assert.deepEqual([70,110,115,120].map(game.talentLimit),[111,191,201,206]);
+  p.level=30; p.mastery=1080000;
+  let last=80;
+  for(let i=1;i<206;i++) {
+    const price=game.talentPrice(p); assert.ok(price>=last);last=price;
+    const before=p.coins;
+    assert.ok(game.trainTalent(p,()=>.375).id);
+    assert.equal(before-p.coins,price);
+  }
+  for(const id of game.TALENT_IDS) assert.equal(p.attr[id],game.TALENTS[id].max);
+  assert.equal(game.talentPool(p).length,0);
+});
+test('Темп кампании: даже при двух единицах света за минуту нужно 200 часов',()=>{
+  let wins=0;
+  for(let i=1;i<99;i++) wins+=Math.ceil(game.lightNeed(i)/2);
+  assert.ok(wins>=12000); assert.equal(game.beaconGain(1,80,'epic'),0);
 });
 
 for (const hz of [60, 120]) {

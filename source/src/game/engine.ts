@@ -407,7 +407,7 @@ export class Engine {
       else if (dist(h.x, h.y, p.x, p.y) <= HERO_RADIUS + .35) {
         this.potion = null;
         if (this.stats?.weapon === 's-2-0') this.giveShield(Math.round(h.max * .15), 5);
-        this.potionRegen.push({ left: 5, rate: h.max * .02 * (1 + Math.min(.6, this.gearBonus('heal'))) });
+        this.potionRegen.push({ left: 5, rate: h.max * .02 * (1 + .02*(this.stats?.training?.recovery ?? 0)) * (1 + Math.min(.6, this.gearBonus('heal'))) });
         this.addFx(h.x, h.y - .8, 'Лечение', '#a5e4ad');
       }
     }
@@ -1078,7 +1078,7 @@ export class Engine {
     if (!activeElements.length) return;
     const now = this.roomClock, timers = e.elemental ??= {};
     const power = this.attackPower() * (a.ranged === 0 && a.hit.size === 1 && !a.banked ? 1 : ARROW_TUNING.extraElementPower);
-    const scale = (id: Element) => power * (1 + Math.min(.6, this.gearBonus(id) + this.gearBonus('magic'))) * (id !== 'holyArrow' && this.perks.has('elementBoost') ? ELEMENT_BOOST : 1) *
+    const scale = (id: Element) => power * (1 + .02*(this.stats.training?.rune ?? 0)) * (1 + Math.min(.6, this.gearBonus(id) + this.gearBonus('magic'))) * (id !== 'holyArrow' && this.perks.has('elementBoost') ? ELEMENT_BOOST : 1) *
       (id !== 'holyArrow' && this.perks.has('elementCrit') && Math.random() < ELEMENT_CRIT_CHANCE ? ELEMENT_CRIT_POWER : 1);
     for (const id of activeElements) {
       if ((timers[id] ?? 0) > now) continue;
@@ -1272,6 +1272,8 @@ export class Engine {
     if (shadow >= 8 && this.enemies.filter((e) => e.hp > 0).length >= 5) protection += shadow >= 14 ? .16 : .10;
     if (gold >= 8 && a && a.hurtUntil - .5 > this.roomClock) protection += gold >= 14 ? .35 : .25;
     d *= 1 - Math.min(.35, protection);
+    if (h.still > 0) d *= 1 - .006*(this.stats.training?.block ?? 0);
+    if (contact) d *= 1 - .01*(this.stats.training?.contact ?? 0);
     if (this.perks.has('padding')) d *= .97;
     if (h.hp < h.max * .40 && this.perks.has('resolve')) d *= .8;
     const reduction = d > 0 ? this.ability.defend() : 0;

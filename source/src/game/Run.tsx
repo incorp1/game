@@ -17,7 +17,7 @@ import { milestones, collectNotices } from './notices';
 const perkGlyphs = { multi: Repeat, ricochet: CornerUpRight, bounce: Repeat, diagonal: ArrowUpRight, side: ArrowLeftRight, rear: ArrowDown, flame: Flame, frost: Snowflake, poison: Droplet, bolt: Zap, dark: Moon, holy: Sparkles };
 
 type Overlay =
-  | { k: 'none' } | { k: 'perk'; opts: typeof PERKS } | { k: 'rest' }
+  | { k: 'none' } | { k: 'perk'; opening?: boolean; opts: typeof PERKS } | { k: 'rest' }
   | { k: 'junction' } | { k: 'end'; win: boolean; src?: string } | { k: 'pause' };
 
 
@@ -80,7 +80,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
     eng.current!.startRoom(spec);
   };
 
-  const offer = (n: number) => { setShowLearned(false); setOv({ k: 'perk', opts: perkOptions(taken.current, (seed + n * 268582165) >>> 0, n) }); };
+  const offer = (n: number) => { setShowLearned(false); setOv({ k: 'perk', opening: n === 0, opts: perkOptions(taken.current, (seed + n * 268582165) >>> 0, n) }); };
   const showRoom = (next: number) => {
     setNode(next); nodeRef.current = next; setOv({ k: 'none' });
     startRoom(room(next));
@@ -144,7 +144,8 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
       else startRoom(makeRoom(resume.node, horizon, route, seed, !!resume.roll && !resume.roll.challenge, !!resume.roll?.challenge && !resume.roll.challengeVersion, legacyCombat), resume.roll);
     } else {
       if (!training) p.stats.runs++;
-      startRoom(room(training ? 9 : 1));
+      if (!training && p.attr.glory) offer(0);
+      else startRoom(room(training ? 9 : 1));
     }
     const vis = () => { if (document.hidden) setOv((o) => (o.k === 'none' ? { k: 'pause' } : o)); };
     document.addEventListener('visibilitychange', vis);
@@ -304,12 +305,16 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
               <button className="btn-sec mt-2 w-full" disabled={!perkOptions(taken.current, seed).length} onClick={restPerk}>✦ Ещё одно умение</button>
             </>)}
             {ov.k === 'perk' && <section aria-labelledby="perk-heading">
-              <header className="perk-banner"><Sparkles size={18} aria-hidden="true" /><h2 id="perk-heading" className="font-display">Усиление забега</h2><Sparkles size={18} aria-hidden="true" /></header>
+              <header className="perk-banner"><Sparkles size={18} aria-hidden="true" /><h2 id="perk-heading" className="font-display">{ov.opening ? 'Слава · первое умение' : 'Усиление забега'}</h2><Sparkles size={18} aria-hidden="true" /></header>
               <p className="perk-instruction">Выбери одно · действует до конца похода</p>
               <div className="perk-cards" style={{ gridTemplateColumns: `repeat(${ov.opts.length || 1}, minmax(0, 1fr))` }}>
                 {ov.opts.map((o) => { const rarity = PERK_RARITY[o.rarity]; const Glyph = o.glyph ? perkGlyphs[o.glyph as keyof typeof perkGlyphs] : undefined; return (
                   <button key={o.id} className="perk-card" data-rarity={o.rarity} onClick={() => {
-                    taken.current.add(o.id); eng.current!.addPerk(o.id); setOv({ k: 'none' }); advance(nodeRef.current);
+                    taken.current.add(o.id); eng.current!.addPerk(o.id); if (ov.opening) showRoom(1);
+                    else {
+                      if (p.attr.inspire) eng.current!.heal(.005*p.attr.inspire);
+                      setOv({ k: 'none' }); advance(nodeRef.current);
+                    }
                   }}>
                     <small>{rarity.name}</small><b>{o.name}</b>
                     <span className="perk-card-emblem" data-emblem={o.role}>{o.art ? <img src={o.art} width={40} height={40} alt="" className="rounded-md" /> : Glyph ? <Glyph size={27} color={o.tint ?? rarity.color} aria-hidden="true" /> : <AbilityIcon icon={o.icon} />}</span>

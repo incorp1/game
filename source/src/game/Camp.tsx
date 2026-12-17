@@ -23,7 +23,7 @@ import { Fragment, useState } from 'react';
 import {
   ROUTES, routeUnlocked, ROUTE_BOSS_BONUS, type Biome, type Route,  BASES, SLOTS, gearSlotFor, toggleEquipment, slotKind, type EquipSlot, SLOT_NAMES, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
   setInscription, NAMED_FX, lawsOf, LAWS, isAtlas, floorLoot, gearQualityWeights, gearProgress, equippedGearItems, GEAR_UPGRADES, upgradeGear, fuseItem, previewFusion, fuseAllItems, fusionCopies, fusionRecipes, fusionRule, compareGearByRarity,
-  TALENTS, TALENT_IDS, TALENT_RARITIES, talentPrice, talentBonus, talentFloor, talentPool, trainTalent, type Talent,
+  TALENTS, TALENT_IDS, talentPrice, talentBonus, talentCount, talentLimit, trainingLevel, lightNeed, beaconGain, talentPool, trainTalent, type Talent,
   saveProfile, importProfile, newProfile, replaceProfile, biomeOf, BIOMES, MAX_OPEN_HORIZON, type Profile, type Item, type Err, type Slot,
 } from './model';
 import { ENAMES, LESSONS, ATTACK_NAMES } from './engine';
@@ -255,6 +255,7 @@ function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
         <FloorMap current={p.horizon} unlocked={p.maxHorizon} onSelect={selectFloor} />
         <button aria-label="Следующий этаж" disabled={p.horizon >= p.maxHorizon} onClick={() => selectFloor(p.horizon + 1)}><ChevronRight size={20} /></button>
       </div>
+      {p.maxHorizon > 10 && p.maxHorizon < 99 && <small className="beacon-progress">Маяк {p.maxHorizon+1} · {p.light ?? 0}/{lightNeed(p.maxHorizon)} · {p.horizon < p.maxHorizon-8 ? `Свет с этажа ${p.maxHorizon-8}` : `+${beaconGain(p.horizon,p.maxHorizon,'standard')} / +1,5 / +2`}{!p.routeClears.standard.includes(p.maxHorizon) && ` · Пройди ${p.maxHorizon} на обычном`}</small>}
       <div className="expedition-route" data-notice-keys="atlas">
         <div className="expedition-caption"><h2>Сложность</h2></div>
         <div className="route-options" role="group" aria-label="Сложность похода">
@@ -727,43 +728,44 @@ function TrainingPanel({ p, act }: { p: Profile; act: Act }) {
   const price = talentPrice(p);
   const canBuy = pool.length > 0 && p.coins >= price;
   const format = (value: number) => value.toLocaleString('ru-RU');
-  const nextFloor = Math.min(...TALENT_IDS.filter((key) => p.attr[key] < TALENTS[key].max).map((key) => talentFloor(key, p.attr[key])));
+  const count = talentCount(p), level = trainingLevel(p);
+  let next = level;
+  while (next < 120 && talentLimit(next) <= count) next++;
   return <>
       <div className="inv-sheet-scroll">
-        <div className="talent-intro"><p>Случайный талант · бонус для всех героев</p><b><Ico n="coin" />{format(p.coins)}</b></div>
+        <div className="talent-intro"><p>Таланты {count}/206 · Ранг {level}</p><b><Ico n="coin" />{format(p.coins)}</b></div>
         <ul className="talent-grid" aria-label="Таланты и шансы улучшения">{TALENT_IDS.map((key, i) => {
           const info = TALENTS[key], rank = p.attr[key];
-          const floor = talentFloor(key, rank);
+
           const maxed = rank >= info.max;
           const weight = pool.find((entry) => entry.id === key)?.weight;
           return <li key={key}><Popover.Root>
-            <Popover.Trigger type="button" className="talent-card" data-rarity={info.rarity} data-result={result === key} aria-label={`${info.name}, уровень ${rank} из ${info.max}, подробнее`}>
+            <Popover.Trigger type="button" className="talent-card" data-rarity={i < 4 ? 'common' : i < 8 ? 'rare' : 'epic'} data-result={result === key} aria-label={`${info.name}, уровень ${rank} из ${info.max}, подробнее`}>
               <span className="talent-level">{maxed ? 'МАКС.' : `${rank} / ${info.max}`}</span>
-              {i < 6 ? <span aria-hidden="true" className="talent-art" style={{ backgroundPosition: `${(i % 3) * 50}% ${Math.floor(i / 3) * 100}%` }} /> : <span className="grid h-12 w-12 place-items-center rounded-md bg-[#21182c] text-[#ffcf89]" aria-hidden="true">{key === 'accuracy' ? <Crosshair /> : key === 'dodge' ? <Wind /> : <Zap />}</span>}
+              <span className="talent-art" aria-hidden="true" style={{backgroundPosition:`${(i%4)*100/3}% ${Math.floor(i/4)*50}%`}} />
               <b>{info.name}</b>
-              <small>{TALENT_RARITIES[info.rarity].label}</small>
-              <small>{maxed ? 'Улучшен полностью' : weight ? `${(100 * weight / totalWeight).toLocaleString('ru-RU', { maximumFractionDigits: 1 })}%` : `С этажа ${floor}`}</small>
+              <small>{maxed ? 'Готово' : weight ? `${(100 * weight / totalWeight).toLocaleString('ru-RU', {maximumFractionDigits:1})}%` : '—'}</small>
             </Popover.Trigger>
             <Popover.Portal><Popover.Content className="talent-tip" aria-label={info.name} side="top" sideOffset={7} collisionPadding={10} onOpenAutoFocus={(event) => event.preventDefault()}>
               <div><strong>{info.name}</strong><span>Ур. {rank} / {info.max}</span></div>
               <p>За уровень: {talentBonus(key, 1)}</p>
               <p>Сейчас: <b>{rank ? talentBonus(key, rank) : 'нет бонуса'}</b></p>
-              {key === 'aim' && <p>Общий шанс крита не выше 30%.</p>}
-              {!maxed && !weight && <p>Следующее улучшение с этажа {floor}.</p>}
+              {!maxed && <p>Далее: {talentBonus(key,rank+1)}</p>}
+              {!maxed && !weight && <p>{pool.length ? 'Сначала подтянутся другие таланты.' : `Нужен ранг ${next}.`}</p>}
               <Popover.Arrow className="talent-tip-arrow" />
             </Popover.Content></Popover.Portal>
           </Popover.Root></li>;
         })}</ul>
       </div>
       <div className="talent-purchase">
-        <div role="status">{result ? <><b>{TALENTS[result].name} · ур. {p.attr[result]}</b><p>{talentBonus(result, p.attr[result])}</p></> : <p>Редкие таланты выпадают реже</p>}</div>
+        <div role="status">{result ? <><b>{TALENTS[result].name} · ур. {p.attr[result]}</b><p>{talentBonus(result, p.attr[result])}</p></> : <p>{!p.attr.glory ? 'Первой откроется Слава' : `Лимит ранга: ${talentLimit(level)} · ${p.level < 30 ? 'Растёт с уровнем' : `${p.mastery % 12000}/12 000 опыта`}`}</p>}</div>
         <button type="button" className="btn-primary w-full" disabled={!canBuy} onClick={() => act(() => {
           const draw = trainTalent(p);
           if ('error' in draw) return draw.error;
           setResult(draw.id);
           return null;
         }, '')}>
-          {!pool.length ? (Number.isFinite(nextFloor) ? `Следующее улучшение с этажа ${nextFloor}` : 'Все таланты улучшены') : <>{canBuy ? 'Улучшить' : 'Не хватает монет'} · <Ico n="coin" /> {format(price)}</>}
+          {!pool.length ? (count < 206 ? `Следующее улучшение · ранг ${next}` : 'Все таланты улучшены') : <>{canBuy ? 'Улучшить' : 'Не хватает монет'} · <Ico n="coin" /> {format(price)}</>}
         </button>
       </div>
   </>;

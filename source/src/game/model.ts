@@ -93,13 +93,21 @@ export function routeUnlocked(p: Profile, route: Route, depth: number) {
   return p.routeClears.heroic.includes(depth);
 }
 
+// Свет маяка: на сложных маршрутах быстрее, на старых этажах — меньше.
+export const lightNeed = (depth: number) => depth <= 10 ? 1 : Math.ceil(.84 * (depth - 10) ** 1.5);
+export function beaconGain(depth: number, frontier: number, route: Route) {
+  return depth < frontier - 8 ? 0 : route === 'epic' ? 2 : route === 'heroic' ? 1.5 : 1;
+}
 function recordRouteClear(p: Profile, route: RunRoute, depth: number) {
   if (route === 'ricochet' || route === 'siege') return;
   if (!routeUnlocked(p, route, depth)) return;
   if (!p.routeClears[route].includes(depth)) p.routeClears[route].push(depth);
-  if (route === 'standard' && depth === p.maxHorizon && depth < MAX_OPEN_HORIZON) {
+  if (p.maxHorizon >= MAX_OPEN_HORIZON) return;
+  p.light = (p.light ?? 0) + beaconGain(depth, p.maxHorizon, route);
+  if (p.routeClears.standard.includes(p.maxHorizon) && p.light >= lightNeed(p.maxHorizon)) {
+    p.light = 0;
     p.maxHorizon++;
-    if (p.horizon === depth) p.horizon = p.maxHorizon;
+    p.horizon = p.maxHorizon;
   }
 }
 export interface RunSave { gearBases?: string[]; angelUsed?: boolean; weaponProgress?: { swordHits: number; painCrit: number }; combatVersion?: 2; pending?: PendingRoom[]; inv?: number; hero?: HeroBuild; heroFocus?: HeroId; junction?: 'elite' | 'rest'; route?: RunRoute; seed?: number; h: number; node: number; cleared: boolean; perks: string[]; hp: number; max: number; flask?: number; potionRegen?: { left: number; rate: number }[]; roll: Roll | null; total: Reward }
@@ -110,7 +118,8 @@ export interface Profile extends RelicState {
   v: 1;
   activeHero: HeroId; heroArchive?: HeroArchive; heroMastery?: Partial<Record<HeroId, HeroProgress>>;
   level: number; xp: number; mastery: number; rng?: number; engraving?: string | null;
-  attr: Record<Talent, number>;
+  light?: number;
+  attr: Record<Talent, number> & {guard:number;aim:number;reach:number;accuracy:number;dodge:number;impact:number;tempo:number};
   legendaryChestMisses?: number;
   heroChestMisses?: Record<string, number>;
   gearProgressVersion?: 2;
@@ -172,7 +181,7 @@ function mkItem(p: Profile, base: string, q: number, props: PropKey[] = []): Ite
 
 export function newProfile(): Profile {
   const p: Profile = {
-    v: 1, activeHero: STARTER.id, level: 1, xp: 0, mastery: 0, attr: { str: 0, vit: 0, dex: 0, guard: 0, aim: 0, reach: 0, accuracy: 0, dodge: 0, impact: 0 },
+    v: 1, activeHero: STARTER.id, level: 1, xp: 0, mastery: 0, attr: { glory:0, recovery:0, block:0, contact:0, inspire:0, patrol:0, equipment:0, hero:0, rune:0, tempo:0, str: 0, vit: 0, dex: 0, guard: 0, aim: 0, reach: 0, accuracy: 0, dodge: 0, impact: 0 },
     coins: 0, gearProgressVersion: 2, specialStones: 0, maxHorizon: 1,
     items: [], equip: { weapon: null, armor: null, bracelet: null, ring: null, ring2: null, amulet: null }, nextId: 1,
     horizon: 1,
@@ -281,10 +290,14 @@ function migrate(p: Profile): Profile {
     p.run.perks = (p.run.perks ?? []).filter((id) => id !== 'fracture' && id !== 'recovery' && id !== 'tonic');
   }
   const d = newProfile();
-  p.attr = Object.fromEntries(TALENT_IDS.map((id) => {
+  p.light = Number.isFinite(p.light) ? Math.max(0, p.light!) : 0;
+  const old = p.attr;
+  const savedRank = (n: number, max: number) => Number.isFinite(n) ? Math.max(0,Math.min(max,Math.floor(n))) : 0;
+  p.attr = Object.fromEntries((Object.keys(d.attr) as (keyof Profile['attr'])[]).map((id) => {
     const level = p.attr?.[id];
-    return [id, Number.isFinite(level) ? Math.max(0, Math.min(TALENTS[id].max, Math.floor(level))) : 0];
+    return [id, savedRank(level, id in TALENTS ? TALENTS[id as Talent].max : id === 'tempo' ? 5 : id === 'accuracy' ? 8 : 10)];
   })) as Profile['attr'];
+  if (old && old.tempo === undefined) p.attr.tempo = savedRank(old.dex - 10,5);
   p.maxHorizon = Math.max(p.maxHorizon || 1, p.horizon); p.flags = { ...d.flags, ...p.flags };
   delete (p.flags as Profile['flags'] & { firstBook?: unknown }).firstBook;
   const savedClears = p.routeClears;
@@ -413,6 +426,7 @@ export function isEquipped(p: Profile, id: string) { return Object.values(p.equi
 export function findItem(p: Profile, id: string | null) { return id ? p.items.find((i) => i.id === id) : undefined; }
 
 export interface HeroStats {
+  training?: Profile['attr'];
   relic?: RelicBonuses; gear?: Partial<Record<GearBonus, number>>; gearRanks?: Record<string, number>;
   maxHp: number; armor: number; dmg: number; period: number; arrowSpeed: number; range: number;
   accuracy: number; dodge: number; critPower: number; crit: number; moveMul: number; pierceMove: boolean; named: string[]; epics: string[]; weapon: string; weaponRank?: number;
@@ -461,7 +475,7 @@ export function heroStats(p: Profile, build = heroBuild(p, p.activeHero)): HeroS
     if (b?.slot !== slotKind(s) || equippedIds.has(it.id)) continue;
     equippedIds.add(it.id);
     if (s === 'weapon') { w = b; wq = it.q; dmgBonus += gearProgress(p, it.base).level / 100; }
-    if (b.armor) armor += b.armor; if (b.hp) hp += b.hp;
+    if (b.armor) armor += b.armor * (1 + .02*p.attr.equipment); if (b.hp) hp += b.hp * (1 + .02*p.attr.equipment);
     if (s === 'armor') armorUpgrade += gearProgress(p, it.base).level / 100;
     if (s === 'ring' || s === 'ring2' || s === 'amulet') hpUpgrade += gearProgress(p, it.base).level / 100;
     if (s === 'bracelet') dmgBonus += gearProgress(p, it.base).level / 100;
@@ -477,10 +491,11 @@ export function heroStats(p: Profile, build = heroBuild(p, p.activeHero)): HeroS
   const relic = relicBonuses(p);
   const bonus = (key: keyof RelicBonuses) => relicFraction(relic, key);
   return {
+    training: p.attr,
     accuracy: .96 + p.attr.accuracy * .01,
     relic, gear, gearRanks, dodge: .04 + bonus('dodge') + p.attr.dodge * .008 + g('dodge'),
     critPower: 1.5 + (w.id === 'bow' && weaponRank(wq) >= 3 ? (weaponRank(wq) >= 9 ? .75 : .50) : 0) + bonus('critPower') + p.attr.impact * .04 + g('critPower'),
-    maxHp: Math.round((hp + collectionHp(p) + hero.hp) * (1 + hpUpgrade + bonus('hp') + g('hp'))), armor: (armor + hero.armor + (relic.armor ?? 0)) * (1 + armorUpgrade), dmg: w.dmg! * weaponPower(w.id as WeaponId, wq) * (1 + dmgBonus + g('attack')) * hero.damage * (1 + bonus('attack')), period: w.period! * (1 - p.attr.dex * 0.01) / (hero.rate * (1 + g('rate')) * (1 + bonus('rate')) * weaponTempo(w.id as WeaponId, wq)),
+    maxHp: Math.round((hp + collectionHp(p) + hero.hp + (120 + hero.hp)*.01*p.attr.hero) * (1 + hpUpgrade + bonus('hp') + g('hp'))), armor: (armor + hero.armor + (relic.armor ?? 0)) * (1 + armorUpgrade), dmg: w.dmg! * (1 + .02*p.attr.equipment) * (1 + .01*p.attr.hero) * weaponPower(w.id as WeaponId, wq) * (1 + dmgBonus + g('attack')) * hero.damage * (1 + bonus('attack')), period: w.period! * (1 - (p.attr.dex + p.attr.tempo) * 0.01) / (hero.rate * (1 + g('rate')) * (1 + bonus('rate')) * weaponTempo(w.id as WeaponId, wq)),
     arrowSpeed: w.speed! * (1 + as * 0.02 + bonus('arrow') + g('arrow')), range, crit: Math.max(0, Math.min(0.3, crit + bonus('crit') + g('crit') + (w.id === 'bow' && weaponRank(wq) === 14 || w.id === 'sword' && weaponRank(wq) >= 3 ? .05 : w.id === 'demon' && weaponRank(wq) >= 3 ? -.05 : 0))), moveMul: Math.min(1.15, 1 + ms * 0.02 + bonus('speed') + g('speed')) * hero.move,
     pierceMove, named, epics, weapon: w.id, weaponRank: weaponRank(wq),
   };
@@ -491,44 +506,40 @@ export function addXp(p: Profile, n: number) {
   p.xp += n;
   while (p.level < MAX_LEVEL && p.xp >= xpNeed(p.level)) { p.xp -= xpNeed(p.level); p.level++; }
 }
-export const TALENT_RARITIES = {
-  common: { label: 'Обычный', weight: 50 },
-  uncommon: { label: 'Необычный', weight: 25 },
-  rare: { label: 'Редкий', weight: 10 },
-  epic: { label: 'Эпический', weight: 4 },
-} as const;
-// Редкость отражает отдачу одного ранга: +4 HP на старте ≈ +3,3% запаса,
-// атака даёт до +2% урона, темп/защита/точность/уворот — около +1%,
-// крит зависит от второй критической характеристики, дальность — от позиции.
+import { costs } from './talent-costs';
 export const TALENTS = {
-  str: { name: 'Атака', step: 2, unit: '% базового урона', rarity: 'rare', max: 15, floor: 1 },
-  vit: { name: 'Здоровье', step: 4, unit: ' здоровья', rarity: 'epic', max: 15, floor: 1 },
-  dex: { name: 'Темп стрельбы', step: -1, unit: '% к паузе между выстрелами', rarity: 'uncommon', max: 15, floor: 1 },
-  guard: { name: 'Защита', step: 1, unit: ' брони', rarity: 'uncommon', max: 10, floor: 3 },
-  aim: { name: 'Шанс крита', step: 0.5, unit: ' п. п. шанса крита', rarity: 'common', max: 10, floor: 5 },
-  reach: { name: 'Дальность', step: 0.08, unit: ' клетки дальности', rarity: 'common', max: 10, floor: 7 },
-  accuracy: { name: 'Точность', step: 1, unit: ' п. п. точности', rarity: 'uncommon', max: 8, floor: 3 },
-  dodge: { name: 'Уворот', step: 0.8, unit: ' п. п. уворота', rarity: 'uncommon', max: 10, floor: 5 },
-  impact: { name: 'Сила крита', step: 4, unit: ' п. п. урона крита', rarity: 'common', max: 10, floor: 7 },
+  vit: { name:'Здоровье', max:25, step:4, unit:' здоровья' },
+  str: { name:'Сила', max:25, step:2, unit:'% базового урона' },
+  recovery: { name:'Лечение', max:25, step:2, unit:'% лечения от сердец' },
+  block: { name:'Блок', max:25, step:-.6, unit:'% урона по стоящему герою' },
+  contact: { name:'Оплот', max:25, step:-1, unit:'% урона от касаний' },
+  dex: { name:'Ловкость', max:10, step:-1, unit:'% к паузе между выстрелами' },
+  inspire: { name:'Подъём', max:20, step:.5, unit:'% здоровья при выборе умения в походе' },
+  glory: { name:'Слава', max:1, step:1, unit:' умение на выбор в начале похода' },
+  patrol: { name:'Дозор', max:15, step:2, unit:'% монет за поход без бонуса первой победы' },
+  equipment: { name:'Арсенал', max:10, step:2, unit:'% базовых показателей снаряжения' },
+  hero: { name:'Герой', max:10, step:1, unit:'% атаки и базового здоровья героя' },
+  rune: { name:'Руны', max:15, step:2, unit:'% урона стихий умений' },
 } as const;
 export type Talent = keyof typeof TALENTS;
 export const TALENT_IDS = Object.keys(TALENTS) as Talent[];
 export function talentBonus(id: Talent, rank: number): string {
   const { step, unit } = TALENTS[id];
-  const sign = rank === 0 ? '' : step < 0 ? '−' : '+';
-  return `${sign}${Math.abs(step * rank).toLocaleString('ru-RU', { maximumFractionDigits: 2 })}${unit}`;
+  return `${step < 0 ? '−' : '+'}${Math.abs(step * rank).toLocaleString('ru-RU', { maximumFractionDigits: 2 })}${unit}`;
 }
-export function talentPrice(p: Pick<Profile, 'attr'>): number {
-  // Уровни новых веток вдвое слабее влияют на цену следующего розыгрыша.
-  const n = TALENT_IDS.reduce((total, id) => total + p.attr[id] * (['accuracy', 'dodge', 'impact'].includes(id) ? .5 : 1), 0);
-  return 5 * Math.ceil((80 + 12 * n + n ** 2 / 3) / 5);
+export const talentCount = (p: Profile) => TALENT_IDS.reduce((n,id)=>n+p.attr[id],0);
+export const trainingLevel = (p: Profile) => Math.min(120, p.level + Math.floor(p.mastery / 12000));
+export const talentLimit = (l: number) => Math.min(206,l >= 115 ? l+86 : l >= 70 ? 2*l-29 : Math.floor(1.5*l));
+export function talentPrice(p: Profile) {
+  const cost = costs[talentCount(p)] ?? 0;
+  return 5 * Math.round(16 * (cost / 200) ** .52);
 }
-export function talentFloor(id: Talent, level: number): number {
-  return TALENTS[id].floor + (level >= 10 ? 15 : level >= 5 ? 6 : 0);
-}
-export function talentPool(p: Pick<Profile, 'attr' | 'maxHorizon'>) {
-  return TALENT_IDS.filter((id) => p.attr[id] < TALENTS[id].max && p.maxHorizon >= talentFloor(id, p.attr[id]))
-    .map((id) => ({ id, weight: TALENT_RARITIES[TALENTS[id].rarity].weight }));
+export function talentPool(p: Profile) {
+  if (!p.attr.glory) return [{id:'glory' as Talent,weight:1}];
+  if (talentCount(p) >= talentLimit(trainingLevel(p))) return [];
+  const ids = TALENT_IDS.filter(id => p.attr[id] < TALENTS[id].max);
+  const lowest = Math.min(...ids.map(id=>p.attr[id]));
+  return ids.filter(id=>p.attr[id] <= lowest+1).map(id=>({id,weight:p.attr[id] === lowest ? 3 : 1}));
 }
 export function trainTalent(p: Profile, random = Math.random): { id: Talent } | { error: string } {
   const pool = talentPool(p);
@@ -734,7 +745,7 @@ export function finishFloor(p: Profile, boss: Roll, kills: number, hero: HeroId,
   }
   const relic = relicBonuses(p);
   const { gear } = equipmentBonuses(p);
-  const coins = Math.floor(total.coins * (relicFraction(relic, 'gold') + Math.min(.25, gear.coins ?? 0)));
+  const coins = Math.floor(total.coins * (.02*p.attr.patrol + relicFraction(relic, 'gold') + Math.min(.25, gear.coins ?? 0)));
   const xp = Math.floor(total.xp * (relicFraction(relic, 'xp') + (gear.xp ?? 0)));
   total.coins += coins; p.coins += coins;
   total.xp += xp; addXp(p, xp);
