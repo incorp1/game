@@ -363,6 +363,9 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
                 <div><h2 id="battle-result-title" className="font-display">Этаж {horizon} пройден</h2><p>{routeName(route)}</p></div>
               </header>
               {(openedFloor || openedRoute) && <p className="battle-result-unlock">{[openedFloor && `Открыт этаж ${p.maxHorizon}`, openedRoute && `Открыт режим «${routeName(openedRoute)}»`].filter(Boolean).join(' · ')}</p>}
+              {total.beacon && <p className="battle-result-unlock">{total.beacon}</p>}
+              {!!total.equipmentXp && <p className="text-xs text-center text-[#b6ddcd]">Экипировка · +{total.equipmentXp} опыта суммарно</p>}
+              {total.forgeHint && <p className="text-xs text-center text-[#ffdb9b]">{total.forgeHint}</p>}
               <BattleLoot r={total} heroName={hero.name} />
               <button className="btn-primary w-full" onClick={() => onExit(p)}>На базу</button>
               <details className="battle-result-details">

@@ -87,26 +87,27 @@ export function routeUnlocked(p: Profile, route: Route, depth: number) {
   return p.routeClears.heroic.includes(depth);
 }
 
-// Свет маяка: на сложных маршрутах быстрее, на старых этажах — меньше.
+// Свет зависит от глубины открытого маршрута, а не от времени боя.
 export const lightNeed = (depth: number) => depth <= 10 ? 1 : Math.ceil(.84 * (depth - 10) ** 1.5);
 export function beaconGain(depth: number, frontier: number, route: Route) {
-  return depth < frontier - 8 ? 0 : route === 'epic' ? 2 : route === 'heroic' ? 1.5 : 1;
+  if (depth < frontier - 8 || frontier >= MAX_OPEN_HORIZON) return 0;
+  if (frontier <= 10) return depth === frontier && route === 'standard' ? 1 : 0;
+  const base = 4 + 2 * Math.floor(frontier / 10);
+  return base * (route === 'epic' ? 2 : route === 'heroic' ? 1.5 : 1);
 }
-// До трёх минут за победу: затягивать бой сверх этого невыгодно.
-export function earnedLight(depth: number, frontier: number, route: Route, seconds: number) {
-  const rate = beaconGain(depth, frontier, route);
-  if (frontier <= 10) return rate;
-  const duration = Number.isFinite(seconds) ? Math.max(0, Math.min(180, seconds)) : 0;
-  return rate * duration / 60;
+export function victoryLight(p: Profile, depth: number, route: Route) {
+  const first = p.maxHorizon > 10 && !p.routeClears[route].includes(depth);
+  return beaconGain(depth, p.maxHorizon, route) * (first ? 2 : 1);
 }
 function recordRouteClear(p: Profile, route: RunRoute, depth: number) {
   if (route === 'ricochet' || route === 'siege') return;
   if (!routeUnlocked(p, route, depth)) return;
+  const gain = victoryLight(p, depth, route);
   if (!p.routeClears[route].includes(depth)) p.routeClears[route].push(depth);
   if (p.maxHorizon >= MAX_OPEN_HORIZON) return;
-  p.light = (p.light ?? 0) + earnedLight(depth, p.maxHorizon, route, p.run?.combatSeconds ?? 0);
+  p.light = (p.light ?? 0) + gain;
   if (p.routeClears.standard.includes(p.maxHorizon) && p.light >= lightNeed(p.maxHorizon)) {
-    p.light = 0;
+    p.light -= lightNeed(p.maxHorizon);
     p.maxHorizon++;
     p.horizon = p.maxHorizon;
   }
@@ -663,6 +664,9 @@ export function forgeDivineGear(p: Profile, id: string, ids: readonly string[]):
 }
 
 export interface Reward {
+  beacon?: string;
+  equipmentXp?: number;
+  forgeHint?: string;
   coins: number;
   relicDrops?: RelicDrop[];
   xp: number; items: Item[]; notes: string[]; heroXp?: number; heroShards?: number; shardHero?: HeroId;
@@ -763,6 +767,7 @@ export interface PendingRoom { roll: Roll; kills: number }
 export function finishFloor(p: Profile, boss: Roll, kills: number, hero: HeroId, depth: number) {
   const run = p.run;
   if (!run || run.node !== 9 || run.h !== depth || run.roll?.enc !== boss.enc || boss.kind !== 'boss' || p.lastEnc === boss.enc) return null;
+  const readyBefore = new Set(readyGear(p));
   let total = run.total;
   const applied = new Set<string>();
   for (const room of [...(run.pending ?? []), { roll: boss, kills }]) {
@@ -777,7 +782,7 @@ export function finishFloor(p: Profile, boss: Roll, kills: number, hero: HeroId,
   const xp = Math.floor(total.xp * (relicFraction(relic, 'xp') + (gear.xp ?? 0)));
   total.coins += coins; p.coins += coins;
   total.xp += xp; addXp(p, xp);
-  awardGearXp(p, run.gearBases ?? equippedGearBases(p), depth, run.route ?? 'standard');
+  total.equipmentXp = awardGearXp(p, run.gearBases ?? equippedGearBases(p), depth, run.route ?? 'standard');
   if (depth >= 7) {
     p.forgeMarks = forgeMarks(p) + 1;
     total.notes.push('Кузница: +1 знак экспедиции');
@@ -798,7 +803,19 @@ export function finishFloor(p: Profile, boss: Roll, kills: number, hero: HeroId,
     total.coins += bonus;
     total.notes.push(`Первая победа: +${bonus} монет на сундук`);
   }
-  recordRouteClear(p, route, depth);
+  const newlyReady = readyGear(p).find(base => !readyBefore.has(base));
+  if (newlyReady) total.forgeHint = `Кузница: можно улучшить «${baseOf(newlyReady).name}»`;
+  const frontier = p.maxHorizon;
+  if (route !== 'ricochet' && route !== 'siege' && routeUnlocked(p, route, depth)) {
+    const gain = victoryLight(p, depth, route);
+    const first = gain > 0 && !p.routeClears[route].includes(depth);
+    recordRouteClear(p, route, depth);
+    if (frontier > 10 && frontier < MAX_OPEN_HORIZON) {
+      const progress = p.maxHorizon === MAX_OPEN_HORIZON ? 'Все этажи открыты'
+        : `Маяк ${p.maxHorizon + 1} · ${Math.floor(p.light ?? 0)}/${lightNeed(p.maxHorizon)}`;
+      total.beacon = `${progress} · +${gain} света${first ? ' (×2)' : ''}`;
+    }
+  }
   if (p.maxHorizon >= 3 && !p.heroArchive?.entries.urasil?.open) migrateHeroes(p);
   p.run = null;
   return total;
@@ -908,15 +925,25 @@ export function gearClearXp(depth: number, route: RunRoute) {
   const base = 4 + Math.min(3, Math.floor(Math.max(0, depth - 1) / 10));
   return Math.floor(base * (route === 'epic' || route === 'siege' ? 1.5 : route === 'heroic' || route === 'ricochet' ? 1.25 : 1));
 }
+function readyGear(p: Profile) {
+  return equippedGearBases(p).filter(base => {
+    const { level, xp } = gearProgress(p, base);
+    const cost = GEAR_UPGRADES[level];
+    return cost && xp >= cost.xp && p.coins >= cost.coins;
+  });
+}
 function awardGearXp(p: Profile, bases: string[], depth: number, route: RunRoute) {
+  let gained = 0;
   const earned = gearClearXp(depth, route);
   for (const base of new Set(bases)) {
     if (!BASE_BY_ID.has(base)) continue;
     const old = gearProgress(p, base);
     const xp = Math.min(old.xp + earned, gearXpLimit(old.level));
     if (xp === old.xp) continue;
+    gained += xp - old.xp;
     (p.gearProgress ??= {})[base] = { ...old, xp };
   }
+  return gained;
 }
 export function upgradeGear(p: Profile, base: string): Err {
   if (!equippedGearItems(p).some((item) => item.base === base)) return 'Сначала надень предмет этого вида';

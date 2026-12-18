@@ -79,7 +79,7 @@ export const ATTACK_NAMES: Record<string, string> = {
   bellHammer: 'Удар молота Бронтара', junctionPulse: 'Обвал на развилке', epicMark: 'Разлом ауры',
   contact: 'Касание врага', bossContact: 'Касание босса',
   salt: 'Кирка Солевика', moth: 'Чернильная капля', watcher: 'Рывок Щитоносца', root: 'Корень из-под пола',
-  chime: 'Волна Камертона', motherFan: 'Пепельный веер Морвейны', motherRoot: 'Корни Морвейны', bullCharge: 'Рывок Варкана', bullStomp: 'Топот Варкана', bullBack: 'Обратный рывок Варкана', echo: 'Эхо элиты', copper: 'Рикошет Медника', bellToll: 'Звон Бронтара',
+  chime: 'Волна Камертона', motherFan: 'Пепельный веер Морвейны', motherRoot: 'Корни Морвейны', bullFeint: 'Ложный рывок Варкана', bullCharge: 'Рывок Варкана', bullStomp: 'Топот Варкана', bullBack: 'Обратный рывок Варкана', echo: 'Эхо элиты', copper: 'Рикошет Медника', bellToll: 'Звон Бронтара',
 };
 export const LESSONS: Record<string, string> = {
   epicMark: 'Круг фиксирует твою позицию. Выйди из него и не останавливайся, пока босс не поставит вторую метку.',
@@ -92,14 +92,15 @@ export const LESSONS: Record<string, string> = {
   root: 'Корневик бьёт туда, где ты стоял. Короткий шаг в сторону, не беги через весь зал.',
   binder: 'Переплётчик тянет нить к раненому союзнику 2 с. Прямое попадание в него прерывает лечение.',
   motherFan: 'Морвейна раскрывает листы-укрытия. В ярости выпускает второй веер с новым прицелом: останься за листом или смени сторону.',
-  motherRoot: 'Корни метят две позиции, в ярости — три. Двигайся до последней отметки, затем используй паузу для выстрелов.',
+  motherRoot: 'Если два круга появились вместе, уходи поперёк линии между ними. Двигайся до последней отметки, затем используй паузу для выстрелов.',
+  bullFeint: 'Вместо рывка Варкан метит пол. Выйди из круга и приготовься к топоту.',
   bullCharge: 'Варкан фиксирует линию за 1 с. Встань за опору — он застрянет на 1,8 с.',
   chime: 'Зелёный луч Камертона указывает на проход в волне.',
   bullStomp: 'В кольце топота есть разрыв шириной 2 клетки — он отмечен лучом заранее.',
   bullBack: 'При 50% HP и ниже после первого рывка в паре Варкан идёт назад по фиолетовой полосе. После второго — топот.',
   echo: 'Эхо повторяет атаку элиты через 1,3 с по штрихованному следу. Не возвращайся в него.',
   copper: 'Яркие отрезки показывают путь после отскока. С эпической аурой Медник отражает выстрел дважды.',
-  bellToll: 'Спокойная полоса отмечена зелёным. После серии Бронтар снова идёт за тобой и отмечает удар молотом — не стой на месте.',
+  bellToll: 'Зелёная полоса безопасна. Если видишь стрелку, сместись по ней после первого удара. После серии Бронтар снова идёт за тобой и отмечает удар молотом — не стой на месте.',
   bellHammer: 'Бронтар фиксирует круг удара заранее. Выйди из отметки и используй передышку, чтобы выстрелить.',
 };
 
@@ -350,7 +351,7 @@ export class Engine {
   private roomRandom = Math.random;
   private spawnRandom = Math.random;
   private hudLast?: Hud;
-  private safe: { x: number; t: number } | null = null; trail = '#ece6da'; engr: { c: string; rune: string } | null = null; skin: Skin = skinOf('#ece6da');
+  private safe: { x: number; t: number; next?: number } | null = null; trail = '#ece6da'; engr: { c: string; rune: string } | null = null; skin: Skin = skinOf('#ece6da');
   private stick = { on: false, id: -1, ox: 0, oy: 0, dx: 0, dy: 0 };
   private arenaLayer: HTMLCanvasElement | null = null;
   private arenaLayerBiome: Biome | null = null;
@@ -1655,6 +1656,7 @@ export class Engine {
       if (!this.heroicFlank(e, nx, ny, d, speed * move, dt)) chase(speed);
     };
     const drift = (dx: number, dy: number, speed: number) => this.steer(e, e.x + dx * 1.65, e.y + dy * 1.65, speed * move, dt);
+    const variant = this.spec?.horizon >= 14 && this.spec.horizon % 2 === 0;
     const sig = (t: number) => { e.st = 'sig'; e.t = e.windup = t; e.attacks++; };
     switch (e.type) {
       case 'salt':
@@ -1722,6 +1724,23 @@ export class Engine {
           const struck = Array.from({ length: lanes }, (_, i) => i).filter((i) => i !== free);
           struck.sort((a, b) => Math.abs(a - current) - Math.abs(b - current));
           const fast = e.hp <= e.max / 2;
+          if (variant) {
+            // Первый удар освобождает соседнюю полосу. До смены она опасна.
+            const start = 1.4, shift = 1.35, total = start + shift + .75;
+            const strike = (lane: number, t: number, label: string) => this.hazards.push({ owner: e,
+              kind: 'rect', x: lane * width, y: 0, w: width, h: ROWS, r: 0, dir: 0, half: 0,
+              t, dmg: 22 * am, src: 'bellToll', label });
+            this.safe = { x: free * width, next: current * width, t: total };
+            struck.forEach(lane => strike(lane, start, '1'));
+            this.delayed.push({ t: start, fn: () => {
+              if (!this.enemies.includes(e)) return;
+              this.safe = { x: current * width, t: total - start };
+              strike(free, shift, '2');
+              struck.forEach(lane => { if (lane !== current) strike(lane, shift + .75, '3'); });
+            } });
+            sig(total + .06);
+            break;
+          }
           const start = 1.25, interval = fast ? 0.6 : 0.75;
           const total = start + (struck.length - 1) * interval;
           this.safe = { x: free * width, t: total };
@@ -1749,6 +1768,17 @@ export class Engine {
           sig(0.95);
           this.addFx(e.x, e.y - 1.1, fierce ? 'ДВОЙНОЙ ВЕЕР' : 'ПЕПЕЛЬНЫЙ ВЕЕР', '#ffd2a0');
         } else {
+          if (variant) {
+            // Пара перекрывает поперечный путь, но оставляет выход вдоль оси.
+            const vertical = e.charges % 4 === 3;
+            for (const side of [-.85, .85]) this.hazards.push({ owner: e, kind: 'circle',
+              x: hx + (vertical ? 0 : side), y: hy + (vertical ? side : 0), r: 1.25 * area,
+              dir: 0, half: 0, t: 1.3, dmg: 20 * am, src: 'motherRoot' });
+            this.addFx(e.x, e.y - 1.1, vertical ? 'КОРНИ · ВБОК' : 'КОРНИ · ВВЕРХ ИЛИ ВНИЗ', '#ffd2a0');
+            e.charges++; e.attacks++; e.st = 'rec'; e.guardUntil = this.roomClock + 1.3;
+            e.t = e.cd = 2.65;
+            break;
+          }
           const interval = fierce ? 0.58 : 0.7;
           const warn = fierce ? 0.9 : 1;
           const mark = () => this.enemies.includes(e) && this.hazards.push({ owner: e, kind: 'circle', x: this.hero.x, y: this.hero.y, r: (fierce ? 1 : 0.8) * area, dir: 0, half: 0, t: warn, dmg: 20 * am, src: 'motherRoot' });
@@ -1765,7 +1795,14 @@ export class Engine {
       case 'bull':
         if (d > 2.5 || !sight) chase(1.2);
         if (e.cd <= 0) {
-          if (e.charges >= 2) {
+          if (variant && e.charges === 1 && !e.back) {
+            // Вместо второго рывка — отмеченная точка. Следующий приём — топот.
+            this.addFx(e.x, e.y - 1.1, 'ЛОЖНЫЙ РЫВОК', '#ffd2a0');
+            this.hazards.push({ owner: e, kind: 'circle', x: hx, y: hy, r: 1.65 * area,
+              dir: 0, half: 0, t: 1.25, dmg: 22 * am, src: 'bullFeint' });
+            e.charges++; e.attacks++; e.st = 'rec'; e.guardUntil = this.roomClock + 1.25;
+            e.t = e.cd = 2.5;
+          } else if (e.charges >= 2) {
             e.charges = 0; e.ax = this.roomRandom() * Math.PI * 2; e.dash = -1; sig(1);
           } else if (e.back) {
             e.back = false; e.fx = -e.fx; e.fy = -e.fy; e.dash = -2; sig(1);
@@ -2089,6 +2126,12 @@ export class Engine {
       for (let i = 0; i < 4; i++) g.fillText('→', 12 + i * 90 + ((ts / 40) % 90), ROWS * 0.5 * C);
     }
     if (this.safe) {
+      if (this.safe.next !== undefined) {
+        g.save(); g.textAlign = 'center'; g.font = 'bold 12px Rubik, sans-serif';
+        g.fillStyle = '#ffdb9b';
+        g.fillText(this.safe.next < this.safe.x ? '← ЗАТЕМ' : 'ЗАТЕМ →', (this.safe.x + COLS / 8) * C, ROWS * .45 * C);
+        g.restore();
+      }
       const inset = HERO_RADIUS * C + 2;
       const sx = this.safe.x * C, width = COLS * C / 4;
       g.fillStyle = 'rgba(111,191,115,0.14)'; g.fillRect(sx + inset, 0, width - 2 * inset, ROWS * C);

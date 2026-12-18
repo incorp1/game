@@ -23,7 +23,7 @@ import { Fragment, useState } from 'react';
 import {
   ROUTES, routeUnlocked, ROUTE_BOSS_BONUS, type Biome, type Route,  BASES, SLOTS, gearSlotFor, toggleEquipment, slotKind, type EquipSlot, SLOT_NAMES, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
   setInscription, NAMED_FX, lawsOf, LAWS, isAtlas, floorLoot, gearQualityWeights, gearProgress, equippedGearItems, GEAR_UPGRADES, upgradeGear, fuseItem, previewFusion, fuseAllItems, fusionCopies, fusionRecipes, fusionRule, compareGearByRarity,
-  TALENTS, TALENT_IDS, talentPrice, talentBonus, talentCount, talentLimit, trainingLevel, lightNeed, beaconGain, talentPool, trainTalent, type Talent,
+  TALENTS, TALENT_IDS, talentPrice, talentBonus, talentCount, talentLimit, trainingLevel, lightNeed, victoryLight, talentPool, trainTalent, type Talent,
   saveProfile, importProfile, newProfile, replaceProfile, biomeOf, BIOMES, MAX_OPEN_HORIZON, type Profile, type Item, type Err, type Slot,
 } from './model';
 import { ENAMES, LESSONS, ATTACK_NAMES } from './engine';
@@ -257,7 +257,12 @@ function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
         <FloorMap current={p.horizon} unlocked={p.maxHorizon} onSelect={selectFloor} />
         <button aria-label="Следующий этаж" disabled={p.horizon >= p.maxHorizon} onClick={() => selectFloor(p.horizon + 1)}><ChevronRight size={20} /></button>
       </div>
-      {p.maxHorizon > 10 && p.maxHorizon < 99 && <small className="beacon-progress">Маяк {p.maxHorizon+1} · {Math.floor((p.light ?? 0)*100)/100}/{lightNeed(p.maxHorizon)} · {p.horizon < p.maxHorizon-8 ? `Свет с этажа ${p.maxHorizon-8}` : `${beaconGain(p.horizon,p.maxHorizon,'standard')} / 1,5 / 2 за мин. боя · до 3 мин. за победу`}{!p.routeClears.standard.includes(p.maxHorizon) && ` · Пройди ${p.maxHorizon} на обычном`}</small>}
+      {p.maxHorizon > 10 && p.maxHorizon < 99 && <small className="beacon-progress">
+        Маяк {p.maxHorizon+1} · {Math.floor(p.light ?? 0)}/{lightNeed(p.maxHorizon)} · {p.horizon < p.maxHorizon-8
+          ? `Без света! Выбери этаж от ${p.maxHorizon-8}`
+          : `+${victoryLight(p,p.horizon,route)} света${p.routeClears[route].includes(p.horizon) ? ' за победу' : ' за первую победу (×2)'}`}
+        {!p.routeClears.standard.includes(p.maxHorizon) && p.horizon !== p.maxHorizon && ` · Пройди ${p.maxHorizon} на обычном`}
+      </small>}
       <div className="expedition-route" data-notice-keys="atlas">
         <div className="expedition-caption"><h2>Сложность</h2></div>
         <div className="route-options" role="group" aria-label="Сложность похода">

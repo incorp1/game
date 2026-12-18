@@ -421,21 +421,27 @@ test('Базовые параметры растут без экипировки
   assert.ok(missRate(late.accuracy,99,true,false)<.10);
   p.attr.accuracy=8; assert.equal(game.heroStats(p).accuracy,1);
 });
-test('Кампания: любой темп побед требует не менее 200 часов после обучения', () => {
-  for (const seconds of [10,30,60,90,180,240]) {
-    let time=0;
-    for(let h=11;h<99;h++) {
-      const best=game.earnedLight(h,h,'epic',seconds);
-      assert.ok(best<=seconds/30);
-      time+=seconds*Math.ceil(game.lightNeed(h)/best);
-    }
-    assert.ok(time>=720000);
+test('Маяк: бонус один раз, перенос, граница девяти этажей и темп боя', () => {
+  for (const seconds of [0, 90, 180, 300]) {
+    const p = newProfile(); game.bindRng(p); p.horizon = p.maxHorizon = 50;
+    const base = game.equippedGearBases(p)[0];
+    p.gearProgress = { [base]: { level: 0, xp: 9 } }; p.coins = 1000;
+    const clear = route => {
+      const boss = rollRoom(p, 'boss', 50, 9, 'salt');
+      p.run = { h:50, node:9, route, combatSeconds:seconds, roll:boss, total:emptyReward(), gearBases:[base,base] };
+      return game.finishFloor(p,boss,1,p.activeHero,50);
+    };
+    const first = clear('standard');
+    assert.equal(first.equipmentXp,1); assert.match(first.forgeHint,/Кузница/);
+    assert.equal(p.light,28); assert.match(first.beacon,/28\/213/);
+    assert.equal(clear('standard').forgeHint,undefined); assert.equal(p.light,42);
+    clear('heroic'); assert.equal(p.light,84);
+    clear('epic'); assert.equal(p.light,140);
+    clear('epic'); assert.equal(p.light,168);
+    p.light = 210.5; clear('epic'); assert.equal(p.maxHorizon,51); assert.equal(p.light,25.5);
+    assert.equal(game.victoryLight(p,42,'epic'),0);
+    assert.ok(game.victoryLight(p,43,'epic')>0);
   }
-  assert.equal(game.earnedLight(1,80,'epic',90),0);
-  assert.equal(game.earnedLight(20,20,'standard',0),0);
-  assert.equal(game.earnedLight(20,20,'heroic',30),.75);
-  assert.equal(game.earnedLight(20,20,'epic',300),6);
-  assert.equal(game.earnedLight(10,10,'standard',3),1);
 });
 
 for (const hz of [60, 120]) {
@@ -1059,6 +1065,26 @@ test('Моб и крупный босс обходят широкую опору
       assert.ok(!eng.inPillar(e.x, e.y, e.r));
     }
     assert.ok(e.x > 6 + e.r && Math.abs(Math.hypot(e.x - 9, e.y - 6) - (e.r + .25)) < .001, JSON.stringify(e));
+  }
+});
+
+test('Поздние боссы: переход после удара, парные корни и ложный рывок', () => {
+  for (const [type,horizon] of [['bell',22],['mother',18],['bull',98]]) {
+    const e = { ...enemy(type,2,3), hp:100,max:100,charges:1,attacks:0,back:false };
+    const { eng } = arena(e,2,12);
+    Object.assign(eng,{ spec:{horizon,route:'standard'}, roomClock:0, enemies:[e], hazards:[], delayed:[], roomRandom:()=>.3, sound:false });
+    eng.position(e,0,1,9,1/60);
+    assert.ok(eng.hazards.every(z=>z.t>=1.2));
+    if(type==='bell') {
+      assert.equal(eng.safe.next,0); assert.equal(eng.safe.x,3);
+      eng.hero.x=4.5; eng.updateHazards(1.41); eng.delayed[0].fn();
+      assert.equal(eng.safe.x,0); assert.ok(eng.hazards.every(z=>z.x!==0));
+      assert.ok(eng.hazards.some(z=>z.x===3 && z.t>=1.3));
+    } else if(type==='mother') {
+      assert.equal(eng.hazards.length,2); assert.notEqual(eng.hazards[0].x,eng.hazards[1].x);
+    } else {
+      assert.equal(eng.hazards[0].src,'bullFeint'); assert.equal(e.charges,2);
+    }
   }
 });
 
