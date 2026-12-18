@@ -1,3 +1,4 @@
+export const INSPIRE_SECONDS = 3;
 export const RUN_UPGRADES = [
   { id: 'attackMajor', name: 'Усиление атаки', desc: '+15% к атаке.', rarity: 'rare', role: 'attack', icon: 0 },
   { id: 'attackMinor', name: 'Малое усиление атаки', desc: '+7% к атаке.', rarity: 'common', role: 'attack', icon: 0 },
@@ -5,7 +6,7 @@ export const RUN_UPGRADES = [
   { id: 'criticalMinor', name: 'Малый мастер критов', desc: '+5 п. п. к шансу крита и +0,15 к множителю критического урона.', rarity: 'common', role: 'attack', icon: 6 },
   { id: 'speedMajor', name: 'Усиление скорострельности', desc: '+10% к скорости атаки.', rarity: 'rare', role: 'attack', icon: 4 },
   { id: 'speedMinor', name: 'Малое усиление скорострельности', desc: '+5% к скорости атаки.', rarity: 'common', role: 'attack', icon: 4 },
-  { id: 'inspire', name: 'Вдохновение', desc: 'После победы над врагом скорость атаки +25% на 4 с. Новая победа обновляет время.', rarity: 'rare', role: 'attack', icon: 4 },
+  { id: 'inspire', name: 'Вдохновение', desc: `После победы над врагом скорость атаки +25% на ${INSPIRE_SECONDS} с. Повторные победы не продлевают эффект.`, rarity: 'rare', role: 'attack', icon: 4 },
   { id: 'dodgeMaster', name: 'Мастер уклонения', desc: '+8 п. п. к уклонению до общего предела.', rarity: 'rare', role: 'defense', icon: 7 },
   { id: 'hermesShoes', name: 'Сандалии Гермеса', desc: '+10% к скорости бега и +4 п. п. к уклонению. Предел скорости бега +25%.', rarity: 'rare', role: 'utility', icon: 3 },
   { id: 'criticalAura', name: 'Аура крита', desc: 'Каждые 8 с: +25 п. п. к шансу крита на 2 с.', rarity: 'rare', role: 'attack', icon: 6 },

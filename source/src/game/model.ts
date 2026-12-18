@@ -57,7 +57,6 @@ export interface Item {
 
 export const EPICS: Record<string, [string, string]> = {
   pierce: ['Сквозной шаг', 'После 2 клеток пути первая стрела пробивает одну цель (перерыв 4 с).'],
-  toll: ['Звонкая стойка', 'После 2 клеток пути первая стрела с остановки +25% урона (перерыв 4 с).'],
 };
 export type SkinShape = 'line' | 'bolt' | 'feather' | 'flame' | 'star' | 'frost';
 export type SkinTrail = 'none' | 'spark' | 'ember' | 'leaf' | 'frost' | 'star';
@@ -221,6 +220,7 @@ function migrateEquipment(p: Profile) {
   const oldEquip = p.equip as Profile['equip'] & { boots?: string | null };
   const loadout: Profile['equip'] = { weapon: null, armor: null, ring: null, ring2: null, amulet: null, bracelet: null };
   const migrateItems = (items: Item[]) => items.filter((item) => {
+    if (item.epic === 'toll') item.epic = 'pierce';
     if (item.epic === 'regen') {
       delete item.epic;
       item.cond = false;
@@ -514,7 +514,7 @@ export function heroStats(p: Profile, build = heroBuild(p, p.activeHero)): HeroS
       if (pr === 'hp') hp += 4; if (pr === 'armor') armor += 2; if (pr === 'crit') crit += 0.02;
       if (pr === 'range') range += 0.3; if (pr === 'arrowSpeed') as++; if (pr === 'moveSpeed') ms++;
     }
-    if (it.cond && it.epic !== 'regen') { const ep = it.epic ?? 'pierce'; epics.push(ep); if (ep === 'pierce') pierceMove = true; }
+    if (it.cond && (!it.epic || EPICS[it.epic])) { const ep = it.epic ?? 'pierce'; epics.push(ep); if (ep === 'pierce') pierceMove = true; }
     if (it.named && NAMED_FX[it.named]) named.push(NAMED_FX[it.named][it.alt ? it.ins ?? 0 : 0][0]);
   }
   const { gear, gearRanks } = equipmentBonuses(p);

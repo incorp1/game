@@ -1586,7 +1586,7 @@ test('Сохранение переносит старые вещи, слоты 
   assert.equal(saved.equip.ring2, null);
   assert.equal(saved.equip.boots, undefined);
   assert.deepEqual(saved.items.slice(1).map(({ base }) => base), ['golden_chestplate', 'shield_bracelet', 'iron_locket', 'bear_ring']);
-  assert.deepEqual([saved.items[1].sharp, game.gearProgress(saved, saved.items[1].base).level, saved.items[1].epic], [undefined, 9, 'toll']);
+  assert.deepEqual([saved.items[1].sharp, game.gearProgress(saved, saved.items[1].base).level, saved.items[1].epic], [undefined, 9, 'pierce']);
   for (const item of [...saved.items, saved.run.roll.r.items[0], saved.run.total.items[0], saved.run.pending[0].roll.r.items[0]]) assert.equal(item.set, undefined);
   assert.equal(saved.run.pending[0].roll.r.items[0].base, 'shield_bracelet');
 });
@@ -1758,3 +1758,25 @@ test('Поздние этажи усиливают рядовых врагов �
   assert.ok(game.hpMul(99, true) > game.hpMul(99));
   assert.ok(ENEMY_BASE_HP.bell > ENEMY_BASE_HP.watcher);
 });
+
+// Без основного попадания жилет не атакует, даже если цель рядом.
+for (const [rank, expected] of [[2, 0], [3, 25], [9, 25], [10, 35]]) {
+  const target = { x: 1, y: 0, hp: 500 };
+  let damage = 0;
+  const eng = Object.assign(Object.create(Engine.prototype), {
+    hero: { x: 0, y: 0 }, enemies: [target], zaps: [], roomClock: 0, vestReadyAt: 0,
+    gearRank: id => id === 'vest_of_dexterity' ? rank : -1,
+    attackPower: () => 100, gearBonus: () => 0, damageEnemy: (_, n) => { damage += n; },
+  });
+  eng.armorPulse();
+  assert.equal(damage, 0);
+  eng.vestStrike(target);
+  eng.roomClock = 1.99;
+  eng.vestStrike(target);
+  assert.equal(damage, expected);
+  eng.roomClock = 2;
+  eng.vestStrike({ ...target, x: 5 });
+  assert.equal(damage, expected);
+  eng.vestStrike(target);
+  assert.equal(damage, expected * 2);
+}
