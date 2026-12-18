@@ -1,4 +1,4 @@
 build: pnpm run build
 build_path: dist
-dev: pnpm run dev -- --host 0.0.0.0
+dev: pnpm run dev --host 0.0.0.0
 install: null
