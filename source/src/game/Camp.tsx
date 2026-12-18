@@ -8,6 +8,8 @@ import { GameTip } from './GameTip';
 import RelicVault from './RelicVault';
 import { Gem as RelicGem } from 'lucide-react';
 import * as Popover from '@radix-ui/react-popover';
+import { KeeperChest } from './KeeperChest';
+import { claimKeeperItem } from './model';
 import { HeroShop } from './HeroShop';
 import HeroRoster from './HeroRoster';
 import { NoticeContext, NoticeMark } from './NoticeMark';
@@ -242,6 +244,7 @@ function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
     }
   };
   return <>
+    {!!p.keeperChest?.length && <KeeperChest items={p.keeperChest} choose={id=>act(()=>claimKeeperItem(p,id)?null:'Предмет недоступен','Предмет добавлен в сумку')}/>}
     {saved && <section className="saved-expedition">
       <div><h2 className="font-display">Поход в процессе</h2><p>Этаж {saved.h} · {routeName(saved.route ?? 'standard')} · {saved.openingOptions ? 'Выбор Славы' : `комната ${saved.node}/9`}</p></div>
       <button className="btn-primary" onClick={() => onStart(false, true)}>Продолжить</button>

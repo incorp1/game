@@ -1,10 +1,12 @@
 import { routeName, type RunRoute } from './difficulty';
 import { GameTip } from './GameTip';
 import './battle-layout.css';
-import { Award, ArrowDown, ArrowLeftRight, ArrowUpRight, CornerUpRight, Droplet, Flame, Moon, Repeat, Snowflake, Zap, BookOpen, Gem, Pause, Skull, Sparkles, Swords, Trophy } from 'lucide-react';
+import { Award, Check, Crown, GitFork, BookOpen, Gem, Pause, Skull, Sparkles, Swords, Trophy } from 'lucide-react';
 import * as Popover from '@radix-ui/react-popover';
 import { RelicIcon } from './RelicVault';
-import { AbilityIcon } from './AbilityIcon';
+import { KeeperChest, Rune } from './KeeperChest';
+import { bargainFor, bargains, combinations, linksFor, type Bargain } from './expedition';
+import { claimKeeperItem } from './model';
 import { RELIC_BY_ID, RELIC_RARITIES, relicFraction } from './relics';
 import { ELEMENT, HEROES, heroBuild, heroEffect, heroFocus, readHeroBuild } from './heroes';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -14,11 +16,12 @@ import { rollRoom, finishFloor, biomeOf, BIOMES, lawsOf, LAWS, type Roll, heroSt
 import { skinOf, ENGRAVINGS } from './model';
 import { milestones, collectNotices } from './notices';
 
-const perkGlyphs = { multi: Repeat, ricochet: CornerUpRight, bounce: Repeat, diagonal: ArrowUpRight, side: ArrowLeftRight, rear: ArrowDown, flame: Flame, frost: Snowflake, poison: Droplet, bolt: Zap, dark: Moon, holy: Sparkles };
+const artIndex = (id: string) => PERKS.findIndex(perk=>perk.id===id);
+const perkName = (id: string) => PERKS.find(perk=>perk.id===id)?.name;
 
 type Overlay =
   | { k: 'none' } | { k: 'perk'; opening?: boolean; opts: typeof PERKS } | { k: 'rest' }
-  | { k: 'junction' } | { k: 'end'; win: boolean; src?: string } | { k: 'pause' };
+  | { k: 'bargain'; deal: Bargain } | { k: 'junction' } | { k: 'end'; win: boolean; src?: string } | { k: 'pause' };
 
 
 const NODE_LABEL: Record<string, string> = { fight: 'Бой', elite: 'Элита', rest: 'Отдых', boss: 'Босс' };
@@ -40,6 +43,7 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
   const thumb = useRef<HTMLDivElement>(null);
   const pointer = useRef<{ id: number; x: number; y: number; active: boolean } | null>(null);
   const [roomName, setRoomName] = useState('');
+  const accepted = useRef(resume?.bargain);
   const junction = useRef(resume?.junction);
   const nodeRef = useRef(node);
   const taken = useRef(new Set<string>(resume?.perks.filter((id) => PERKS.some((perk) => perk.id === id)) ?? []));
@@ -75,11 +79,12 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
   /** Снимок на границе комнаты: приёмы, здоровье и предопределённый дроп. */
   const snap = (n: number, cleared: boolean, openingOptions?: string[]) => {
     if (training) return; const e = eng.current!;
-    p.run = { openingOptions, battleStats, heroRevived: e.heroRevived, combatSeconds: combatSeconds.current, gearBases, heroFocus: focus, combatVersion: legacyCombat ? undefined : 2, hero: build, h: horizon, route, seed, junction: junction.current, pending: pending.current, inv: e.hero.inv, angelUsed: e.angelUsed, weaponProgress: e.weaponProgress, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, potionRegen: e.potionRegen.map((effect) => ({ ...effect })), roll: cleared || (n === 6 && junction.current !== 'elite') ? null : roll.current, total: resume?.total ?? emptyReward() };
+    p.run = { bargain: accepted.current, openingOptions, battleStats, heroRevived: e.heroRevived, combatSeconds: combatSeconds.current, gearBases, heroFocus: focus, combatVersion: legacyCombat ? undefined : 2, hero: build, h: horizon, route, seed, junction: junction.current, pending: pending.current, inv: e.hero.inv, angelUsed: e.angelUsed, weaponProgress: e.weaponProgress, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, potionRegen: e.potionRegen.map((effect) => ({ ...effect })), roll: cleared || (n === 6 && junction.current !== 'elite') ? null : roll.current, total: resume?.total ?? emptyReward() };
     saveProfile(p);
   };
   const startRoom = (spec: RoomSpec, saved?: Roll | null) => {
-    setRoomName(spec.name ?? '');
+    if (spec.node === 8 && accepted.current) spec.bargain = accepted.current;
+    setRoomName(spec.bargain ? bargains[spec.bargain].name : spec.name ?? '');
     const kills = spec.waves.reduce((n, w) => n + w.length, 0);
     roll.current = training ? null : saved ?? rollRoom(p, spec.kind, kills, spec.node, biome, spec.challenge, horizon, route, battleStats.relic);
     snap(spec.node, false);
@@ -106,6 +111,8 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
     showRoom(next);
   };
   const nextOverlay = (n: number) => {
+    const deal = bargainFor(seed,horizon);
+    if (n === 7 && deal && !training && !p.keeperChest?.length) { setOv({ k:'bargain', deal }); return; }
     if ([2, 3, 5, 6].includes(n) && perkOptions(taken.current, seed).length) offer(n);
     else advance(n);
   };
@@ -274,11 +281,10 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
             <span aria-hidden="true" className="h-0.5 w-5 overflow-hidden rounded bg-[#363b41]"><span className="block h-full bg-current" style={{ width: `${100 * hud.ability.charge}%` }} /></span>)}
         </div>
       </div>
-      <div className="battle-timeline" aria-label={training ? 'Бой с боссом' : `Комната ${node} из 9`}>
-        {NODE_KINDS.map((k, i) => <span key={i} data-step={i + 1 === node ? 'current' : i + 1 < node ? 'done' : 'locked'}>
-          {k === 'boss' ? <Skull size={13} aria-hidden="true" /> : i + 1 === node ? <Swords size={12} aria-hidden="true" /> : <i />}
-        </span>)}
-      </div>
+      {training ? <div className="trail-map training"><Skull size={14}/> Босс · тренировка</div> :
+        <div className="trail-map" role="img" aria-label={`Комната ${node} из 9. Элита — 3, развилка — 6, босс — 9`}>
+          {NODE_KINDS.map((k,i)=><TrailStep key={i} index={i+1} current={node} kind={k}/>)}
+        </div>}
       {/* Высота HUD не зависит от появления или гибели элиты и босса. */}
       <div className="relative mx-2 mb-0.5 h-1 shrink-0 overflow-hidden rounded bg-[#23282e]" style={{ visibility: hud.boss ? 'visible' : 'hidden' }}>
         {hud.boss && node === 9 && biome === 'archive' && <span aria-label={`Ярость ниже ${phase}%`} className="absolute -top-0.5 h-2 w-0.5 bg-amber-200" style={{left:phase+'%'}} />}
@@ -298,6 +304,8 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
         <div className={`absolute inset-0 z-20 flex items-center justify-center ${ov.k === 'perk' ? 'perk-overlay' : 'bg-black/80 p-2'}`} style={{ touchAction: 'pan-y' }}>
           <div className={`w-full max-h-full overflow-y-auto text-[#e8edf3] ${ov.k === 'perk' ? 'perk-panel' : ov.k === 'end' && ov.win && !training ? 'battle-result' : 'max-w-[360px] rounded-lg border border-[#363b41] bg-[#191e24] p-2.5'}`}>
             {ov.k === 'pause' && (<>
+              {accepted.current && node===8 && <p className="text-sm text-amber-200">{bargains[accepted.current].risk}</p>}
+              {combinations.map((combo,i)=>combo.pair.every(id=>taken.current.has(id)) && <div className="active-link" key={combo.id}><Rune index={51+i}/><span><b>{combo.name}</b> · {combo.effect}</span></div>)}
               <h2 className="font-display text-xl">Пауза</h2>
               <div className="mt-2 rounded border border-[#363b41] p-2 text-xs text-[#c1c6cc]"><div className="game-info-row"><b style={{ color: hero.color }}>{hero.name} · ранг {build.rank}</b><GameTip label="Эффект героя">{heroEffect(build)}</GameTip></div></div>
               {confirmExit ? <>
@@ -309,6 +317,15 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
                 <button className="btn-sec mt-2 w-full" onClick={() => training ? onExit(p) : setConfirmExit(true)}>{training ? 'Завершить тренировку' : 'Завершить поход'}</button>
               </>}
             </>)}
+            {ov.k === 'bargain' && <section className="keeper-deal">
+              <Rune index={{silence:57,peril:58,collapse:59}[ov.deal]}/>
+              <p>Сделка смотрителя · {Math.ceil(hud.hp)}/{hud.max} HP</p>
+              <h2 className="font-display">{bargains[ov.deal].name}</h2>
+              <p className="terms">{bargains[ov.deal].risk}</p>
+              <p className="prize">За победу над боссом<br/><b>{bargains[ov.deal].reward}</b></p>
+              <button className="btn-primary" onClick={()=>{accepted.current=ov.deal; showRoom(8);}}>Принять сделку</button>
+              <button className="btn-sec" onClick={()=>{accepted.current=undefined; showRoom(8);}}>Дальше без сделки</button>
+            </section>}
             {ov.k === 'junction' && (<>
               <div className="text-xs font-semibold uppercase tracking-wider text-[#a0a5ab]">Комната 6 из 9</div>
               <h2 className="font-display text-xl">Развилка</h2>
@@ -334,7 +351,8 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
               <header className="perk-banner"><Sparkles size={18} aria-hidden="true" /><h2 id="perk-heading" className="font-display">{ov.opening ? 'Слава · первое умение' : 'Усиление забега'}</h2><Sparkles size={18} aria-hidden="true" /></header>
               <p className="perk-instruction">Выбери усиление до конца похода</p>
               <div className="perk-cards" style={{ gridTemplateColumns: `repeat(${ov.opts.length || 1}, minmax(0, 1fr))` }}>
-                {ov.opts.map((o) => { const rarity = PERK_RARITY[o.rarity]; const Glyph = o.glyph ? perkGlyphs[o.glyph as keyof typeof perkGlyphs] : undefined; return (
+                {ov.opts.map((o) => { const rarity = PERK_RARITY[o.rarity]; const combo=linksFor(taken.current,o.id)[0];
+                  const partner = combinations.find(c=>c.pair.some(id=>id===o.id))?.pair.find(id=>id!==o.id); return (
                   <button key={o.id} className="perk-card" data-rarity={o.rarity} onClick={() => {
                     taken.current.add(o.id); eng.current!.addPerk(o.id); if (ov.opening) showRoom(1);
                     else {
@@ -343,11 +361,12 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
                     }
                   }}>
                     <small>{rarity.name}</small><b>{o.name}</b>
-                    <span className="perk-card-emblem" data-emblem={o.role}>{o.art ? <img src={o.art} width={40} height={40} alt="" className="rounded-md" /> : Glyph ? <Glyph size={27} color={o.tint ?? rarity.color} aria-hidden="true" /> : <AbilityIcon icon={o.icon} />}</span>
-                    <span className="perk-card-desc">{o.desc}{elementHint(o.id) && <small className="block text-amber-200">{elementHint(o.id)}</small>}</span>
+                    <Rune index={artIndex(o.id)}/>
+                    <span className="perk-card-desc">{o.desc}{combo ? <span className="resonance"><b>{combo.name}</b>{combo.effect}</span> : partner && <small className="block">Связка: {perkName(partner)}</small>}{elementHint(o.id) && <small className="block text-amber-200">{elementHint(o.id)}</small>}</span>
                   </button>
                 ); })}
               </div>
+              {combinations.map((combo,i)=>combo.pair.every(id=>taken.current.has(id)) && <div className="active-link" key={combo.id}><Rune index={51+i}/><span><b>{combo.name}</b> · {combo.effect}</span></div>)}
               <div className="perk-footer">
                 <button className="btn-sec" onClick={() => onExit(p)}>Сохранить и выйти</button>
                 <button className="btn-sec" aria-expanded={showLearned} aria-controls="learned-perks" onClick={() => setShowLearned((v) => !v)}><BookOpen size={15} aria-hidden="true" />Усиления ({taken.current.size})</button>
@@ -366,8 +385,13 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
               {total.beacon && <p className="battle-result-unlock">{total.beacon}</p>}
               {!!total.equipmentXp && <p className="text-xs text-center text-[#b6ddcd]">Экипировка · +{total.equipmentXp} опыта суммарно</p>}
               {total.forgeHint && <p className="text-xs text-center text-[#ffdb9b]">{total.forgeHint}</p>}
+              {total.bargainReward && <p className="battle-result-unlock">{total.bargainReward}</p>}
+              {p.keeperChest?.length ? <KeeperChest items={p.keeperChest} choose={id=>{
+                const item=claimKeeperItem(p,id);
+                if (item) { saveProfile(p); setTotal(old=>({...old,items:[...old.items,item],bargainReward:'Смотритель · предмет добавлен в добычу'})); }
+              }}/> : null}
               <BattleLoot r={total} heroName={hero.name} />
-              <button className="btn-primary w-full" onClick={() => onExit(p)}>На базу</button>
+              <button className="btn-primary w-full" onClick={() => onExit(p)}>{p.keeperChest?.length?'Выбрать на базе':'На базу'}</button>
               <details className="battle-result-details">
                 <summary>Подробнее о бое</summary>
                 <p>Главная угроза: {worst()}</p>
@@ -432,4 +456,12 @@ function BattleLoot({ r, heroName }: { r: Reward; heroName: string }) {
       </Popover.Root>
     </li>)}</ul> : <p>Нет добычи</p>}
   </section>;
+}
+
+function TrailStep({ index,current,kind }:{index:number;current:number;kind:string}) {
+  const done=index<current;
+  return <>{index>1 && <i className={index<=current?'lit':''}/>}
+    <span data-step={done?'done':index===current?'current':'locked'}>
+      {done?<Check size={13}/>:kind==='boss'?<Skull size={14}/>:kind==='elite'?<Crown size={13}/>:kind==='rest'?<GitFork size={13}/>:index}
+    </span></>;
 }

@@ -112,13 +112,15 @@ function recordRouteClear(p: Profile, route: RunRoute, depth: number) {
     p.horizon = p.maxHorizon;
   }
 }
-export interface RunSave { openingOptions?: string[]; battleStats?: HeroStats; heroRevived?: boolean; combatSeconds?: number; gearBases?: string[]; angelUsed?: boolean; weaponProgress?: { swordHits: number; painCrit: number }; combatVersion?: 2; pending?: PendingRoom[]; inv?: number; hero?: HeroBuild; heroFocus?: HeroId; junction?: 'elite' | 'rest'; route?: RunRoute; seed?: number; h: number; node: number; cleared: boolean; perks: string[]; hp: number; max: number; flask?: number; potionRegen?: { left: number; rate: number }[]; roll: Roll | null; total: Reward }
+import { bargainFor, type Bargain } from './expedition';
+export interface RunSave { bargain?: Bargain; openingOptions?: string[]; battleStats?: HeroStats; heroRevived?: boolean; combatSeconds?: number; gearBases?: string[]; angelUsed?: boolean; weaponProgress?: { swordHits: number; painCrit: number }; combatVersion?: 2; pending?: PendingRoom[]; inv?: number; hero?: HeroBuild; heroFocus?: HeroId; junction?: 'elite' | 'rest'; route?: RunRoute; seed?: number; h: number; node: number; cleared: boolean; perks: string[]; hp: number; max: number; flask?: number; potionRegen?: { left: number; rate: number }[]; roll: Roll | null; total: Reward }
 
 import { grantRelicDrop, normalizeRelics, relicBonuses, relicFraction, rollRelicDrop, type RelicBonuses, type RelicDrop, type RelicState } from './relics';
 
 export interface Profile extends RelicState {
   v: 1;
   activeHero: HeroId; heroArchive?: HeroArchive; heroMastery?: Partial<Record<HeroId, HeroProgress>>;
+  keeperChest?: Item[];
   level: number; xp: number; mastery: number; rng?: number; engraving?: string | null;
   light?: number;
   attr: Record<Talent, number> & {guard:number;aim:number;reach:number;accuracy:number;dodge:number;impact:number;tempo:number};
@@ -667,6 +669,7 @@ export interface Reward {
   beacon?: string;
   equipmentXp?: number;
   forgeHint?: string;
+  bargainReward?: string;
   coins: number;
   relicDrops?: RelicDrop[];
   xp: number; items: Item[]; notes: string[]; heroXp?: number; heroShards?: number; shardHero?: HeroId;
@@ -803,6 +806,20 @@ export function finishFloor(p: Profile, boss: Roll, kills: number, hero: HeroId,
     total.coins += bonus;
     total.notes.push(`Первая победа: +${bonus} монет на сундук`);
   }
+  if (run.bargain && run.bargain === bargainFor(run.seed ?? 0, depth)) {
+    if (run.bargain === 'peril') {
+      p.coins += 120; total.coins += 120;
+      total.bargainReward = 'Смотритель · +120 монет в добыче';
+    } else if (!p.keeperChest?.length) {
+      bindRng(p);
+      const pool = STANDARD_BASES.filter(base => !ASCENDED_BY_ID.has(base.id));
+      const epic = run.bargain === 'collapse' ? Math.floor(rnd() * 3) : -1;
+      p.keeperChest = Array.from({ length: 3 }, (_, i) => {
+        const [base] = pool.splice(Math.floor(rnd() * pool.length), 1);
+        return mkItem(p, base.id, i === epic ? 3 : 2, rollProps(base.slot, 2));
+      });
+    }
+  }
   const newlyReady = readyGear(p).find(base => !readyBefore.has(base));
   if (newlyReady) total.forgeHint = `Кузница: можно улучшить «${baseOf(newlyReady).name}»`;
   const frontier = p.maxHorizon;
@@ -819,6 +836,14 @@ export function finishFloor(p: Profile, boss: Roll, kills: number, hero: HeroId,
   if (p.maxHorizon >= 3 && !p.heroArchive?.entries.urasil?.open) migrateHeroes(p);
   p.run = null;
   return total;
+}
+
+export function claimKeeperItem(p: Profile, id: string) {
+  const item = p.keeperChest?.find(choice => choice.id === id);
+  if (!item || p.items.some(owned => owned.id === id)) return;
+  p.items.push(item);
+  delete p.keeperChest;
+  return item;
 }
 
 function withoutBossTrophies(reward: Reward): Reward {

@@ -8,10 +8,11 @@ import { fileURLToPath } from 'node:url';
 
 const out = mkdtempSync(join(tmpdir(), 'kpm-heroes-'));
 const root = fileURLToPath(new URL('..', import.meta.url));
-let game, roster, relicModule, weapons, combatBalance, Engine, makeRoom, milestones, collectNotices, availableUpgradeCounts, perkOptions, missRate, evadeRate, PERKS, ENEMY_BASE_HP, runUpgradeBonuses, RUN_UPGRADES;
+let expedition, game, roster, relicModule, weapons, combatBalance, Engine, makeRoom, milestones, collectNotices, availableUpgradeCounts, perkOptions, missRate, evadeRate, PERKS, ENEMY_BASE_HP, runUpgradeBonuses, RUN_UPGRADES;
 try {
   const result = spawnSync(process.execPath, ['node_modules/typescript/bin/tsc', 'src/game/model.ts', 'src/game/engine.ts', 'src/game/notices.ts', '--target', 'ES2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out], { cwd: root, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stdout + result.stderr);
+  expedition = (await import(join(out, 'expedition.js'))).default;
   game = (await import(join(out, 'model.js'))).default;
   weapons = (await import(join(out, 'weapons.js'))).default;
   ({ combatBalance } = (await import(join(out, 'difficulty.js'))).default);
@@ -707,7 +708,7 @@ test('Выбор усилений детерминирован, предлага
 
 const arrowTarget = (id, x, y, type = 'salt') => ({ id, x, y, type, hp: 1000, max: 1000, st: 'pos', r: .3 });
 const arrowEngine = (perks, enemies = []) => Object.assign(Object.create(Engine.prototype), {
-  perks: new Set(perks), enemies, pillars: [], arrows: [], weaponFollowup: [], darkMarks: [], zaps: [], nova: [], impacts: [], meleeFx: [],
+  hero:{x:2,y:3,shield:0}, parts:[], perks: new Set(perks), enemies, pillars: [], arrows: [], weaponFollowup: [], darkMarks: [], zaps: [], nova: [], impacts: [], meleeFx: [],
   roomClock: 5, stats: { range: 10, arrowSpeed: 20 }, balance: { speed: 1 },
   attackPower: () => 100, addFx() {}, hitEnemy(e, a) { e.hp -= a.dmg; }, damageEnemy(e, dmg) { e.hp -= dmg; },
 });
@@ -758,6 +759,7 @@ test('Гроза ограничивает число целей, тьма сра
   assert.deepEqual([a.hp, b.hp, c.hp, d.hp], [981, 977, 977, 1000]);
   eng.updateDarkMarks(); assert.equal(a.hp, 981);
   eng.roomClock += 1; eng.updateDarkMarks();
+  assert.equal(eng.hero.shield,8);
   assert.deepEqual([a.hp, b.hp, c.hp, d.hp], [937, 933, 933, 1000]);
   assert.equal(eng.weaponFollowup.length, 2);
   assert.ok(eng.weaponFollowup.every((ray) => ray.elementalOnly));
@@ -1926,3 +1928,78 @@ for (const [rank, expected] of [[2, 0], [3, 25], [9, 25], [10, 35]]) {
   eng.vestStrike(target);
   assert.equal(damage, expected * 2);
 }
+
+test('Планы всех трёх боссов меняются между походами, но не при продолжении',()=>{
+  for(const h of [2,5,9,98]) {
+    const plans=new Set();
+    for(let i=0;i<64;i++) {
+      const spec=makeRoom(9,h,'standard',i);
+      assert.deepEqual(spec,makeRoom(9,h,'standard',i)); plans.add(spec.plan);
+      if(spec.waves[0][0].type==='bull') assert.equal(spec.pillars.filter(p=>p.cracked).length,spec.plan==='alternate'?2:0);
+    }
+    assert.equal(plans.size,2);
+  }
+});
+
+test('Смотритель: частота, выбор после перезагрузки, отсутствие повторной награды',()=>{
+  let offers=0;
+  const seen=new Set();
+  for(let seed=0;seed<900;seed++) {
+    const bargain=expedition.bargainFor(seed,8);
+    assert.equal(expedition.bargainFor(seed,2),undefined);
+    if(!bargain)continue;
+    offers++;
+    if(seen.has(bargain))continue;
+    seen.add(bargain);
+    const p=newProfile();p.horizon=p.maxHorizon=8; game.bindRng(p);
+    const boss=rollRoom(p,'boss',1,9,'archive');
+    p.run={seed,bargain,h:8,node:9,route:'standard',roll:boss,total:emptyReward(),perks:[],hp:100,max:120};
+    const q=importProfile(JSON.stringify(p));
+    assert.equal(q.run.bargain,bargain);
+    const loot=game.finishFloor(q,q.run.roll,1,q.activeHero,8);
+    assert.equal(game.finishFloor(q,boss,1,q.activeHero,8),null);
+    if(bargain==='peril') {assert.match(loot.bargainReward,/120/);continue;}
+    const saved=importProfile(JSON.stringify(q));
+    assert.equal(new Set(saved.keeperChest.map(it=>it.base)).size,3);
+    assert.equal(saved.keeperChest.filter(it=>it.q===3).length,Number(bargain==='collapse'));
+    const id=saved.keeperChest[1].id;
+    assert.equal(game.claimKeeperItem(saved,id).id,id);assert.equal(game.claimKeeperItem(saved,id),undefined);
+    assert.equal(saved.items.filter(it=>it.id===id).length,1);
+  }
+  assert.equal(seen.size,3);assert.ok(offers>260 && offers<340);
+});
+
+test('Разрыв лечебной связи требует пересечения отрезка и даёт щит',()=>{
+  const eng=combatFixture(), binder={...enemy('binder',2,4),st:'sig',link:2};
+  eng.enemies=[binder,{...enemy('salt',8,4),id:2}];
+  eng.interruptLink(binder);assert.equal(binder.st,'sig');
+  eng.hero.y=4;eng.interruptLink(binder);assert.equal(binder.st,'rec');assert.equal(eng.hero.shield,10);
+});
+
+test('Ледокол бьёт только в секторе за целью, не повторяется в откат',()=>{
+  const front=arrowTarget(1,4,3), back=arrowTarget(2,5,3), near=arrowTarget(3,3,3);
+  const eng=arrowEngine(['pierce','frostArrow'],[front,back,near]);
+  const arrow={...testArrow(3,3,20,0),hit:new Set([1])};
+  eng.applyArrowElements(front,arrow); eng.applyArrowElements(front,arrow);
+  assert.deepEqual([front.hp,back.hp,near.hp],[990,965,1000]);
+});
+
+test('Подбор связок не ломает редкость и сохраняет выбор защиты',()=>{
+  assert.equal(PERKS.length,51);
+  for(const {pair:[a,b]} of expedition.combinations){
+    const taken=new Set([a]);assert.equal(expedition.linksFor(taken,b).length,1);
+    let hits=0;
+    for(let i=0;i<250;i++){
+      const cards=perkOptions(taken,i,5);
+      assert.equal(cards.length,3);assert.ok(cards.some(c=>c.role==='defense'));
+      assert.ok(cards.filter(c=>c.rarity==='epic').length<=1);
+      if(cards.some(c=>c.id===b)) hits++;
+    }
+    assert.ok(hits>65,`${a} → ${b}: ${hits}`);
+  }
+});
+
+test('Сделка без лечения не переносит запрет в следующую комнату',()=>{
+  const e=combatFixture();e.emitHud=()=>{};e.hero.hp=50;e.spec.bargain='silence';e.heal(.25);assert.equal(e.hero.hp,50);
+  delete e.spec.bargain;e.heal(.25);assert.equal(e.hero.hp,80);
+});
