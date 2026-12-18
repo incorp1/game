@@ -111,7 +111,7 @@ function recordRouteClear(p: Profile, route: RunRoute, depth: number) {
     p.horizon = p.maxHorizon;
   }
 }
-export interface RunSave { combatSeconds?: number; gearBases?: string[]; angelUsed?: boolean; weaponProgress?: { swordHits: number; painCrit: number }; combatVersion?: 2; pending?: PendingRoom[]; inv?: number; hero?: HeroBuild; heroFocus?: HeroId; junction?: 'elite' | 'rest'; route?: RunRoute; seed?: number; h: number; node: number; cleared: boolean; perks: string[]; hp: number; max: number; flask?: number; potionRegen?: { left: number; rate: number }[]; roll: Roll | null; total: Reward }
+export interface RunSave { battleStats?: HeroStats; heroRevived?: boolean; combatSeconds?: number; gearBases?: string[]; angelUsed?: boolean; weaponProgress?: { swordHits: number; painCrit: number }; combatVersion?: 2; pending?: PendingRoom[]; inv?: number; hero?: HeroBuild; heroFocus?: HeroId; junction?: 'elite' | 'rest'; route?: RunRoute; seed?: number; h: number; node: number; cleared: boolean; perks: string[]; hp: number; max: number; flask?: number; potionRegen?: { left: number; rate: number }[]; roll: Roll | null; total: Reward }
 
 import { grantRelicDrop, normalizeRelics, relicBonuses, relicFraction, rollRelicDrop, type RelicBonuses, type RelicDrop, type RelicState } from './relics';
 
@@ -284,6 +284,7 @@ function migrate(p: Profile): Profile {
   }
   if (p.run?.total) p.run.total = convertLegacyReward(p.run.total);
   p.notices = p.notices?.filter(({ key }) => !key.startsWith('blueprint:') && !key.startsWith('level:') && !key.startsWith('talent:') && !key.startsWith('book:'));
+  if (p.level >= MAX_LEVEL && p.xp > 0) addXp(p, 0);
   const legacy = p as Profile & { bowStyle?: unknown; takePotion?: unknown; potions?: unknown; respecs?: unknown };
   delete legacy.bowStyle; delete legacy.takePotion; delete legacy.potions; delete legacy.respecs;
   if (p.run) {
@@ -430,7 +431,7 @@ export function isEquipped(p: Profile, id: string) { return Object.values(p.equi
 export function findItem(p: Profile, id: string | null) { return id ? p.items.find((i) => i.id === id) : undefined; }
 
 export interface HeroStats {
-  training?: Profile['attr'];
+  rawCrit?: number; training?: Profile['attr'];
   relic?: RelicBonuses; gear?: Partial<Record<GearBonus, number>>; gearRanks?: Record<string, number>;
   maxHp: number; armor: number; dmg: number; period: number; arrowSpeed: number; range: number;
   accuracy: number; dodge: number; critPower: number; crit: number; moveMul: number; named: string[]; weapon: string; weaponRank?: number;
@@ -462,7 +463,7 @@ function equipmentBonuses(p: Profile) {
     const previous = gearRanks[item.base];
     if (previous === undefined || rank > weaponRank(previous)) gearRanks[item.base] = item.q;
     const effects = baseOf(item.base).effects ?? [];
-    const scale = 1 + effects.reduce((sum, [q, key, value]) => key === 'baseStat' && weaponRank(q) <= rank ? sum + value : sum, 0);
+    const scale = 1 + .02 * p.attr.equipment + effects.reduce((sum, [q, key, value]) => key === 'baseStat' && weaponRank(q) <= rank ? sum + value : sum, 0);
     for (const [tier, key, value] of effects) {
       if (key === 'baseStat' || weaponRank(tier) > rank) continue;
       gear[key] = (gear[key] ?? 0) + value * (tier === 0 && slotKind(slot) === 'ring' ? scale : 1);
@@ -503,7 +504,7 @@ export function heroStats(p: Profile, build = heroBuild(p, p.activeHero)): HeroS
     if (b.hp) hp += b.hp * baseScale;
     if (s === 'armor') armorUpgrade += gearProgress(p, it.base).level / 100;
     if (s === 'ring' || s === 'ring2' || s === 'amulet') hpUpgrade += gearProgress(p, it.base).level / 100;
-    if (s === 'bracelet') dmgBonus += gearProgress(p, it.base).level / 100 * (baseScale - .02 * p.attr.equipment);
+    if (s === 'bracelet') dmgBonus += gearProgress(p, it.base).level / 100 * baseScale;
     for (const pr of it.props) {
       if (pr === 'hp') hp += 4; if (pr === 'armor') armor += 2; if (pr === 'crit') crit += 0.02;
       if (pr === 'range') range += 0.3; if (pr === 'arrowSpeed') as++; if (pr === 'moveSpeed') ms++;
@@ -514,21 +515,23 @@ export function heroStats(p: Profile, build = heroBuild(p, p.activeHero)): HeroS
   const g = (key: GearBonus) => gear[key] ?? 0;
   const relic = relicBonuses(p);
   const bonus = (key: keyof RelicBonuses) => relicFraction(relic, key);
+  const rawCrit = crit + bonus('crit') + g('crit') + (w.id === 'bow' && weaponRank(wq) === 14 || w.id === 'sword' && weaponRank(wq) >= 3 ? .05 : w.id === 'demon' && weaponRank(wq) >= 3 ? -.05 : 0);
   return {
-    training: p.attr,
+    rawCrit, training: { ...p.attr },
     accuracy: Math.min(1, base.accuracy + p.attr.accuracy * .01),
     relic, gear, gearRanks, dodge: Math.min(.25, base.dodge + bonus('dodge') + p.attr.dodge * .008 + g('dodge')),
     critPower: base.critPower + (w.id === 'bow' && weaponRank(wq) >= 3 ? (weaponRank(wq) >= 9 ? .75 : .50) : 0) + bonus('critPower') + p.attr.impact * .04 + g('critPower'),
     maxHp: Math.round((hp + collectionHp(p) + hero.hp + (base.hp + hero.hp)*.01*p.attr.hero) * (1 + hpUpgrade + bonus('hp') + g('hp'))), armor: (armor + hero.armor + (relic.armor ?? 0)) * (1 + armorUpgrade), dmg: w.dmg! * (1 + .02*p.attr.equipment) * (1 + .01*p.attr.hero) * weaponPower(w.id as WeaponId, wq) * (1 + dmgBonus + g('attack')) * hero.damage * (1 + bonus('attack')), period: w.period! * (1 - (p.attr.dex + p.attr.tempo) * 0.01) / (hero.rate * (1 + g('rate')) * (1 + bonus('rate')) * weaponTempo(w.id as WeaponId, wq)),
-    arrowSpeed: w.speed! * (1 + as * 0.02 + bonus('arrow') + g('arrow')), range, crit: Math.max(0, Math.min(0.3, crit + bonus('crit') + g('crit') + (w.id === 'bow' && weaponRank(wq) === 14 || w.id === 'sword' && weaponRank(wq) >= 3 ? .05 : w.id === 'demon' && weaponRank(wq) >= 3 ? -.05 : 0))), moveMul: Math.min(1.15, 1 + ms * 0.02 + bonus('speed') + g('speed')) * hero.move,
+    arrowSpeed: w.speed! * (1 + as * 0.02 + bonus('arrow') + g('arrow')), range, crit: Math.max(0, Math.min(.30, rawCrit)), moveMul: Math.min(1.15, 1 + ms * 0.02 + bonus('speed') + g('speed')) * hero.move,
     named, weapon: w.id, weaponRank: weaponRank(wq),
   };
 }
 
 export function addXp(p: Profile, n: number) {
-  if (p.level >= MAX_LEVEL) { p.mastery += n; return; }
+  if (p.level >= MAX_LEVEL) { p.mastery += n + p.xp; p.xp = 0; return; }
   p.xp += n;
   while (p.level < MAX_LEVEL && p.xp >= xpNeed(p.level)) { p.xp -= xpNeed(p.level); p.level++; }
+  if (p.level === MAX_LEVEL) { p.mastery += p.xp; p.xp = 0; }
 }
 import { costs } from './talent-costs';
 export const TALENTS = {
@@ -703,12 +706,12 @@ export function floorLoot(depth: number, route: RunRoute = 'standard', relic?: R
 // Целочисленный дроп с заданным средним, без плато из-за округления.
 const lootAmount = (mean: number) => Math.floor(mean) + Number(mean % 1 > 0 && rnd() < mean % 1);
 
-export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: number, node: number, biome: Biome, challenge = false, depth = p.horizon, route: RunRoute = 'standard'): Roll {
+export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: number, node: number, biome: Biome, challenge = false, depth = p.horizon, route: RunRoute = 'standard', lootRelics = relicBonuses(p)): Roll {
   const r = emptyReward(); const vis: DropVis[] = []; const eff: Roll['eff'] = {};
   const bonus = ROUTE_BOSS_BONUS[route];
   r.xp = kind === 'boss' ? 75 + bonus.xp : 15;
   const killXp = (i: number) => Math.floor(r.xp * (i + 1) / kills) - Math.floor(r.xp * i / kills);
-  const { enemy, elite, junction, boss } = floorLoot(depth, route, relicBonuses(p));
+  const { enemy, elite, junction, boss } = floorLoot(depth, route, lootRelics);
   if (kind === 'fight') {
     // Подкрепления меняют бой, но не увеличивают средний доход за комнату.
     const density = Math.min(1, 5 / kills);
@@ -768,9 +771,9 @@ export function finishFloor(p: Profile, boss: Roll, kills: number, hero: HeroId,
     p.stats.kills = (p.stats.kills ?? 0) + room.kills;
     total = mergeReward(total, commitRoom(p, room.roll, hero, depth));
   }
-  const relic = relicBonuses(p);
-  const { gear } = equipmentBonuses(p);
-  const coins = Math.floor(total.coins * (.02*p.attr.patrol + relicFraction(relic, 'gold') + Math.min(.25, gear.coins ?? 0)));
+  const relic = run.battleStats?.relic ?? relicBonuses(p);
+  const gear = run.battleStats?.gear ?? equipmentBonuses(p).gear;
+  const coins = Math.floor(total.coins * (.02*(run.battleStats?.training ?? p.attr).patrol + relicFraction(relic, 'gold') + Math.min(.25, gear.coins ?? 0)));
   const xp = Math.floor(total.xp * (relicFraction(relic, 'xp') + (gear.xp ?? 0)));
   total.coins += coins; p.coins += coins;
   total.xp += xp; addXp(p, xp);
@@ -1044,6 +1047,27 @@ export function fuseItem(p: Profile, id: string, copyIds: readonly string[]): { 
 const fusionPropertyTarget = (quality: number) => quality === 1 ? 1 : 2;
 
 /** Сравнивает один и тот же предмет в экипировке, не меняя сохранение и ГСЧ. */
+export function limitNotes(a: HeroStats, b: HeroStats) {
+  const notes: string[] = [];
+  const pct = (n: number) => (100 * n).toLocaleString('ru-RU', {maximumFractionDigits: 3});
+  function compare(label: string, from: number, to: number, cap: number) {
+    const gain = to - from;
+    if (gain < .000001) return;
+    const net = Math.max(0, Math.min(cap, to) - Math.max(0, from));
+    notes.push(label + ': +' + pct(net) + ' п. п.' + (net + .000001 < gain ? ' из ' + pct(gain) + ' (предел ' + pct(cap) + '%)' : ''));
+  }
+  const heart = (s: HeroStats) => .5 * (1 + (s.gear?.heart ?? 0) + relicFraction(s.relic, 'heartDrop'));
+  compare('Шанс сердца', heart(a), heart(b), .7);
+  compare('Базовый крит', a.rawCrit ?? a.crit, b.rawCrit ?? b.crit, .3);
+  for (const [key,label] of [['projectile','Снаряды'], ['contact','Контакт']] as const) {
+    const defense = (s: HeroStats) => (s.gear?.guard ?? 0) + (s.gear?.[key] ?? 0);
+    compare(label + ' · защита вещей', defense(a), defense(b), .35);
+    const resist = (s: HeroStats) => relicFraction(s.relic,'guard') + relicFraction(s.relic,key);
+    compare(label + ' · защита реликвий', resist(a), resist(b), .16);
+  }
+  return notes;
+}
+
 export function previewFusion(p: Profile, item: Item) {
   const next = nextItemQuality(item);
   if (next === undefined) return null;
@@ -1069,7 +1093,8 @@ export function previewFusion(p: Profile, item: Item) {
   }
   const equipSlot = gearSlotFor(p, item);
   const stats = (value: Item) => heroStats({ ...p, items: [value, ...p.items.filter(({ id }) => id !== item.id)], equip: { ...p.equip, [equipSlot]: item.id } });
-  return { before: stats(item), after: stats(upgraded), effects, randomCount, pool };
+  const before = stats(item), after = stats(upgraded);
+  return { before, after, effects: [...effects, ...limitNotes(before, after)], randomCount, pool };
 }
 
 function upgradeFusionItem(p: Profile, item: Item) {

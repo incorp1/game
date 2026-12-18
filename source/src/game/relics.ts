@@ -192,6 +192,12 @@ function lastNumber(values: (number | string | null)[], max: number) {
   }
   return 0;
 }
+const SPECIAL: Record<string, Bonus> = {
+  'shiny-gemmed-belt': 'hp', 'stone-of-wisdom': 'xp', 'psionist-s-treasure': 'skill',
+  'smilling-mask': 'dodge', 'reindeer-bell': 'heal', 'prosperity-band': 'gold',
+  'fabled-cloaking-garment': 'projectile', 'unicorn-crown': 'crit',
+  'octopus-cargo-ship': 'gearDrop', 'demon-king-weapon': 'attack',
+};
 export function relicEffects(relic: Relic, level: number, stars: number, profile?: RelicState) {
   const base = adaptEffect(relic.base) ?? 'attack';
   const tierFactor = [1, 1.18, 1.37, 1.62][relic.tier];
@@ -203,14 +209,30 @@ export function relicEffects(relic: Relic, level: number, stars: number, profile
   const advancedAmount = lastNumber(relic.stars, stars) * .17;
   const milestone = level >= 30 ? 5 : level >= 25 ? 4 : level >= 20 ? 3 : level >= 15 ? 2 : level >= 5 ? 1 : 0;
   // Системы другой игры (патруль, сундуки, события) не вводим: эксклюзив даёт меньший бонус родного профиля.
-  const exclusive = adaptEffect(relic.exclusive) ?? base;
-  const exclusiveScale = lastNumber(relic.milestones, milestone);
+  const exclusive = SPECIAL[relic.id] ?? adaptEffect(relic.exclusive) ?? base;
+  const strengthAt = (stage: number) => {
+    const amount = SPECIAL[relic.id] ? 2 + stage : lastNumber(relic.milestones, stage);
+    return amount ? Math.min(2, .18 * Math.log2(2 + amount) * (1 + stage * .15)) : 0;
+  };
   const trial = profile && relicTrial(profile, relic.id, level);
-  const exclusiveValue = exclusiveScale ? Math.min(2, .18 * Math.log2(2 + exclusiveScale) * (1 + milestone * .15)) : 0;
+  let exclusiveValue = strengthAt(milestone);
+  if (trial) {
+    // Новые победы заполняют лишь разницу между соседними потолками.
+    let earned = 0, previousCap = 0, previousPower = 0, legacyFloor = 0;
+    for (let stage = 0; stage <= milestone; stage++) {
+      const cap = TRIALS[relic.id].caps[[0,1,2,2,3,3][stage]];
+      const ceiling = Math.max(previousPower, strengthAt(stage));
+      const share = cap === previousCap ? trial.count / cap : Math.max(0, Math.min(1, (trial.count - previousCap) / (cap - previousCap)));
+      earned += (ceiling - previousPower) * share;
+      legacyFloor = Math.max(legacyFloor, ceiling * Math.min(1, trial.count / cap));
+      previousPower = ceiling; previousCap = cap;
+    }
+    exclusiveValue = Math.max(earned, legacyFloor);
+  }
   return [
     { key: base, value: primary, label: 'Базовый эффект' },
     { key: advanced, value: advancedAmount, label: 'Эффект звёзд' },
-    { key: exclusive, value: trial ? exclusiveValue * trial.count / trial.cap : exclusiveValue, label: 'Особый эффект' },
+    { key: exclusive, value: exclusiveValue, label: 'Особый эффект' },
   ];
 }
 export const RESONANCES: ReadonlyArray<{ name: string; ids: string[]; key: Bonus; value: number }> = [

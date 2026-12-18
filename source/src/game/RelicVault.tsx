@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Coins, Gem, LockKeyhole, X } from 'lucide-react';
-import type { Profile } from './model';
+import { heroStats, limitNotes, type Profile } from './model';
 import { BONUS, RELICS, RELIC_BY_ID, RELIC_RARITIES, RESONANCES, relicBonuses, relicCost, relicEffects, relicLevelCap, relicProgress, relicTrial, resonanceProgress, upgradeRelic, type Bonus, type Relic, type RelicTrack } from './relics';
 import './relics.css';
 
@@ -87,6 +87,9 @@ function RelicDetail({ relic, profile, act }: { relic: Relic; profile: Profile; 
   const label = !owned ? 'Собрать' : track === 'level' ? 'Усилить' : 'Добавить звезду';
   const trial = relicTrial(profile, relic.id, progress.level);
   const effects = relicEffects(relic, Math.max(0, progress.level), progress.stars, profile);
+  const projected = { ...progress, level: progress.level + Number(cost?.kind !== 'star'), stars: progress.stars + Number(cost?.kind === 'star') };
+  if (cost?.kind === 'unlock') projected.trialStart = relic.id === 'giant-greatsword' || relic.id === 'bloom-of-eternity' ? profile.stats.kills : profile.stats.bossKills;
+  const notes = cost ? limitNotes(heroStats(profile), heroStats({ ...profile, relics: { ...profile.relics, [relic.id]: projected } })) : [];
   const next = cost && owned ? relicEffects(relic, progress.level + Number(track === 'level'), progress.stars + Number(track === 'star'), profile) : null;
   return <>
     <Dialog.Close className="relic-close" aria-label="Закрыть карточку"><X size={21} /></Dialog.Close>
@@ -100,6 +103,7 @@ function RelicDetail({ relic, profile, act }: { relic: Relic; profile: Profile; 
       <button type="button" aria-pressed={track === 'level'} onClick={() => { setStatus(''); setTrack('level'); }}>Усиление</button>
       <button type="button" aria-pressed={track === 'star'} onClick={() => { setStatus(''); setTrack('star'); }}>Звёзды</button>
     </div>}
+    {notes.map(note => <p className="relic-note" key={note}>{note}</p>)}
     <dl className="relic-effects">{effects.map(({ key, value, label: effect }, i) => value > 0 || (next?.[i].value ?? 0) > 0 ? <div key={effect}>
       <dt><small>{effect}</small>{BONUS[key][0]}</dt><dd>{amountText(value, key)}{next && next[i].value > value && <b> → {amountText(next[i].value, key)}</b>}</dd>
     </div> : null)}</dl>

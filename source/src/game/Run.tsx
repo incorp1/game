@@ -6,7 +6,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { RelicIcon } from './RelicVault';
 import { AbilityIcon } from './AbilityIcon';
 import { RELIC_BY_ID, RELIC_RARITIES, relicFraction } from './relics';
-import { HEROES, heroBuild, heroEffect, heroFocus, readHeroBuild } from './heroes';
+import { ELEMENT, HEROES, heroBuild, heroEffect, heroFocus, readHeroBuild } from './heroes';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Engine, H, W, COLS, setRows, PERKS, PERK_RARITY, ATTACK_NAMES, LESSONS, makeRoom, NODE_KINDS, perkOptions, type Hud, type RoomSpec } from './engine';
 import { sfx, unlockAudio } from './sfx';
@@ -28,7 +28,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   const eng = useRef<Engine | null>(null);
   const [node, setNode] = useState(training ? 9 : resume?.node ?? 1);
   const combatSeconds = useRef(Math.min(180, Math.max(0, resume?.combatSeconds ?? 0)));
-  const [battleStats] = useState(() => heroStats(profile, resume && !training ? readHeroBuild(resume.hero) : heroBuild(profile, profile.activeHero)));
+  const [battleStats] = useState(() => (!training && resume?.battleStats) || heroStats(profile, resume && !training ? readHeroBuild(resume.hero) : heroBuild(profile, profile.activeHero)));
   const [hud, setHud] = useState<Hud>({ hp: 1, max: 1, shield: 0, potionRegen: false, alive: 0 });
   const [ov, setOv] = useState<Overlay>({ k: 'none' });
   const [showLearned, setShowLearned] = useState(false);
@@ -44,9 +44,14 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   const taken = useRef(new Set<string>(resume?.perks.filter((id) => PERKS.some((perk) => perk.id === id)) ?? []));
   const p = profile;
   const [focus] = useState(() => resume?.heroFocus ?? heroFocus(profile));
-  const [gearBases] = useState(() => resume?.gearBases ?? equippedGearBases(profile));
+  const [gearBases] = useState(() => resume?.battleStats && resume.gearBases ? resume.gearBases : equippedGearBases(profile));
   const [build] = useState(() => resume && !training ? readHeroBuild(resume.hero) : heroBuild(p, p.activeHero));
   const hero = HEROES[build.id];
+  const elementHint = (id: string) => {
+    if (ELEMENT[hero.kind] === id) return 'Уже есть у героя · не суммируется';
+    const wrist = ({ ember: 'blazing_bracelet', boltArrow: 'thunder_bracelet', frostArrow: 'frozen_bracelet' } as Record<string,string>)[id];
+    return wrist && battleStats.gearRanks?.[wrist] !== undefined ? 'Браслет даёт эффект один раз, навык — весь бой' : '';
+  };
   const roll = useRef<Roll | null>(null);
   const [startingMaxHorizon] = useState(p.maxHorizon);
   const [horizon] = useState(training ? trainingHorizon ?? p.horizon : resume?.h ?? p.horizon);
@@ -69,13 +74,13 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   /** Снимок на границе комнаты: приёмы, здоровье и предопределённый дроп. */
   const snap = (n: number, cleared: boolean) => {
     if (training) return; const e = eng.current!;
-    p.run = { combatSeconds: combatSeconds.current, gearBases, heroFocus: focus, combatVersion: legacyCombat ? undefined : 2, hero: build, h: horizon, route, seed, junction: junction.current, pending: pending.current, inv: e.hero.inv, angelUsed: e.angelUsed, weaponProgress: e.weaponProgress, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, potionRegen: e.potionRegen.map((effect) => ({ ...effect })), roll: cleared || (n === 6 && junction.current !== 'elite') ? null : roll.current, total: resume?.total ?? emptyReward() };
+    p.run = { battleStats, heroRevived: e.heroRevived, combatSeconds: combatSeconds.current, gearBases, heroFocus: focus, combatVersion: legacyCombat ? undefined : 2, hero: build, h: horizon, route, seed, junction: junction.current, pending: pending.current, inv: e.hero.inv, angelUsed: e.angelUsed, weaponProgress: e.weaponProgress, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, potionRegen: e.potionRegen.map((effect) => ({ ...effect })), roll: cleared || (n === 6 && junction.current !== 'elite') ? null : roll.current, total: resume?.total ?? emptyReward() };
     saveProfile(p);
   };
   const startRoom = (spec: RoomSpec, saved?: Roll | null) => {
     setRoomName(spec.name ?? '');
     const kills = spec.waves.reduce((n, w) => n + w.length, 0);
-    roll.current = training ? null : saved ?? rollRoom(p, spec.kind, kills, spec.node, biome, spec.challenge, horizon, route);
+    roll.current = training ? null : saved ?? rollRoom(p, spec.kind, kills, spec.node, biome, spec.challenge, horizon, route, battleStats.relic);
     snap(spec.node, false);
     eng.current!.setDrops(roll.current?.vis ?? []);
     eng.current!.startRoom(spec);
@@ -139,15 +144,18 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
     if (resume && !training) {
       e.weaponProgress = resume.weaponProgress;
       for (const id of taken.current) e.addPerk(id);
-      e.hero.max = resume.max; e.hero.hp = resume.hp; e.potionRegen = resume.potionRegen?.map((effect) => ({ ...effect })) ?? [];
+      // В старом сохранении нет сборки: переносим долю здоровья, а не чужой максимум.
+      if (resume.battleStats) e.hero.max = resume.max;
+      e.hero.hp = resume.battleStats ? resume.hp : Math.min(e.hero.max, e.hero.max * resume.hp / Math.max(1, resume.max)); e.potionRegen = resume.potionRegen?.map((effect) => ({ ...effect })) ?? [];
       e.hero.inv = Math.max(e.hero.inv, resume.inv ?? 0); e.angelUsed = resume.angelUsed ?? false;
+      e.heroRevived = resume.heroRevived ?? (hero.kind === 'revive' && !!resume.angelUsed);
       e.heal(0);
       if (resume.cleared) { nextOverlay(resume.node); }
       else if (resume.node === 6 && junction.current !== 'elite') setOv({ k: junction.current === 'rest' ? 'rest' : 'junction' });
       else startRoom(makeRoom(resume.node, horizon, route, seed, !!resume.roll && !resume.roll.challenge, !!resume.roll?.challenge && !resume.roll.challengeVersion, legacyCombat), resume.roll);
     } else {
       if (!training) p.stats.runs++;
-      if (!training && p.attr.glory) offer(0);
+      if (!training && battleStats.training?.glory) offer(0);
       else startRoom(room(training ? 9 : 1));
     }
     const vis = () => { if (document.hidden) setOv((o) => (o.k === 'none' ? { k: 'pause' } : o)); };
@@ -251,7 +259,8 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
         <div role="img" aria-label={`${hero.name}, ранг ${build.rank}: ${hero.skill}`} data-active={hud.ability?.active ?? false}
           className="flex h-10 w-9 shrink-0 flex-col items-center justify-center rounded-md border bg-[#191e24] data-[active=true]:bg-[#363b41]" style={{ color: hero.color, borderColor: hud.ability?.active ? hero.color : '#363b41' }}>
           <span aria-hidden="true" className="text-lg leading-6">{hero.sigil}</span>
-          <span aria-hidden="true" className="h-0.5 w-5 overflow-hidden rounded bg-[#363b41]"><span className="block h-full bg-current" style={{ width: `${100 * (hud.ability?.charge ?? 0)}%` }} /></span>
+          {hud.ability && (hero.kind === 'ward' ? <span className="flex gap-0.5" aria-hidden="true">{[0,1,2].map(i => <span key={i} className="h-1 w-1.5 rounded bg-current" style={{opacity: i < Math.round(hud.ability!.charge * 3) ? 1 : .2}} />)}</span> :
+            <span aria-hidden="true" className="h-0.5 w-5 overflow-hidden rounded bg-[#363b41]"><span className="block h-full bg-current" style={{ width: `${100 * hud.ability.charge}%` }} /></span>)}
         </div>
       </div>
       <div className="battle-timeline" aria-label={training ? 'Бой с боссом' : `Комната ${node} из 9`}>
@@ -315,13 +324,13 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
                   <button key={o.id} className="perk-card" data-rarity={o.rarity} onClick={() => {
                     taken.current.add(o.id); eng.current!.addPerk(o.id); if (ov.opening) showRoom(1);
                     else {
-                      if (p.attr.inspire) eng.current!.heal(.005*p.attr.inspire);
+                      if ((battleStats.training?.inspire ?? 0)) eng.current!.heal(.005*(battleStats.training?.inspire ?? 0));
                       setOv({ k: 'none' }); advance(nodeRef.current);
                     }
                   }}>
                     <small>{rarity.name}</small><b>{o.name}</b>
                     <span className="perk-card-emblem" data-emblem={o.role}>{o.art ? <img src={o.art} width={40} height={40} alt="" className="rounded-md" /> : Glyph ? <Glyph size={27} color={o.tint ?? rarity.color} aria-hidden="true" /> : <AbilityIcon icon={o.icon} />}</span>
-                    <span className="perk-card-desc">{o.desc}</span>
+                    <span className="perk-card-desc">{o.desc}{elementHint(o.id) && <small className="block text-amber-200">{elementHint(o.id)}</small>}</span>
                   </button>
                 ); })}
               </div>

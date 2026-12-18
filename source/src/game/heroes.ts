@@ -209,7 +209,7 @@ export function addChestShards(p: Profile, id: HeroId, amount: number) {
 
 
 export const heroPortrait = (id: HeroId, _thumbnail = false) => heroArt(id);
-const ELEMENT: Record<string, 'ember' | 'boltArrow' | 'frostArrow' | 'darkArrow' | 'holyArrow' | 'poisonArrow'> = {
+export const ELEMENT: Record<string, 'ember' | 'boltArrow' | 'frostArrow' | 'darkArrow' | 'holyArrow' | 'poisonArrow'> = {
   poison:'poisonArrow', fire:'ember', bolt:'boltArrow', holy:'holyArrow', frost:'frostArrow', shadow:'darkArrow', ice:'frostArrow', thunder:'boltArrow', meteor:'ember', storm:'boltArrow', charm:'darkArrow', flare:'holyArrow', vine:'poisonArrow', dance:'frostArrow', dragon:'ember',
 };
 const format = (n: number) => Number(n.toFixed(3)).toString().replace('.', ',');
@@ -229,16 +229,16 @@ export function heroEffect(build: HeroBuild) {
     focus: 'Сражается за счёт экипировки и навыков похода.',
     poison: 'Отравляет цель на 4,5 с.', fire: 'Поджигает цель на 1,5 с.', bolt: 'Молния бьёт цель и до двух соседей.',
     rage: `За каждый потерянный 1% здоровья урон +${format(rageFactor(build))}%.`,
-    cat: 'При атаке может вызвать кота для дополнительного удара.',
+    cat: 'Кот может усилить основное попадание залпа. Отдельный снаряд не создаётся.',
     vine: 'Ядовитая лоза замедляет цель.', charm: 'Тёмная метка взрывается через 1 с и замедляет цель при активации навыка.',
     holy: 'Выпускает два боковых луча света.', frost: 'Продлевает заморозку обычных врагов. Боссов замедляет.',
-    clone: `Каждый ${n}-й залп повторяет двойник.`, elements: 'При попадании случайно выбирает яд, огонь, мороз или молнию.',
+    clone: `Каждый ${n}-й залп: двойник выпускает одну стрелу с 42% урона.`, elements: 'При попадании случайно выбирает яд, огонь, мороз или молнию.',
     shadow: `Каждые 4 с меняет форму. В тени урон +${bonus(24)}%.`,
-    soul: `За убийство лечит 2,2% здоровья и даёт +${bonus(2.5)}% урона до конца комнаты. До 8 раз.`,
+    soul: `Каждое убийство лечит 2,2% здоровья. Первые 8 в комнате также дают по +${bonus(2.5)}% урона до её конца.`,
     revive: 'Раз за поход воскресает с 30% здоровья и защитой на 2 с.',
     dance: 'Двойник замедляет врага и усиливает залп.', ice: 'Ледяная волна замедляет врагов. Ниже 35% здоровья стрельба ускоряется.',
     blade: 'Чем меньше здоровья, тем быстрее стреляет. С мечом и клинком урон выше.',
-    ward: 'Блокирует первые три удара в комнате.', double: 'Движение +10%. При выстреле есть шанс выпустить вторую стрелу.',
+    ward: 'Три блока за комнату. После блока — 0,4 с неуязвимости.', double: 'Движение +10%. При выстреле есть шанс выпустить вторую стрелу.',
     flare: 'Вспышка поражает соседей и выпускает лучи света.', barrage: 'Может выпустить веер из 2 стрел, ниже 45% здоровья — из 4.',
     bubble: `После 15 с с уроном +${bonus(20)}% получает 2 с неуязвимости и +25% к темпу.`,
     growth: `Урон +${bonus(5.2)}% за комнату, до +${bonus(42)}%.`, thunder: 'Молния замедляет врагов.',
@@ -246,7 +246,7 @@ export function heroEffect(build: HeroBuild) {
     dragon: 'Луи поджигает цель и бьёт соседнего врага.', storm: 'Гнев Олимпа наносит цепной урон молнией.',
     strike: `Раз в 4 с заряжает следующий залп: +${Math.round(90 * strength)}% урона.`,
     bulwark: `После 1,25 с непрерывного движения следующий удар слабее на ${format(Math.min(55,30*strength))}%.`,
-    evade: 'На расстоянии менее 3 клеток урон ×1,5. Уклонение усиливает ответную атаку.',
+    evade: 'На расстоянии менее 3 клеток урон ×1,5. Любой уворот усиливает атаку на 0,55 с.',
   };
   const pulse = PULSES[kind];
   return effects[kind] + (pulse ? ` Каждое ${n}-е попадание: ${bonus(100*pulse[1])}% атаки.` : '');
@@ -282,12 +282,12 @@ export class HeroAbility {
   private blocks = 0;
   private souls = 0;
   private flash = 0;
-  private revived = false;
+  revived = false;
   constructor(readonly build: HeroBuild) { this.kind = HEROES[build.id].kind; }
   reset() { this.moving = false; this.time = this.shots = this.hits = this.steps = this.blocks = this.souls = this.flash = 0; }
   private moving = false;
   rate(hp: number) {
-    if (this.kind === 'bubble') return this.time % 17 >= 15 ? 1.25 : .95;
+    if (this.kind === 'bubble') return this.time % 17 >= 15 ? 1.25 : 1;
     if (this.kind === 'blade') return 1 + (1-hp)*.4;
     return this.kind === 'ice' && hp < .35 ? 1.25 : 1;
   }
@@ -296,7 +296,19 @@ export class HeroAbility {
     if (this.kind === 'bulwark' && this.steps < 1.25) this.steps = this.moving ? Math.min(1.25,this.steps+dt) : 0;
     this.moving = false; this.time += dt; this.flash = Math.max(0, this.flash - dt); }
   walk(distance: number) { this.moving = distance > 0; }
-  get meter() { return { charge: this.kind === 'strike' || this.kind === 'bulwark' ? this.steps / (this.kind === 'strike' ? 4 : 1.25) : this.shots % this.cadence / this.cadence, active: this.flash > 0 }; }
+  onDodge() { if (this.kind === 'evade') this.flash = .55; }
+  get meter() {
+    const k = this.kind;
+    let charge: number;
+    if (k === 'ward') charge = (3 - this.blocks) / 3;
+    else if (k === 'revive') charge = this.revived ? 0 : 1;
+    else if (k === 'soul') charge = this.souls / 8;
+    else if (k === 'strike' || k === 'bulwark') charge = this.steps / (k === 'strike' ? 4 : 1.25);
+    else if (PULSES[k]) charge = this.hits % this.cadence / this.cadence;
+    else if (k === 'clone' || k === 'blade') charge = this.shots % this.cadence / this.cadence;
+    else return undefined;
+    return { charge, active: this.flash > 0 };
+  }
   private get cadence() { return heroAbilityCadence(this.build); }
   private get strength() { return heroAbilityStrength(this.build); }
   volley() {

@@ -552,6 +552,52 @@ test('Подбор сердца автоматически восстанавл�
 const { HeroAbility, HERO_IDS, STARTER, heroOpen, heroBuild, heroProgress, heroFocus, equipHero, specializeHero, setHeroFocus, unlockHero, rankUpHero } = roster;
 const restore = (p) => importProfile(JSON.stringify(p));
 
+test('Мастерство принимает остаток при переходе на 30-й и в старом профиле', () => {
+  const p = newProfile(); p.level = 29; p.xp = game.xpNeed(29) - 1;
+  game.addXp(p,100);
+  assert.deepEqual([p.level,p.xp,p.mastery],[30,0,99]);
+  p.xp = 7;
+  const migrated = restore(p);
+  assert.equal(restore(migrated).mastery,106);
+});
+
+test('Все 110 особых эффектов работают, ни один порог испытания не отнимает силу', () => {
+  const { RELICS, relicEffects, relicTrial } = relicModule;
+  const p = newProfile();
+  for (const relic of RELICS) {
+    assert.ok(relicEffects(relic,30,6)[2].value > 0, relic.id);
+    p.relics = { [relic.id]: {level:30, stars:6, shards:0, trialStart:0} };
+    const trial = relicTrial(p,relic.id,30);
+    if (!trial) continue;
+    for(let n=0;n<=trial.cap;n++) {
+      p.stats.kills = p.stats.bossKills = n * trial.step;
+      let previous = 0;
+      for(let level=0;level<=30;level++) {
+        const value = relicEffects(relic,level,0,p)[2].value;
+        assert.ok(value + 1e-9 >= previous, relic.id + ' +' + level);
+        previous = value;
+      }
+    }
+  }
+});
+
+test('Порог легендарного, независимые сроки щитов и пределы характеристик', () => {
+  const e = Object.assign(Object.create(Engine.prototype), {hero:{shield:0},stats:{gearRanks:{shield_bracelet:6,'s-0-4':4}}});
+  assert.equal(e.gearRank('shield_bracelet'),4); assert.equal(e.gearRank('s-0-4'),5);
+  e.giveShield(7,6,'ward'); e.giveShield(8,1,'sole'); e.updateShields(0,4);
+  assert.equal(e.hero.shield,11); e.updateShields(1); assert.equal(e.hero.shield,7);
+  const notes = game.limitNotes({rawCrit:.29,gear:{heart:.4}},{rawCrit:.35,gear:{heart:.5}});
+  assert.match(notes[0], /\+0 п/); assert.match(notes[1], /\+1 п/);
+});
+
+test('Снимок не зависит от последующей прокачки и сохраняется при импорте', () => {
+  const p = newProfile(), battleStats = game.heroStats(p);
+  p.run = { battleStats, h:1, node:1, perks:[], hp:100, max:120, total:emptyReward(), heroRevived:true };
+  p.attr.rune = 4;
+  const saved = restore(p).run;
+  assert.equal(saved.battleStats.training.rune,0); assert.equal(saved.heroRevived,true);
+});
+
 test('Мастерство ограничено порогом текущего ранга и снова растёт после повышения', () => {
   const p = restore(newProfile());
   const record = { ...roster.heroProgress(p, 'atreus'), xp: 11, shards: 40 };
@@ -1516,7 +1562,7 @@ test('Арбалет расходует заряд, посох наводитс�
   assert.deepEqual(bolts.map((a) => [a.dmg, a.pierce]), [[30, 0], [60, 1], [30, 0]]);
   assert.ok(fire('staff').every((a) => a.homing));
   assert.ok(fire('spear').every((a) => a.passesCover));
-  assert.ok(fire('spear', 5).every((a) => a.bounce === 2 && !a.passesCover));
+  assert.ok(fire('spear', 5).every((a) => a.bounce === 2 && a.passesCover));
   assert.ok(fire('sword', 0).every((a) => a.dmg === 36));
   assert.ok(fire('sword', 0, 1).every((a) => a.dmg === 39));
   assert.ok(fire('sword', 1, 1).every((a) => a.melee && a.pierce === 1));
@@ -1765,7 +1811,7 @@ for (const [rank, expected] of [[2, 0], [3, 25], [9, 25], [10, 35]]) {
   let damage = 0;
   const eng = Object.assign(Object.create(Engine.prototype), {
     hero: { x: 0, y: 0 }, enemies: [target], zaps: [], roomClock: 0, vestReadyAt: 0,
-    gearRank: id => id === 'vest_of_dexterity' ? rank : -1,
+    stats: { gearRanks: { vest_of_dexterity: rank } },
     attackPower: () => 100, gearBonus: () => 0, damageEnemy: (_, n) => { damage += n; },
   });
   eng.armorPulse();
