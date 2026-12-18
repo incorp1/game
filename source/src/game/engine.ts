@@ -323,6 +323,8 @@ export class Engine {
   private inspireUntil = 0;
   private meleeFx: MeleeFx[] = [];
   private readonly buffTimers = [0, 0, 0, 0];
+  private openingWave = false;
+  private closeTarget: Enemy | null = null;
   private roomClock = 0; private junctionClock = 0; private pulseClock = 0;
   private waveIdx = 0; private kills = 0; private nextId = 1; private cleared = false; private clearT = 0;
   hero = { reloadCd: 0, shotN: 0, x: 6, y: 13, vx: 0, vy: 0, hp: 120, max: 120, inv: 0, still: 0, cd: 0, shield: 0, shieldT: 0, run: 0, soleCd: 0, aim: -Math.PI / 2, target: -1, dead: false };
@@ -465,7 +467,10 @@ export class Engine {
     this.openedGear = false; this.phantomUntil = 0; this.rescueUsed = false; this.divineGuardUntil = 0;
     if (this.gearRank('invincible_bracelet') >= 0) this.hero.inv = Math.max(this.hero.inv, this.gearRank('invincible_bracelet') >= 8 ? 3.5 : 1.5);
     if (this.gearRank('shield_bracelet') >= 0) this.giveShield(this.gearRank('shield_bracelet') >= 4 ? 12.5 : 10, this.gearRank('shield_bracelet') >= 8 ? 4 : 2.5);
-    this.spawnWave(); this.emitHud();
+    this.closeTarget = null;
+    this.spawnWave();
+    this.openingWave = this.enemies.length > 0;
+    this.emitHud();
     this.running = true; this.schedule();
   }
 
@@ -481,6 +486,8 @@ export class Engine {
 
   private spawnWave() {
     const wave = this.spec.waves[this.waveIdx]; if (!wave) return;
+    // Закон колокола даёт дополнительные две секунды предупреждения о подкреплении.
+    const entry = this.waveIdx === 0 ? .18 : this.laws.includes('bell') ? 2.55 : .55;
     const h = this.spec.horizon;
     for (const [index, w] of wave.entries()) {
       const aura = this.auraIndex === index;
@@ -493,7 +500,7 @@ export class Engine {
       const max = Math.round(this.balance.hp * (aura ? this.balance.auraHp : 1) * base * hpMul(h, isBoss(w.type)) * (this.spec.challengeVersion === 2 ? (elite ? 3 : 1.15) : elite ? (this.spec.challenge ? 2.15 : 2.5) : 1));
       this.enemies.push({
         id: this.nextId++, role: w.role, type: w.type, x, y, r, hp: max, max, aura,
-        st: 'spawn', t: this.laws.includes('bell') ? 3 : 1, spawnTime: this.laws.includes('bell') ? 3 : 1, cd: (w.type === 'copper' ? 2.4 : 1) + this.roomRandom(), fx: 0, fy: 1, dash: 0, mod: w.mod, elite, shield: this.spec.challengeVersion === 2 && w.mod === 'sealed' ? 25 : 0, attacks: 0,
+        st: 'spawn', t: entry, spawnTime: entry, cd: (w.type === 'copper' ? 1.4 : .08) + this.roomRandom() + (this.waveIdx === 0 ? 0 : entry), fx: 0, fy: 1, dash: 0, mod: w.mod, elite, shield: this.spec.challengeVersion === 2 && w.mod === 'sealed' ? 25 : 0, attacks: 0,
         dot: 0, dotT: 0, charges: 0, back: false, ax: 0, ay: 0, hitHero: false, slow: 0, link: 0,
       });
     }
@@ -654,8 +661,10 @@ export class Engine {
 
   private update(dt: number) {
     const h = this.hero; if (h.dead) return;
-    this.ability.tick(dt); this.tempoCd = Math.max(0, this.tempoCd - dt);
-    h.inv = h.inv > dt + 1e-8 ? h.inv - dt : 0; h.cd = Math.max(0, h.cd - dt);
+    // До материализации первой волны не тратим щиты, ауры и время комнаты.
+    // Джойстик остаётся активным; у подкреплений нет такой паузы.
+    if (!this.openingWave) this.ability.tick(dt); this.tempoCd = Math.max(0, this.tempoCd - dt);
+    if (!this.openingWave) h.inv = h.inv > dt + 1e-8 ? h.inv - dt : 0; h.cd = Math.max(0, h.cd - dt);
     h.soleCd -= dt; h.reloadCd -= dt;
     retain(this.impacts, (f) => (f.t -= dt) > 0);
     retain(this.nova, (n) => (n.t -= dt) > 0);
@@ -663,7 +672,7 @@ export class Engine {
     for (const q of this.parts) { q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= 0.9; q.vy *= 0.9; q.t -= dt; }
     retain(this.parts, (q) => q.t > 0);
     if (this.safe && (this.safe.t -= dt) <= 0) this.safe = null; this.shakeT = Math.max(0, this.shakeT - dt);
-    if (h.shieldT > 0) { h.shieldT -= dt; if (h.shieldT <= 0) h.shield = 0; }
+    if (!this.openingWave && h.shieldT > 0) { h.shieldT -= dt; if (h.shieldT <= 0) h.shield = 0; }
 
     // Гистерезис гасит дрожание пальца: 8 для старта, 5 для остановки.
     this.freeHero();
@@ -694,9 +703,23 @@ export class Engine {
       h.vx = h.vy = 0; h.still += dt; if (h.still > 0.2) h.run = 0;
     }
 
+    if (this.openingWave) {
+      this.openingWave = false;
+      for (const e of this.enemies) {
+        e.t -= dt;
+        if (e.t <= 1e-8) { e.t = 0; e.st = 'pos'; }
+        else this.openingWave = true;
+      }
+      return;
+    }
+
     // Стрельба через 0,12 с покоя
     const target = h.still > 0 ? this.pickTarget(this.enemies) : null;
     this.aimEnemy = target;
+    const w = this.stats.weapon;
+    const close = w === 'demon' || w === 'sword' || w === 's-0-0';
+    const candidate = close && !h.still ? this.pickTarget(this.enemies, true) : target;
+    this.closeTarget = close && candidate && dist(h.x, h.y, candidate.x, candidate.y) <= meleeArea(w, w === 'sword' && h.still >= .9).reach ? candidate : null;
     this.aimReady = target !== null && h.cd <= 0;
     if (h.still >= (this.stats.weapon === 'staff' ? (this.stats.weaponRank ?? 0) >= 13 ? .036 : (this.stats.weaponRank ?? 0) >= 7 ? .06 : .12 : .12) && h.cd <= 0 && target) {
       this.fire(target); if (this.sound) sfx('shot'); h.cd = this.stats.period / (this.ability.rate?.(h.hp/h.max) ?? 1) / (this.gearRank('invincible_bracelet') >= 15 && this.roomClock < 3.5 ? 1.21 : 1) * (this.gearRank('quickshot_bracelet') >= 0 && this.roomClock < (this.gearRank('quickshot_bracelet') >= 8 ? 3.5 : 1.5) ? .8 : 1) * (this.perks.has('string') ? 0.88 : 1) / ((this.perks.has('quick') ? 1.03 : 1) * this.weaponRate());
@@ -758,7 +781,7 @@ export class Engine {
     this.hazards.push({ kind: 'circle', x: this.hero.x, y: this.hero.y, r: 1.7, dir: 0, half: 0, t: 1.15, dmg: 25, src: 'junctionPulse' });
   }
 
-  private pickTarget(list: Enemy[]): Enemy | null {
+  private pickTarget(list: Enemy[], preview = false): Enemy | null {
     const h = this.hero, range = this.stats.range * (this.perks.has('bowline') ? 1.08 : 1);
     if (this.perks.has('throughWall') && this.inPillar(h.x, h.y, HERO_RADIUS)) return null;
     const d2 = (e: Enemy) => (e.x - h.x) ** 2 + (e.y - h.y) ** 2;
@@ -771,7 +794,7 @@ export class Engine {
       const d = d2(e);
       if ((best ? d < bestDistance : d <= bestDistance) && canAim(e)) { best = e; bestDistance = d; }
     }
-    h.target = best?.id ?? -1;
+    if (!preview) h.target = best?.id ?? -1;
     return best;
   }
 
@@ -2063,6 +2086,18 @@ export class Engine {
     const h = this.hero, hx = drawX(h, alpha), hy = drawY(h, alpha);
     const facing = this.releaseT > 0 ? this.shotAngle : h.aim;
     const drawHero = () => {
+    // Контрастная пара засечек не перекрывает здоровье, щит и предупреждения.
+    if (this.closeTarget && this.closeTarget.hp > 0 && !h.dead) {
+      g.save(); view.upright(g, hx * C, hy * C);
+      g.beginPath();
+      for (const side of [-1, 1]) {
+        g.moveTo(side * 23, -5); g.lineTo(side * 18, 0); g.lineTo(side * 23, 5);
+      }
+      g.lineJoin = 'round'; g.lineCap = 'round';
+      g.strokeStyle = '#201712'; g.lineWidth = 5; g.stroke();
+      g.strokeStyle = '#ffda79'; g.lineWidth = 2.5; g.stroke();
+      g.restore();
+    }
     if (!(h.inv > 0 && Math.floor(h.inv * 20) % 2)) {
       g.drawImage(this.getLantern(), hx * C - 70, hy * C - 70, 140, 140);
       if (this.engr) {

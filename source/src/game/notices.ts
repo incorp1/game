@@ -1,4 +1,4 @@
-import { ascensionRecipe, HEROES, HERO_IDS, heroLevelFloor, heroLevelPrice, heroProgress, HERO_MAX_LEVEL, MAX_HERO_RANK, rankGoal, rankShardCost } from './heroes';
+import { ascensionRecipe, HEROES, HERO_IDS, heroProgress, MAX_HERO_RANK, rankGoal, rankShardCost } from './heroes';
 import { BIOMES, biomeOf, engravingsOpen, isAtlas, lawsOf, LAWS, SKINS, skinFeatOk, type Profile } from './model';
 import { RELIC_BY_ID, relicCost, relicProgress } from './relics';
 
@@ -8,8 +8,7 @@ export function availableUpgradeCounts(p: Profile) {
     const r = heroProgress(p, id);
     if (!r.open) return HEROES[id].cost > 0 && r.shards >= HEROES[id].cost;
     if (r.rank < MAX_HERO_RANK && r.xp >= rankGoal(r.rank) && r.shards >= rankShardCost(r.rank, id)) return true;
-    const level = r.level ?? 1;
-    if (level < HERO_MAX_LEVEL && p.maxHorizon >= heroLevelFloor(level + 1) && p.coins >= heroLevelPrice(level)) return true;
+    // Обычный уровень не требует внимания на вкладке.
     return (['sun', 'courage'] as const).some((kind) => {
       const recipe = ascensionRecipe(p, id, kind);
       return recipe.step <= recipe.max && r.rank >= recipe.rank && r.shards >= recipe.shards && p.coins >= recipe.coins;

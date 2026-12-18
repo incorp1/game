@@ -66,7 +66,7 @@ test('Счётчики показывают только доступные ка
   p.coins = 0;
   assert.deepEqual(availableUpgradeCounts(p), { hero: 0, relic: 0 });
   p.coins = roster.heroLevelPrice(1);
-  assert.equal(availableUpgradeCounts(p).hero, 1);
+  assert.equal(availableUpgradeCounts(p).hero, 0, 'Доступный уровень не включает индикатор');
   assert.equal(roster.levelUpHero(p, 'atreus'), null);
   assert.equal(availableUpgradeCounts(p).hero, 0);
   const relic = relicModule.RELICS[0];

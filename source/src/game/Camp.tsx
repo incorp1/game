@@ -248,7 +248,7 @@ function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
     </section>}
     <section className="expedition" aria-label="Новый поход">
       <LootSheet profile={p} area={area} depth={p.horizon} route={route} />
-      <div className="expedition-hero" data-area={area}>
+      <div className="expedition-hero" data-area={area} data-route={route}>
         <img src={`./assets/spr/iso-enemy-${{ salt: 'bull', archive: 'mother', bronze: 'bell' }[area]}.webp`} alt="" />
         <p>{zone.name}</p><h1 className="font-display">Этаж {p.horizon}</h1><small>9 комнат · Босс: {zone.boss}</small>
       </div>
