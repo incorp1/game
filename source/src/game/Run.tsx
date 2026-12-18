@@ -1,4 +1,4 @@
-import { routeName } from './difficulty';
+import { routeName, type RunRoute } from './difficulty';
 import { GameTip } from './GameTip';
 import './battle-layout.css';
 import { Award, ArrowDown, ArrowLeftRight, ArrowUpRight, CornerUpRight, Droplet, Flame, Moon, Repeat, Snowflake, Zap, BookOpen, Gem, Pause, Skull, Sparkles, Swords, Trophy } from 'lucide-react';
@@ -8,7 +8,7 @@ import { AbilityIcon } from './AbilityIcon';
 import { RELIC_BY_ID, RELIC_RARITIES, relicFraction } from './relics';
 import { ELEMENT, HEROES, heroBuild, heroEffect, heroFocus, readHeroBuild } from './heroes';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Engine, H, W, COLS, setRows, PERKS, PERK_RARITY, ATTACK_NAMES, LESSONS, makeRoom, NODE_KINDS, perkOptions, type Hud, type RoomSpec } from './engine';
+import { Engine, H, W, motherThreshold, stickPower, COLS, setRows, PERKS, PERK_RARITY, ATTACK_NAMES, LESSONS, makeRoom, NODE_KINDS, perkOptions, type Hud, type RoomSpec } from './engine';
 import { sfx, unlockAudio } from './sfx';
 import { rollRoom, finishFloor, biomeOf, BIOMES, lawsOf, LAWS, type Roll, heroStats, equippedGearBases, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward, type RunSave, type PendingRoom, routeUnlocked, floorLoot } from './model';
 import { skinOf, ENGRAVINGS } from './model';
@@ -23,7 +23,7 @@ type Overlay =
 
 const NODE_LABEL: Record<string, string> = { fight: 'Бой', elite: 'Элита', rest: 'Отдых', boss: 'Босс' };
 
-export default function Run({ profile, training, trainingHorizon, resume, onExit, onTrain }: { profile: Profile; training: boolean; trainingHorizon?: number; resume?: RunSave | null; onExit: (p: Profile) => void; onTrain: (h: number) => void }) {
+export default function Run({ profile, training, trainingHorizon, trainingRoute, resume, onExit, onTrain }: { profile: Profile; training: boolean; trainingHorizon?: number; trainingRoute?: RunRoute; resume?: RunSave | null; onExit: (p: Profile) => void; onTrain: (h: number, route: RunRoute) => void }) {
   const cv = useRef<HTMLCanvasElement>(null);
   const eng = useRef<Engine | null>(null);
   const [node, setNode] = useState(training ? 9 : resume?.node ?? 1);
@@ -31,13 +31,14 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   const [battleStats] = useState(() => (!training && resume?.battleStats) || heroStats(profile, resume && !training ? readHeroBuild(resume.hero) : heroBuild(profile, profile.activeHero)));
   const [hud, setHud] = useState<Hud>({ hp: 1, max: 1, shield: 0, potionRegen: false, alive: 0 });
   const [ov, setOv] = useState<Overlay>({ k: 'none' });
+  const [confirmExit, setConfirmExit] = useState(false);
   const [showLearned, setShowLearned] = useState(false);
   const [total, setTotal] = useState<Reward>(resume?.total ?? emptyReward());
   const pending = useRef<PendingRoom[]>(resume?.pending ?? []);
   const idleStick = useRef<HTMLDivElement>(null);
   const stickUi = useRef<HTMLDivElement>(null);
   const thumb = useRef<HTMLDivElement>(null);
-  const pointer = useRef<{ id: number; x: number; y: number; scaleX: number; scaleY: number } | null>(null);
+  const pointer = useRef<{ id: number; x: number; y: number; active: boolean } | null>(null);
   const [roomName, setRoomName] = useState('');
   const junction = useRef(resume?.junction);
   const nodeRef = useRef(node);
@@ -48,14 +49,14 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   const [build] = useState(() => resume && !training ? readHeroBuild(resume.hero) : heroBuild(p, p.activeHero));
   const hero = HEROES[build.id];
   const elementHint = (id: string) => {
-    if (ELEMENT[hero.kind] === id) return 'Уже есть у героя · не суммируется';
+    if (ELEMENT[hero.kind] === id) return 'Уже есть у героя';
     const wrist = ({ ember: 'blazing_bracelet', boltArrow: 'thunder_bracelet', frostArrow: 'frozen_bracelet' } as Record<string,string>)[id];
-    return wrist && battleStats.gearRanks?.[wrist] !== undefined ? 'Браслет даёт эффект один раз, навык — весь бой' : '';
+    return wrist && battleStats.gearRanks?.[wrist] !== undefined ? 'Браслет — раз за комнату' : '';
   };
   const roll = useRef<Roll | null>(null);
   const [startingMaxHorizon] = useState(p.maxHorizon);
   const [horizon] = useState(training ? trainingHorizon ?? p.horizon : resume?.h ?? p.horizon);
-  const [route] = useState(() => training ? 'standard' : resume ? resume.route ?? 'standard'
+  const [route] = useState(() => training ? trainingRoute ?? 'standard' : resume ? resume.route ?? 'standard'
     : routeUnlocked(p, p.route, horizon) ? p.route : 'standard');
   const nextRoute = route === 'standard' ? 'heroic' : route === 'heroic' ? 'epic' : null;
   const [nextWasOpen] = useState(() => !!nextRoute && routeUnlocked(p, nextRoute, horizon));
@@ -72,9 +73,9 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
     cv.current!.height = H;
   }, []);
   /** Снимок на границе комнаты: приёмы, здоровье и предопределённый дроп. */
-  const snap = (n: number, cleared: boolean) => {
+  const snap = (n: number, cleared: boolean, openingOptions?: string[]) => {
     if (training) return; const e = eng.current!;
-    p.run = { battleStats, heroRevived: e.heroRevived, combatSeconds: combatSeconds.current, gearBases, heroFocus: focus, combatVersion: legacyCombat ? undefined : 2, hero: build, h: horizon, route, seed, junction: junction.current, pending: pending.current, inv: e.hero.inv, angelUsed: e.angelUsed, weaponProgress: e.weaponProgress, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, potionRegen: e.potionRegen.map((effect) => ({ ...effect })), roll: cleared || (n === 6 && junction.current !== 'elite') ? null : roll.current, total: resume?.total ?? emptyReward() };
+    p.run = { openingOptions, battleStats, heroRevived: e.heroRevived, combatSeconds: combatSeconds.current, gearBases, heroFocus: focus, combatVersion: legacyCombat ? undefined : 2, hero: build, h: horizon, route, seed, junction: junction.current, pending: pending.current, inv: e.hero.inv, angelUsed: e.angelUsed, weaponProgress: e.weaponProgress, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, potionRegen: e.potionRegen.map((effect) => ({ ...effect })), roll: cleared || (n === 6 && junction.current !== 'elite') ? null : roll.current, total: resume?.total ?? emptyReward() };
     saveProfile(p);
   };
   const startRoom = (spec: RoomSpec, saved?: Roll | null) => {
@@ -86,7 +87,13 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
     eng.current!.startRoom(spec);
   };
 
-  const offer = (n: number) => { setShowLearned(false); setOv({ k: 'perk', opening: n === 0, opts: perkOptions(taken.current, (seed + n * 268582165) >>> 0, n) }); };
+  const offer = (n: number, saved?: string[]) => {
+    const restored = saved?.flatMap(id => PERKS.filter(perk => perk.id === id));
+    const opts = restored?.length ? restored : perkOptions(taken.current, (seed + n * 268582165) >>> 0, n);
+    if (n === 0 && !restored?.length) snap(1, false, opts.map(o => o.id));
+    setShowLearned(false);
+    setOv({ k:'perk', opening:n === 0, opts });
+  };
   const showRoom = (next: number) => {
     setNode(next); nodeRef.current = next; setOv({ k: 'none' });
     startRoom(room(next));
@@ -129,13 +136,15 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
         collectNotices(p, previous); saveProfile(p);
         setTotal(reward); setOv({ k: 'end', win: true });
       },
-      onDeath: (src) => {
+      onDefeat: (src) => {
         if (!training) {
           const previous = milestones(p);
           p.lastLesson = src; if (nodeRef.current === 9) p.flags[B.seen] = true;
           collectNotices(p, previous);
           p.run = null; saveProfile(p);
         }
+      },
+      onDeath: (src) => {
         setOv({ k: 'end', win: false, src });
       },
     }, p.shake, build);
@@ -150,12 +159,13 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
       e.hero.inv = Math.max(e.hero.inv, resume.inv ?? 0); e.angelUsed = resume.angelUsed ?? false;
       e.heroRevived = resume.heroRevived ?? (hero.kind === 'revive' && !!resume.angelUsed);
       e.heal(0);
-      if (resume.cleared) { nextOverlay(resume.node); }
+      if (resume.openingOptions) offer(0, resume.openingOptions);
+      else if (resume.cleared) { nextOverlay(resume.node); }
       else if (resume.node === 6 && junction.current !== 'elite') setOv({ k: junction.current === 'rest' ? 'rest' : 'junction' });
       else startRoom(makeRoom(resume.node, horizon, route, seed, !!resume.roll && !resume.roll.challenge, !!resume.roll?.challenge && !resume.roll.challengeVersion, legacyCombat), resume.roll);
     } else {
       if (!training) p.stats.runs++;
-      if (!training && battleStats.training?.glory) offer(0);
+      if (!training && battleStats.training?.glory) { e.heal(0); offer(0); }
       else startRoom(room(training ? 9 : 1));
     }
     const vis = () => { if (document.hidden) setOv((o) => (o.k === 'none' ? { k: 'pause' } : o)); };
@@ -179,8 +189,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
 
   const retryTraining = () => {
     const e = eng.current!;
-    e.weaponProgress = undefined;
-    e.hero.hp = e.hero.max; e.hero.dead = false; e.hero.inv = 0; e.potionRegen = []; e.dmgBy = {};
+    e.resetTraining();
     setOv({ k: 'none' }); startRoom(room(9));
   };
 
@@ -204,8 +213,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
     if (eng.current?.hero.dead || pointer.current || ov.k !== 'none' || (ev.target as HTMLElement).closest('button')) return;
     const bounds = root.current!.getBoundingClientRect();
     const x = ev.clientX, y = ev.clientY;
-    const rect = cv.current!.getBoundingClientRect();
-    pointer.current = { id: ev.pointerId, x, y, scaleX: W / Math.max(1, rect.width), scaleY: H / Math.max(1, rect.height) };
+    pointer.current = { id: ev.pointerId, x, y, active: false };
     try { root.current!.setPointerCapture(ev.pointerId); } catch { /* iOS */ }
     eng.current?.pointerDown(ev.pointerId, 0, 0);
     const ui = stickUi.current!;
@@ -217,8 +225,11 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
     const ptr = pointer.current;
     if (!ptr || ptr.id !== ev.pointerId) return;
     const dx = ev.clientX - ptr.x, dy = ev.clientY - ptr.y;
-    eng.current?.pointerMove(ev.pointerId, dx * ptr.scaleX, dy * ptr.scaleY);
-    const k = Math.min(1, 22 / (Math.hypot(dx, dy) || 1));
+    const distance = Math.hypot(dx,dy);
+    ptr.active = distance > (ptr.active ? 5 : 8);
+    const power = ptr.active ? stickPower(distance) : 0;
+    eng.current?.pointerMove(ev.pointerId, ptr.active ? dx : 0, ptr.active ? dy : 0);
+    const k = 22 * power / (distance || 1);
     thumb.current!.style.transform = `translate(calc(-50% + ${dx * k}px), calc(-50% + ${dy * k}px))`;
   };
   const up = (ev: React.PointerEvent) => {
@@ -226,8 +237,9 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
     pointer.current = null; eng.current?.pointerUp(ev.pointerId); stickUi.current!.hidden = true; if (idleStick.current) idleStick.current.hidden = ov.k !== 'none';
   };
 
+  const phase = Math.round(motherThreshold(route) * 100);
   const worst = () => {
-    const d = eng.current?.dmgBy ?? {}; const k = Object.keys(d).sort((a, b) => d[b] - d[a])[0];
+    const d = eng.current?.dmgBy ?? {}; const k = Object.keys(d).filter(id => d[id] > 0).sort((a, b) => d[b] - d[a])[0];
     return k ? `${ATTACK_NAMES[k] ?? k} — ${d[k]} урона` : 'Без попаданий!';
   };
   const restHeal = () => { eng.current!.heal(0.3); setOv({ k: 'none' }); advance(6); };
@@ -248,8 +260,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
         <div className="min-w-0 flex-1">
           <div className="relative h-4 overflow-hidden rounded bg-[#23282e]">
             <div className="battle-health-fill" data-regen={hud.potionRegen} aria-label={hud.potionRegen ? 'Регенерация здоровья активна' : undefined} style={{ width: `${hpPct}%` }} />
-            {hud.shield > 0 && <div className="absolute inset-y-0 right-0 bg-[#7fb3d9]/70" style={{ width: `${Math.min(100, (hud.shield / hud.max) * 100)}%` }} />}
-            <span className="absolute inset-0 text-center text-[11px] font-semibold leading-4 text-[#e8edf3]">{hud.hp} / {hud.max}</span>
+            <span className="absolute inset-0 text-center text-[11px] font-semibold leading-4 text-[#e8edf3]">{hud.hp} / {hud.max}{hud.shield > 0 && <strong className="ml-1 rounded bg-[#152839] px-1 text-[#bce6ff]" aria-label={`Щит: ${hud.shield}`}>◇{hud.shield}{!!hud.expiring && <span className="text-[#ffcf83]"> −{hud.expiring}</span>}</strong>}</span>
           </div>
           <div className="mt-1 flex justify-between gap-2 text-[11px] text-[#a0a5ab]">
             <span className="truncate">{training ? 'Тренировка' : `${node}/9 · ${roomName || NODE_LABEL[kind]}`}</span>
@@ -269,13 +280,14 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
         </span>)}
       </div>
       {/* Высота HUD не зависит от появления или гибели элиты и босса. */}
-      <div className="mx-2 mb-0.5 h-1 shrink-0 overflow-hidden rounded bg-[#23282e]" style={{ visibility: hud.boss ? 'visible' : 'hidden' }}>
+      <div className="relative mx-2 mb-0.5 h-1 shrink-0 overflow-hidden rounded bg-[#23282e]" style={{ visibility: hud.boss ? 'visible' : 'hidden' }}>
+        {hud.boss && node === 9 && biome === 'archive' && <span aria-label={`Ярость ниже ${phase}%`} className="absolute -top-0.5 h-2 w-0.5 bg-amber-200" style={{left:phase+'%'}} />}
         {hud.boss && <div className="h-full bg-[#a8573f]" style={{ width: `${(hud.boss.hp / hud.boss.max) * 100}%` }} />}
       </div>
       <div ref={arena} className="relative min-h-0 flex-1 overflow-hidden">
         <canvas ref={cv} className="battle-canvas absolute inset-0 block h-full w-full" />
       </div>
-      {node === 1 && !training && p.stats.runs <= 1 && <div className="pointer-events-none absolute inset-x-0 bottom-3 text-center text-[11px] text-[#a0a5ab]">Тяни палец где угодно. Стой — стреляешь.</div>}
+      {node === 1 && !training && p.stats.runs <= 1 && <div className="pointer-events-none absolute inset-x-0 bottom-3 text-center text-[11px] text-[#a0a5ab]">Тяни палец, чтобы двигаться. Отпусти — герой стреляет.</div>}
       <div ref={idleStick} hidden={ov.k !== 'none'} className="battle-stick battle-stick-idle" aria-hidden="true"><i /></div>
       <div ref={stickUi} hidden aria-hidden="true" className="pointer-events-none absolute z-10">
         <div className="battle-stick" />
@@ -288,12 +300,14 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
             {ov.k === 'pause' && (<>
               <h2 className="font-display text-xl">Пауза</h2>
               <div className="mt-2 rounded border border-[#363b41] p-2 text-xs text-[#c1c6cc]"><div className="game-info-row"><b style={{ color: hero.color }}>{hero.name} · ранг {build.rank}</b><GameTip label="Эффект героя">{heroEffect(build)}</GameTip></div></div>
-              <button className="btn-primary mt-2 w-full" onClick={() => setOv({ k: 'none' })}>Продолжить</button>
-              <button className="btn-sec mt-2 w-full" onClick={() => {
-                if (!training) { p.run = null; saveProfile(p); }
-                onExit(p);
-              }}>На базу</button>
-              {!training && <p className="mt-2 text-xs text-[#c1c6cc]">При выходе добыча этажа пропадёт.</p>}
+              {confirmExit ? <>
+                <p className="mt-3 text-sm text-amber-200">Завершить поход? Прогресс этажа и вся его добыча будут потеряны.</p>
+                <button className="btn-primary mt-2 w-full" onClick={() => setConfirmExit(false)}>Остаться</button>
+                <button className="btn-sec mt-2 w-full" onClick={() => { p.run = null; saveProfile(p); onExit(p); }}>Завершить без наград</button>
+              </> : <>
+                <button className="btn-primary mt-2 w-full" onClick={() => setOv({ k: 'none' })}>Продолжить</button>
+                <button className="btn-sec mt-2 w-full" onClick={() => training ? onExit(p) : setConfirmExit(true)}>{training ? 'Завершить тренировку' : 'Завершить поход'}</button>
+              </>}
             </>)}
             {ov.k === 'junction' && (<>
               <div className="text-xs font-semibold uppercase tracking-wider text-[#a0a5ab]">Комната 6 из 9</div>
@@ -362,10 +376,10 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
               </h2>
               {!training && <p className="mt-1 text-sm text-[#c1c6cc]">{`${node - 1} из 9 комнат пройдено · добыча не начислена`}</p>}
               {!ov.win && ov.src && LESSONS[ov.src] && <div className="mt-3 rounded-md border border-[#804b41] bg-[#21262c] px-3 py-2 text-sm">
-                <b className="text-[#ffad98]">{ATTACK_NAMES[ov.src]}</b><p className="mt-1 text-[#d5dae0]">{LESSONS[ov.src]}</p>
+                <b className="text-[#ffad98]">{ATTACK_NAMES[ov.src]}</b><p className="mt-1 text-[#d5dae0]">{LESSONS[ov.src]}{ov.src === 'motherFan' || ov.src === 'motherRoot' ? ` Ярость — ниже ${phase}% здоровья.` : ''}</p>
               </div>}
               <button className="btn-primary mt-2 w-full" onClick={() => onExit(p)}>На базу</button>
-              {(training || (!ov.win && node === 9)) && <button className="btn-sec mt-2 w-full" onClick={() => { if (training) retryTraining(); else onTrain(horizon); }}>Тренировка босса · без наград</button>}
+              {(training || (!ov.win && node === 9)) && <button className="btn-sec mt-2 w-full" onClick={() => { if (training) retryTraining(); else onTrain(horizon, route); }}>{training ? 'Повторить' : 'Тренировка'} · {routeName(route)}<small className="block">Без наград и усилений похода</small></button>}
               <details className="mt-3 border-t border-[#363b41] text-xs text-[#c1c6cc]">
                 <summary className="flex min-h-11 cursor-pointer items-center gap-2 font-semibold"><span aria-hidden="true">＋</span> Подробнее о бое</summary>
                 <p className="mt-1">Больше всего урона: {worst()}</p>

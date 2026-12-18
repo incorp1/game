@@ -552,6 +552,80 @@ test('Подбор сердца автоматически восстанавл�
 const { HeroAbility, HERO_IDS, STARTER, heroOpen, heroBuild, heroProgress, heroFocus, equipHero, specializeHero, setHeroFocus, unlockHero, rankUpHero } = roster;
 const restore = (p) => importProfile(JSON.stringify(p));
 
+function combatFixture() {
+  return Object.assign(Object.create(Engine.prototype), {
+    spec:{route:'standard',horizon:1}, balance:combatBalance('standard'), laws:[],
+    hero:{x:3.1,y:6,hp:120,max:120,inv:0,shield:0,aim:0},
+    stats:{armor:0,dodge:0,named:[]}, ability:{defend:()=>0},
+    perks:new Set(), runBonuses:()=>({dodge:0}), dmgBy:{}, roomClock:0,
+    pillars:[], enemies:[], shots:[], hazards:[], delayed:[],
+    addFx(){},attackImpact(){},los:()=>true,
+  });
+}
+
+test('Одна волна списывает урон ровно один раз, даже при полном поглощении', () => {
+  for (const src of ['bullStomp','chime']) for (const shield of [0,22,30,50]) {
+    const e = combatFixture();
+    if (shield) e.giveShield(shield,4);
+    e.hazards.push({kind:'ring',R:3.6,r:.45,x:3.1,y:2,dmg:22,gap:0,src});
+    for (let i=0;i<12;i++) e.updateHazards(1/30);
+    assert.equal(e.hero.hp,120-Math.max(0,22-shield));
+    assert.equal(e.hero.shield,Math.max(0,shield-22));
+    if (shield>=22) assert.deepEqual(e.dmgBy,{});
+  }
+});
+
+test('Волна достигает дальнего угла, безопасная полоса учитывает радиус героя', () => {
+  const e = combatFixture();
+  e.hero.x=11; e.hero.y=15;
+  e.hazards.push({kind:'ring',R:14.95,r:.22,x:1,y:1,dmg:12,gap:0,src:'chime'});
+  for(let i=0;i<30;i++) e.updateHazards(1/30);
+  assert.equal(e.hero.hp,108);
+  e.hero.inv=0; e.hero.x=3.32;
+  e.hazards=[{kind:'rect',x:0,y:0,w:3,h:16,t:0,dmg:22,src:'bellToll'}];
+  e.updateHazards(1/30);assert.equal(e.hero.hp,108);
+});
+
+test('Эхо повторяет выпущенный снаряд или полосу рывка без повторного прицела', () => {
+  for(const type of ['moth','copper','watcher']) {
+    const e=combatFixture(), mob={type,x:1,y:6,fx:1,fy:0,attacks:1,mod:'echo',elite:true,dash:4,r:.45};
+    e.enemies=[mob]; e.release(mob,e.attackMultiplier(mob));
+    assert.equal(e.hazards.length,1); mob.x=8; e.updateHazards(1);
+    assert.equal(e.hazards.length,1); e.updateHazards(.31);
+    assert.equal(e.hazards.length,0);
+    if(type==='watcher') assert.equal(e.hero.hp,106);
+    else { assert.equal(e.shots.length,2);assert.equal(e.shots[1].x,1);assert.equal(e.shots[1].dmg,e.shots[0].dmg/2); }
+  }
+});
+
+test('Три завершённые волны Камертона активируют Печать', () => {
+  const e=combatFixture(), c={role:'chime',type:'copper',x:3,y:2,attacks:0,cd:0,shield:0,mod:'sealed'};
+  for(let i=0;i<3;i++) {
+    e.specialty(c,.01,0,1,4);e.roomClock+=1.4;e.specialty(c,.01,0,1,4);c.cd=0;e.roomClock+=5;
+  }
+  assert.equal(c.attacks,3);assert.equal(c.shield,30);
+});
+
+test('Повтор тренировки возвращает оба спасения и сбрасывает урон', () => {
+  const e=combatFixture(); Object.assign(e,{angelUsed:true,arsenal:{},stick:{id:-1},dmgBy:{root:20}});
+  e.heroRevived=true;e.hero.dead=true;e.hero.hp=0;e.resetTraining();
+  assert.equal(e.heroRevived,false);assert.equal(e.angelUsed,false);assert.equal(e.hero.hp,120);assert.deepEqual(e.dmgBy,{});
+});
+
+test('Героическая защита Морвейны действует до последней метки', () => {
+  const e=combatFixture(); e.spec.route='heroic';e.balance=combatBalance('heroic');
+  const mother={type:'mother',x:3.1,y:1,st:'pos',hp:45,max:100,charges:1,attacks:0,cd:0,aura:true,id:1};
+  e.steer=()=>{};e.enemies=[mother];e.position(mother,0,1,5,.01);
+  assert.equal(e.delayed.length,2);e.roomClock=1.9;assert.equal(e.heroicGuard(mother),true);
+  e.roomClock=2.1;assert.equal(e.heroicGuard(mother),false);
+});
+
+test('Восстановление Славы сохраняет порядок предложений', () => {
+  const p=newProfile(); const openingOptions=perkOptions(new Set(),123,0).map(o=>o.id);
+  p.run={openingOptions,seed:123,h:1,node:1,perks:[],hp:120,max:120,total:emptyReward()};
+  assert.deepEqual(restore(p).run.openingOptions,openingOptions);
+});
+
 test('Мастерство принимает остаток при переходе на 30-й и в старом профиле', () => {
   const p = newProfile(); p.level = 29; p.xp = game.xpNeed(29) - 1;
   game.addXp(p,100);

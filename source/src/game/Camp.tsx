@@ -243,7 +243,7 @@ function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
   };
   return <>
     {saved && <section className="saved-expedition">
-      <div><h2 className="font-display">Поход в процессе</h2><p>Этаж {saved.h} · {routeName(saved.route ?? 'standard')} · комната {saved.node}/9</p></div>
+      <div><h2 className="font-display">Поход в процессе</h2><p>Этаж {saved.h} · {routeName(saved.route ?? 'standard')} · {saved.openingOptions ? 'Выбор Славы' : `комната ${saved.node}/9`}</p></div>
       <button className="btn-primary" onClick={() => onStart(false, true)}>Продолжить</button>
     </section>}
     <section className="expedition" aria-label="Новый поход">
