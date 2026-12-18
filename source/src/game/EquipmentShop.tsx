@@ -24,7 +24,7 @@ export function EquipmentShop({ p, act, onBag }: Props & { onBag: (id: string) =
         <div className="market-odds inv-sheet-scroll"><div className="asc-odds">
           <p><b>Эпическая экипировка S</b><strong>{percent(left === 1 ? 100 : S_TOTAL_WEIGHT / 100)}</strong></p>
           {NORMAL_CHEST_ODDS.map(({ q, weight }) => <p key={q}><b>{Q_NAMES[q]}</b><strong>{percent(left === 1 ? 0 : weight / 100)}</strong></p>)}
-          <p><b>3 камня · отдельно от предмета</b><strong>{percent(STONE_CHANCE)}</strong></p>
+          <p><b>Дополнительно: 3 камня</b><strong>{percent(STONE_CHANCE)}</strong></p>
         </div><p>За одно открытие выпадает один предмет. Случайные S: оружие 0,10%, броня 0,14%, кольцо 0,17%, браслет и амулет по 0,13% на серию.</p><p>После 59 открытий подряд без S следующий сундук даёт один из 15 S-предметов с равными шансами. SS создаётся только в кузнице.</p></div>
       </Dialog.Content></Dialog.Portal></Dialog.Root>
       <div className="market-intro asc-intro"><img src="./assets/ui/shop-chest.webp" width="100" height="100" alt="" /><div><p className="market-kicker">АРСЕНАЛ МАЯКОВ</p><h2 className="font-display">Призматический сундук</h2><p className="asc-subtitle">Экипировка и камни возвышения</p></div></div>
@@ -49,7 +49,7 @@ export function DivineForge({ p, act }: Props) {
   const allScrap = essenceMaterials(p);
   const scrapItem = allScrap.find((item) => item.id === scrap);
   const essence = forgeEssence(p);
-  return <details className="asc-forge market-chest"><summary className="font-display">Ковка пробуждения · SS</summary>
+  return <details className="asc-forge market-chest"><summary className="font-display">Ковка экипировки SS</summary>
     <label>Предмет<select className="btn-sec" value={id} onChange={(e) => { setId(e.target.value); setSelected([]); setConfirm(false); }}>{ASCENDED_GEAR.filter((item) => item.grade === 'SS').map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
     <div className="asc-recipe"><GearArt base={id} size={60} /><div><b>{target.name}</b><p>{SIGNATURES[id]}</p></div></div>
     <p>Мифические S этого слота: {materials.length} доступны · нужно 2</p>

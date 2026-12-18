@@ -6,7 +6,7 @@ import { itemQualityRank, itemRarityChecklist, nextItemQuality } from './model';
 import { routeName } from './difficulty';
 import { GameTip } from './GameTip';
 import RelicVault from './RelicVault';
-import { Gem as RelicGem } from 'lucide-react';
+import { Backpack, Skull, Store, Gem as RelicGem } from 'lucide-react';
 import * as Popover from '@radix-ui/react-popover';
 import { HeroShop } from './HeroShop';
 import HeroRoster from './HeroRoster';
@@ -61,9 +61,9 @@ const Cost = ({ c }: { c: [string, number][] }) => (
   <span className="inline-flex items-center gap-1.5">{c.filter(([, v]) => v).map(([k, v]) => <Res key={k} n={k} v={v} s={14} />)}</span>
 );
 const Card = ({ children, className = '' }: { children: React.ReactNode; className?: string }) =>
-  <section className={`rounded-lg bg-[#1d1a20] p-2 leading-snug ${className}`}>{children}</section>;
+  <section className={`rounded-lg bg-[#191e24] p-2 leading-snug ${className}`}>{children}</section>;
 const Title = ({ children, right }: { children: React.ReactNode; right?: React.ReactNode }) =>
-  <div className="mb-1.5 flex items-center justify-between"><h2 className="font-display text-[15px]">{children}</h2>{right && <span className="text-[11px] text-[#a59d92]">{right}</span>}</div>;
+  <div className="mb-1.5 flex items-center justify-between"><h2 className="font-display text-[15px]">{children}</h2>{right && <span className="text-[11px] text-[#a0a5ab]">{right}</span>}</div>;
 
 type Start = (training: boolean, resume?: boolean, horizon?: number) => void;
 export default function Camp({ profile, onStart }: { profile: Profile; onStart: Start }) {
@@ -115,11 +115,11 @@ export default function Camp({ profile, onStart }: { profile: Profile; onStart: 
   };
   return (
     <NoticeContext.Provider value={{ queued, dismiss }}><TipCtx.Provider value={setTip}>
-    <div className="relative flex h-full flex-col bg-[#121014] text-[#ece6da]">
+    <div className="relative flex h-full flex-col bg-[#0e1319] text-[#e8edf3]">
       <header className="camp-header">
         <Dialog.Root open={avatarPage !== null} onOpenChange={(open) => setAvatarPage(open ? 'training' : null)}>
           <Dialog.Trigger className="camp-avatar" aria-label={queued.length ? `Меню аватара, новых событий: ${queued.length}` : 'Меню аватара'}>
-            <img src={`./assets/spr/${p.activeHero}-thumb.webp`} width="44" height="44" alt="" />
+            <img src={`./assets/spr/hero-${p.activeHero}.webp`} onError={event => { const img = event.currentTarget; if (!img.src.endsWith("/hero-atreus.webp")) img.src = "./assets/spr/hero-atreus.webp"; }} width="44" height="44" alt="" />
             {queued.length > 0 && <span className="camp-avatar-badge" aria-hidden="true">{queued.length > 9 ? '9+' : queued.length}</span>}
           </Dialog.Trigger>
           {avatarPage && <Dialog.Portal>
@@ -159,21 +159,21 @@ export default function Camp({ profile, onStart }: { profile: Profile; onStart: 
         <div className="flex items-center gap-0.5 text-[11.5px] font-semibold">
           {([['coin', p.coins]] as [string, number][]).map(([k, v]) => (
             <button key={k} aria-label={RES_INFO[k][0]} onClick={() => setTip(tip === k ? null : k)}
-              className={`flex min-h-[36px] items-center gap-0.5 rounded px-1 ${tip === k ? 'bg-[#27232b]' : ''}`}><Ico n={k} s={14} />{v}</button>
+              className={`flex min-h-[36px] items-center gap-0.5 rounded px-1 ${tip === k ? 'bg-[#23282e]' : ''}`}><Ico n={k} s={14} />{v}</button>
           ))}
         </div>
       </header>
       {tip && (
         <div className="fixed inset-0 z-[60]" onClick={() => setTip(null)}>
-          <div className="absolute right-2 top-12 w-[250px] rounded-lg border border-[#f2b544]/40 bg-[#1d1a20] p-2.5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+          <div className="absolute right-2 top-12 w-[250px] rounded-lg border border-[#f2b544]/40 bg-[#191e24] p-2.5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center gap-1.5 font-semibold text-[#f2b544]"><Ico n={tip} s={18} />{RES_INFO[tip][0]}</div>
-            <p className="mt-1 text-[12px] leading-snug text-[#ece6da]">{RES_INFO[tip][1]}</p>
-            <p className="mt-1 text-[11px] leading-snug text-[#a59d92]">Где взять: {RES_INFO[tip][2]}</p>
+            <p className="mt-1 text-[12px] leading-snug text-[#e8edf3]">{RES_INFO[tip][1]}</p>
+            <p className="mt-1 text-[11px] leading-snug text-[#a0a5ab]">Где взять: {RES_INFO[tip][2]}</p>
           </div>
         </div>
       )}
       {pwa.update && (
-        <button onClick={applyUpdate} className="mx-2.5 mb-1.5 rounded-md bg-[#f2b544] px-3 py-2 text-[12.5px] font-semibold text-[#121014]">Доступна новая версия — обновить (прогресс сохранится)</button>
+        <button onClick={applyUpdate} className="mx-2.5 mb-1.5 rounded-md bg-[#f2b544] px-3 py-2 text-[12.5px] font-semibold text-[#0e1319]">Доступна новая версия — обновить (прогресс сохранится)</button>
       )}
       <main ref={main} className="camp-main flex-1 space-y-1.5 overflow-y-auto px-2 pb-2">
         {tab === 'run' && <RunTab p={p} onStart={onStart} act={act} />}
@@ -204,15 +204,16 @@ export default function Camp({ profile, onStart }: { profile: Profile; onStart: 
         </>}
         {tab === 'bestiary' && <BestiaryTab p={p} onStart={onStart} />}
       </main>
-      {msg && <div className="pointer-events-none absolute left-1/2 top-12 z-50 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#27232b]/95 px-3 py-1 text-[11.5px] font-semibold shadow ring-1 ring-[#3a3440]">{msg}</div>}
-      <nav className="camp-nav grid grid-cols-4 border-t border-[#2a2530] bg-[#17141a] px-1">
+      {msg && <div className="pointer-events-none absolute left-1/2 top-12 z-50 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#23282e]/95 px-3 py-1 text-[11.5px] font-semibold shadow ring-1 ring-[#363b41]">{msg}</div>}
+      <nav className="camp-nav grid grid-cols-4 border-t border-[#262b31] bg-[#13181e] px-1">
         {TABS.map(([k, n]) => {
           const selected = mainTab(tab) === k;
+          const Icon = k === "run" ? Swords : k === "gear" ? Backpack : k === "bestiary" ? Skull : Store;
           const count = k === 'run' ? 0 : queued.filter((notice) => notice.tab && mainTab(notice.tab) === k).length;
           return (
           <button key={k} aria-label={count ? `${n}, новых: ${count}` : n} aria-current={selected ? 'page' : undefined} onClick={() => openTab(k)}
-            className={`flex min-h-[52px] flex-col items-center justify-center gap-0.5 ${selected ? 'text-[#f2b544]' : 'text-[#b5a79b]'}`}>
-            <span className={`relative rounded-md p-0.5 ${selected ? 'bg-[#f2b544]/15' : 'opacity-70'}`}>{k === 'shop' ? <img src="./assets/ui/tab-shop.webp" width="24" height="24" className="rounded" alt="" /> : <Ico n={`tab-${k}`} s={24} />}{count > 0 && <span aria-hidden="true" className="absolute -right-2 -top-0.5 rounded-full bg-[#f2b544] px-1 text-[9px] font-bold leading-4 text-[#121014]">{count > 9 ? '9+' : count}</span>}</span>
+            className={`flex min-h-[52px] flex-col items-center justify-center gap-0.5 ${selected ? 'text-[#f2b544]' : 'text-[#acb1b7]'}`}>
+            <span className={`relative rounded-md p-0.5 ${selected ? 'bg-[#f2b544]/15' : 'opacity-70'}`}><Icon size={23} strokeWidth={selected ? 2.4 : 1.8} aria-hidden="true" />{count > 0 && <span aria-hidden="true" className="absolute -right-2 -top-0.5 rounded-full bg-[#f2b544] px-1 text-[9px] font-bold leading-4 text-[#0e1319]">{count > 9 ? '9+' : count}</span>}</span>
             <span className="text-[11px] font-semibold leading-none">{n}</span>
           </button>
         ); })}
@@ -248,9 +249,9 @@ function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
     </section>}
     <section className="expedition" aria-label="Новый поход">
       <LootSheet profile={p} area={area} depth={p.horizon} route={route} />
-      <div className="expedition-hero">
-        <img src={`./assets/spr/${{ salt: 'bull', archive: 'mother', bronze: 'bell' }[area]}.png`} alt="" />
-        <p>{zone.name}</p><h1 className="font-display">Этаж {p.horizon}</h1><small>9 комнат · {zone.boss}</small>
+      <div className="expedition-hero" data-area={area}>
+        <img src={`./assets/spr/iso-enemy-${{ salt: 'bull', archive: 'mother', bronze: 'bell' }[area]}.webp`} alt="" />
+        <p>{zone.name}</p><h1 className="font-display">Этаж {p.horizon}</h1><small>9 комнат · Босс: {zone.boss}</small>
       </div>
       <div className="floor-stepper">
         <button aria-label="Предыдущий этаж" disabled={p.horizon <= 1} onClick={() => selectFloor(p.horizon - 1)}><ChevronLeft size={20} /></button>
@@ -275,7 +276,7 @@ function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
           <span><TriangleAlert size={13} aria-hidden="true" /><b>Риск</b>{selected.risk}</span>
           <strong><Gift size={13} aria-hidden="true" /><b>Награда</b>{route === 'standard' ? 'Базовая добыча' : `За босса: +${bonus.coins} монет`}</strong>
         </div>
-        {requirement && <p className="mt-1 text-[11px] text-[#cbbdaf]">{requirement}</p>}
+        {requirement && <p className="mt-1 text-[13px] text-[#dae2ea]">{requirement}</p>}
       </div>
       {laws.length > 0 && <div className="expedition-laws game-info-row"><span>{laws.map((id) => LAWS[id].name).join(' · ')}</span><GameTip label="Как действуют законы этажа">{laws.map((id) => <p key={id}><b>{LAWS[id].name}:</b> {LAWS[id].desc}</p>)}</GameTip></div>}
       <button className={saved ? 'btn-sec w-full' : 'btn-primary w-full'} onClick={startNew}>{saved ? 'Начать новый поход' : 'В бой'}</button>
@@ -369,29 +370,29 @@ function ItemDetails({ it, p }: { it: Item; p: Profile }) {
   const b = baseOf(it.base);
   const weapon = weaponOf(it.base); const [, setTick] = useState(0);
   const name = itemName(it);
-  const icon = <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md border-2 bg-[#27232b]" style={{ borderColor: Q_COLORS[it.q] }}><ItemImg base={it.base} s={44} /></div>;
+  const icon = <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md border-2 bg-[#23282e]" style={{ borderColor: Q_COLORS[it.q] }}><ItemImg base={it.base} s={44} /></div>;
   const meta = <>{SLOT_NAMES[b.slot]}{gearProgress(p, it.base).level ? ` · улучшение ${gearProgress(p, it.base).level}/${GEAR_UPGRADES.length}` : ''}{isEquipped(p, it.id) ? ' · надето' : ''}</>;
   const properties = <>
-    <p className="text-[#a59d92]">{b.desc}</p>
+    <p className="text-[#a0a5ab]">{b.desc}</p>
     {weapon && <>
-      <p className="mt-1 text-[11px] text-[#cbbdaf]">Урон ×{weapon.atk.toLocaleString('ru-RU')} · темп ×{weapon.rate.toLocaleString('ru-RU')}</p>
-      {weaponEffects(it.base as WeaponId, it.q).length > 0 && <details className="mt-1 text-xs text-[#dcc8b3]" open>
-        <summary className="cursor-pointer text-[#f2ce93]">Эффекты редкости</summary>
+      <p className="mt-1 text-[11px] text-[#c1c6cc]">Урон ×{weapon.atk.toLocaleString('ru-RU')} · темп ×{weapon.rate.toLocaleString('ru-RU')}</p>
+      {weaponEffects(it.base as WeaponId, it.q).length > 0 && <details className="mt-1 text-xs text-[#ccd1d7]" open>
+        <summary className="cursor-pointer text-[#f2ce93]">Бонусы за редкость</summary>
         {weaponEffects(it.base as WeaponId, it.q).map(([rank, text], index) => <p className="mt-1" key={index}><b>{Q_NAMES[WEAPON_TIERS[rank]]}:</b> {text}</p>)}
       </details>}
     </>}
     {it.props.map((k) => <div key={k}>• {PROPS[k]}</div>)}
     {it.named && NAMED_FX[it.named] && (it.alt ? NAMED_FX[it.named] : NAMED_FX[it.named].slice(0, 1)).map(([, n, d], i) => (
-      <div key={n} className={`${!it.alt || (it.ins ?? 0) === i ? 'text-[#f2b544]' : 'text-[#bcb0a7]'}`}>• «{n}»: {d}</div>))}
+      <div key={n} className={`${!it.alt || (it.ins ?? 0) === i ? 'text-[#f2b544]' : 'text-[#b5bac0]'}`}>• «{n}»: {d}</div>))}
     {it.alt && it.named && NAMED_FX[it.named] && <div className="mt-1 flex flex-wrap gap-1">{NAMED_FX[it.named].map(([, n], i) => (
       <button key={n} aria-pressed={(it.ins ?? 0) === i} onClick={() => { setInscription(p, it.id, i); saveProfile(p); setTick((x) => x + 1); }}
-        className={`rounded px-1.5 py-0.5 text-[10.5px] ${(it.ins ?? 0) === i ? 'bg-[#e07a5f] text-[#121014]' : 'bg-[#27232b] text-[#a59d92]'}`}>{n}</button>))}</div>}
+        className={`rounded px-1.5 py-0.5 text-[10.5px] ${(it.ins ?? 0) === i ? 'bg-[#e07a5f] text-[#0e1319]' : 'bg-[#23282e] text-[#a0a5ab]'}`}>{n}</button>))}</div>}
   </>;
   return <div className="flex gap-2.5">
     {icon}
     <div className="min-w-0 flex-1 text-[12px]">
       <div className="font-semibold" style={{ color: Q_COLORS[it.q] }}>{name}</div>
-      <div className="text-[10.5px] text-[#a59d92]">{meta} · {Q_NAMES[it.q]}</div>
+      <div className="text-[10.5px] text-[#a0a5ab]">{meta} · {Q_NAMES[it.q]}</div>
       {properties}
     </div>
   </div>;
@@ -640,7 +641,7 @@ function FusionChanges({ p, item }: { p: Profile; item: Item }) {
   const changed = rows.filter(([, from, to]) => format(from) !== format(to));
   return <section className="fusion-changes" aria-label="Изменения после объединения">
     <h4>Что изменится</h4>
-    {changed.length > 0 && <><p className="fusion-muted">Характеристики героя с этим предметом, без случайных бонусов</p>
+    {changed.length > 0 && <><p className="fusion-muted">Изменения без случайных бонусов</p>
       <dl>{changed.map(([name, from, to, unit = '']) => <div key={name}><dt>{name}</dt><dd>{format(from)}{unit} → <b data-decrease={to < from}>{format(to)}{unit}</b></dd></div>)}</dl></>}
     {effects.length > 0 && <ul>{effects.map((effect) => <li key={effect}>{effect}</li>)}</ul>}
     {randomCount > 0 && <details><summary>Случайные свойства: +{randomCount}</summary><ul>{pool.map((key) => <li key={key}>{PROPS[key]}</li>)}</ul></details>}
@@ -683,7 +684,7 @@ function FusionPanel({ p, item, onCancel, onConfirm }: { p: Profile; item: Item;
       </label>}
     </div>
     <FusionChanges p={p} item={item} />
-    <p className="fusion-caption">Материалы расходуются; улучшения основной вещи сохраняются.</p>
+    <p className="fusion-caption">Копии исчезнут. Основная вещь сохранит улучшения.</p>
     <div className="inv-actions">
       <button type="button" className="btn-sec" onClick={onCancel}>Назад</button>
       <button type="button" className="btn-primary" disabled={materials.length !== rule.count || !hasStones} onClick={() => onConfirm(materials.map((copy) => copy.id))}>
@@ -701,6 +702,7 @@ function ForgeTab({ p, act }: { p: Profile; act: Act }) {
     <DivineForge p={p} act={act} />
     <section aria-label="Улучшение экипировки">
       <h3 className="font-display text-sm">Улучшение экипировки</h3>
+      <p className="forge-hint">Уровень общий для всех копий. Опыт даёт победа над боссом.</p>
       {item ? <>
         <div className="forge-gear-picker" role="group" aria-label="Надетая экипировка">
           {gear.map((choice) => {
@@ -716,7 +718,7 @@ function ForgeTab({ p, act }: { p: Profile; act: Act }) {
         </div>
         <p className="text-sm font-semibold" style={{ color: Q_COLORS[item.q] }}>{itemName(item)}</p>
         <GearMastery p={p} item={item} act={act} />
-      </> : <p className="mt-2 text-sm text-[#cbbdaf]">На герое ничего не надето. Надень предмет, чтобы улучшить его здесь.</p>}
+      </> : <p className="mt-2 text-sm text-[#c1c6cc]">Надень предмет, чтобы улучшить его в кузнице.</p>}
     </section>
   </section>;
 }
@@ -799,7 +801,7 @@ function SettingsPanel({ p, act }: { p: Profile; act: Act }) {
           const f = e.target.files?.[0]; if (!f) return;
           void f.text().then((t) => act(() => { const n = importProfile(t); if (!n) return 'Ошибочный импорт: профиль не изменён'; replaceProfile(p, n); return null; }, 'Импортировано'));
         }} /></label>
-      <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder="Сохранение для импорта" className="mt-1 min-h-11 w-full rounded-md bg-[#27232b] px-1.5 py-1 text-base leading-tight" />
+      <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder="Сохранение для импорта" className="mt-1 min-h-11 w-full rounded-md bg-[#23282e] px-1.5 py-1 text-base leading-tight" />
       <button className="mt-1 w-full py-1.5 text-[11.5px] text-[#d9543f]" onClick={() => { if (confirm('Начать заново? Прогресс будет удалён.')) act(() => { replaceProfile(p, newProfile()); setText(''); return null; }, 'Новый стрелок'); }}>Начать заново</button>
     </Card>
   </>);
@@ -828,10 +830,10 @@ function BestiaryTab({ p, onStart }: { p: Profile; onStart: Start }) {
         </Card>
       ))}
     </div>
-    {tip && <Card className="!p-2">{tip.map((t) => <p key={t} className="text-[11.5px] leading-snug text-[#a59d92]">{t}</p>)}</Card>}
+    {tip && <Card className="!p-2">{tip.map((t) => <p key={t} className="text-[11.5px] leading-snug text-[#a0a5ab]">{t}</p>)}</Card>}
     <div className="grid grid-cols-3 gap-1.5">
       {list.map(([k, hp]) => (
-        <button key={k} onClick={() => setOpen(open === k ? null : k)} className={`rounded-lg bg-[#1d1a20] p-1.5 text-center ${open === k ? 'ring-1 ring-[#f2b544]' : ''}`}>
+        <button key={k} onClick={() => setOpen(open === k ? null : k)} className={`rounded-lg bg-[#191e24] p-1.5 text-center ${open === k ? 'ring-1 ring-[#f2b544]' : ''}`}>
           <img src={`./assets/spr/${k}.png`} alt="" className="mx-auto h-11 w-11 [image-rendering:pixelated]" />
           <div className="truncate text-[11px] font-semibold">{ENAMES[k as keyof typeof ENAMES]}</div>
           <div className="text-[10.5px] text-[#d9543f]">♥ {hp}</div>
@@ -863,7 +865,7 @@ function DropTable({ profile, b, depth, route }: { profile: Profile; b: Biome; d
         <Popover.Portal><Popover.Content className="inv-resource-tip" sideOffset={5} collisionPadding={10}><strong>Редкость выпавшей вещи</strong>{gearQualityWeights(row.quality, depth).map((x, q) => x > 0 && <p key={q} style={{ color: Q_COLORS[q] }}>{Q_NAMES[q]} · {pct(x / 100)}</p>)}</Popover.Content></Popover.Portal>
       </Popover.Root>}</div>
     </section>)}
-    <p className="floor-loot-note">Награды начисляются после победы над боссом.</p>
+    <p className="floor-loot-note">Победи босса, чтобы забрать добычу.</p>
   </div>;
 }
 
@@ -893,7 +895,7 @@ function Compare({ p, it, slot = gearSlotFor(p, it), parchment = false }: { p: P
     {diff.map(([n, x, y, d]) => <div key={n} className="flex justify-between gap-2"><span>{n}</span><span>{x.toFixed(d)} → <b style={{ color: values(y > x) }}>{y.toFixed(d)} ({y > x ? '+' : ''}{(y - x).toFixed(d)})</b></span></div>)}
   </>;
   return parchment ? <details className="gear-detail-extra"><summary>{label}</summary><div className="gear-compare">{changes}</div></details>
-    : <div className="mt-2 rounded-md bg-[#121014] p-1.5 text-[11.5px]"><div className="mb-0.5 text-[#a59d92]">{label}</div>{changes}</div>;
+    : <div className="mt-2 rounded-md bg-[#0e1319] p-1.5 text-[11.5px]"><div className="mb-0.5 text-[#a0a5ab]">{label}</div>{changes}</div>;
 }
 
 /** Живое превью скина: стрела летит по кругу, оставляя след, и «убивает» манекен. */
@@ -906,9 +908,9 @@ function SkinPreview({ s }: { s: Skin }) {
     const parts: { x: number; y: number; vx: number; vy: number; t: number; c: string }[] = [];
     const loop = (now: number) => {
       const dt = Math.min(0.05, (now - last) / 1000); last = now; t += dt; raf = requestAnimationFrame(loop);
-      g.clearRect(0, 0, 300, 90); g.fillStyle = '#17141a'; g.fillRect(0, 0, 300, 90);
+      g.clearRect(0, 0, 300, 90); g.fillStyle = '#13181e'; g.fillRect(0, 0, 300, 90);
       const k = (t % 1.4) / 1.1, x = 20 + Math.min(1, k) * 230, y = 45;
-      g.fillStyle = '#3a3440'; g.beginPath(); g.arc(265, 45, 10, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#363b41'; g.beginPath(); g.arc(265, 45, 10, 0, Math.PI * 2); g.fill();
       if (k < 1) {
         drawArrow(g, x, y, 0, s);
         if (s.trail !== 'none' && Math.random() < 0.7) parts.push({ x: x - 8, y, vx: -20 + (Math.random() - 0.5) * 20, vy: (Math.random() - 0.5) * 25 + (s.trail === 'ember' ? -15 : s.trail === 'leaf' ? 15 : 0), t: 0.5, c: Math.random() < 0.5 ? s.c : s.c2 });
@@ -948,21 +950,21 @@ function EngravingCard({ p, act }: { p: Profile; act: Act }) {
   return (
     <Card>
       <Title right={`${open}/${ENGRAVINGS.length}`}>Гравировки <NoticeMark match="engraving:" /></Title>
-      <div className="mb-1.5 flex items-center gap-2 text-[11px] text-[#a59d92]">
+      <div className="mb-1.5 flex items-center gap-2 text-[11px] text-[#a0a5ab]">
         <span>{maxed ? '✦' : '🔒 30'}</span>
-        <div className="h-1.5 flex-1 rounded bg-[#27232b]"><div className="h-full rounded bg-[#b27ad9]" style={{ width: `${open >= ENGRAVINGS.length ? 100 : pct}%` }} /></div>
+        <div className="h-1.5 flex-1 rounded bg-[#23282e]"><div className="h-full rounded bg-[#b27ad9]" style={{ width: `${open >= ENGRAVINGS.length ? 100 : pct}%` }} /></div>
         <span>{maxed ? (open >= ENGRAVINGS.length ? '✓' : `${p.mastery % 1000}/1000`) : `ур. ${p.level}/30`}</span>
       </div>
       <div className="grid grid-cols-4 gap-1.5">
-        <button onClick={() => act(() => setEngraving(p, null), '✓')} className={`flex h-14 flex-col items-center justify-center rounded-md bg-[#27232b] text-[10px] text-[#6f675f] ${!p.engraving ? 'ring-2 ring-[#f2b544]' : ''}`}><span className="text-[18px]">○</span>Нет</button>
+        <button onClick={() => act(() => setEngraving(p, null), '✓')} className={`flex h-14 flex-col items-center justify-center rounded-md bg-[#23282e] text-[10px] text-[#63686e] ${!p.engraving ? 'ring-2 ring-[#f2b544]' : ''}`}><span className="text-[18px]">○</span>Нет</button>
         {ENGRAVINGS.slice(0, 7).map((e, i) => { const ok = i < open; return (
           <button key={e.id} aria-label={e.name} onClick={() => act(() => setEngraving(p, e.id), ok ? `✓ ${e.name}` : `🔒 ✦ ${(i + 1) * 1000}`)}
-            className={`flex h-14 flex-col items-center justify-center rounded-md bg-[#27232b] text-[9.5px] leading-tight ${p.engraving === e.id ? 'ring-2 ring-[#f2b544]' : ''}`}>
-            <span className="text-[18px]" style={{ color: ok ? e.c : '#4a4450', textShadow: ok ? `0 0 6px ${e.c}` : undefined }}>{ok ? e.rune : '🔒'}</span>
-            <span className={ok ? '' : 'text-[#6f675f]'}>{ok ? e.name : `✦ ${(i + 1) * 1000}`}</span>
+            className={`flex h-14 flex-col items-center justify-center rounded-md bg-[#23282e] text-[9.5px] leading-tight ${p.engraving === e.id ? 'ring-2 ring-[#f2b544]' : ''}`}>
+            <span className="text-[18px]" style={{ color: ok ? e.c : '#464b51', textShadow: ok ? `0 0 6px ${e.c}` : undefined }}>{ok ? e.rune : '🔒'}</span>
+            <span className={ok ? '' : 'text-[#63686e]'}>{ok ? e.name : `✦ ${(i + 1) * 1000}`}</span>
           </button>); })}
       </div>
-      {ENGRAVINGS.length > 7 && open >= 8 && <button onClick={() => act(() => setEngraving(p, ENGRAVINGS[7].id), `✓ ${ENGRAVINGS[7].name}`)} className={`mt-1.5 w-full rounded-md bg-[#27232b] py-1.5 text-[12px] ${p.engraving === ENGRAVINGS[7].id ? 'ring-2 ring-[#f2b544]' : ''}`} style={{ color: ENGRAVINGS[7].c }}>{ENGRAVINGS[7].rune} {ENGRAVINGS[7].name}</button>}
+      {ENGRAVINGS.length > 7 && open >= 8 && <button onClick={() => act(() => setEngraving(p, ENGRAVINGS[7].id), `✓ ${ENGRAVINGS[7].name}`)} className={`mt-1.5 w-full rounded-md bg-[#23282e] py-1.5 text-[12px] ${p.engraving === ENGRAVINGS[7].id ? 'ring-2 ring-[#f2b544]' : ''}`} style={{ color: ENGRAVINGS[7].c }}>{ENGRAVINGS[7].rune} {ENGRAVINGS[7].name}</button>}
     </Card>
   );
 }

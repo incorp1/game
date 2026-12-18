@@ -41,7 +41,7 @@ function HeroDetail({ p, id, act, onShop }: { p: Profile; id: HeroId; act: Act; 
   const equip = () => act(() => equipHero(p, id), `Выбран: ${hero.name}`);
   const cta = id === 'urasil' && !open ? null : canUnlock ? { text: 'Открыть героя', action: () => act(() => unlockHero(p, id), `Открыт: ${hero.name}`) }
     : !open ? { text: 'К сундуку героев', action: hunt }
-    : canRank ? { text: `Повысить до ранга ${build.rank + 1}`, action: rank }
+    : canRank ? { text: `Получить ранг ${build.rank + 1}`, action: rank }
     : !equipped ? { text: 'Выбрать для боя', action: equip }
     : !maxed && shards < cost ? { text: 'К сундуку героев', action: hunt } : null;
   return <article className="hr-detail" style={{ '--hero-accent': rarity.color } as CSSProperties}>
@@ -59,9 +59,9 @@ function HeroDetail({ p, id, act, onShop }: { p: Profile; id: HeroId; act: Act; 
     {open && <div className="hr-panel hr-level"><div><b>Уровень {level} / {HERO_MAX_LEVEL}</b>
       <small>{levelPreview(build)}</small>
       {level < HERO_MAX_LEVEL && p.maxHorizon < heroLevelFloor(level + 1) && <small>С этажа {heroLevelFloor(level + 1)}</small>}
-    </div>{level < HERO_MAX_LEVEL && <button type="button" className="btn-sec" disabled={p.coins < levelPrice || p.maxHorizon < heroLevelFloor(level + 1)} onClick={() => act(() => levelUpHero(p, id), 'Уровень повышен')}>↑ {levelPrice} монет</button>}</div>}
+    </div>{level < HERO_MAX_LEVEL && <button type="button" className="btn-sec" disabled={p.coins < levelPrice || p.maxHorizon < heroLevelFloor(level + 1)} onClick={() => act(() => levelUpHero(p, id), 'Уровень повышен')}>Улучшить · {levelPrice} монет</button>}</div>}
     <div className="hr-panel">
-      <div className="hr-mission"><Gem size={17} /><b>{!open ? 'Открытие героя' : maxed ? 'Максимальный ранг' : `До ранга ${build.rank + 1}`}</b></div>
+      <div className="hr-mission"><Gem size={17} /><b>{!open ? 'До открытия' : maxed ? 'Максимальный ранг' : `До ранга ${build.rank + 1}`}</b></div>
       {!open && id === 'urasil' ? <p>Откроется после победы на втором обычном этаже.</p> : !maxed && cost > 0 && <Progress label="Осколки" value={shards} goal={cost} />}
       {open && !maxed && <Progress label="Мастерство" value={xp - rankStart} goal={goal - rankStart} />}
 

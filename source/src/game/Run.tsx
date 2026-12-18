@@ -229,7 +229,7 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
   const openedRoute = !nextWasOpen && nextRoute && routeUnlocked(p, nextRoute, horizon) ? nextRoute : null;
   const junctionLoot = floorLoot(horizon, route, battleStats.relic).junction;
   const hpPct = (hud.hp / hud.max) * 100;
-  const riskText = hpPct <= 50 ? 'Мало здоровья: лучше выбрать привал.' : 'На поле может появиться лечебное сердце.';
+  const riskText = hpPct <= 50 ? 'Мало здоровья: лучше выбрать привал.' : 'Сердце исчезает через 4 с. Подбери его для лечения.';
   const kind = node === 6 && junction.current === 'elite' ? 'elite' : NODE_KINDS[node - 1];
 
   return (
@@ -238,20 +238,20 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
       <div className="battle-hud flex h-[52px] shrink-0 items-center gap-2 px-2 py-1">
         <button aria-label="Пауза" disabled={hud.hp <= 0 || ov.k !== 'none'} onClick={() => setOv({ k: 'pause' })} className="battle-pause"><Pause size={19} aria-hidden="true" /></button>
         <div className="min-w-0 flex-1">
-          <div className="relative h-4 overflow-hidden rounded bg-[#27232b]">
+          <div className="relative h-4 overflow-hidden rounded bg-[#23282e]">
             <div className="battle-health-fill" data-regen={hud.potionRegen} aria-label={hud.potionRegen ? 'Регенерация здоровья активна' : undefined} style={{ width: `${hpPct}%` }} />
             {hud.shield > 0 && <div className="absolute inset-y-0 right-0 bg-[#7fb3d9]/70" style={{ width: `${Math.min(100, (hud.shield / hud.max) * 100)}%` }} />}
-            <span className="absolute inset-0 text-center text-[11px] font-semibold leading-4 text-[#ece6da]">{hud.hp} / {hud.max}</span>
+            <span className="absolute inset-0 text-center text-[11px] font-semibold leading-4 text-[#e8edf3]">{hud.hp} / {hud.max}</span>
           </div>
-          <div className="mt-1 flex justify-between gap-2 text-[11px] text-[#a59d92]">
+          <div className="mt-1 flex justify-between gap-2 text-[11px] text-[#a0a5ab]">
             <span className="truncate">{training ? 'Тренировка' : `${node}/9 · ${roomName || NODE_LABEL[kind]}`}</span>
             <span className="truncate text-right">{route === 'standard' ? `Этаж ${horizon}` : `Этаж ${horizon} · ${routeName(route)}`}{laws.length ? ` · ${laws.map((l) => LAWS[l].name).join(', ')}` : ''}</span>
           </div>
         </div>
         <div role="img" aria-label={`${hero.name}, ранг ${build.rank}: ${hero.skill}`} data-active={hud.ability?.active ?? false}
-          className="flex h-10 w-9 shrink-0 flex-col items-center justify-center rounded-md border bg-[#1d1a20] data-[active=true]:bg-[#3a3440]" style={{ color: hero.color, borderColor: hud.ability?.active ? hero.color : '#3a3440' }}>
+          className="flex h-10 w-9 shrink-0 flex-col items-center justify-center rounded-md border bg-[#191e24] data-[active=true]:bg-[#363b41]" style={{ color: hero.color, borderColor: hud.ability?.active ? hero.color : '#363b41' }}>
           <span aria-hidden="true" className="text-lg leading-6">{hero.sigil}</span>
-          <span aria-hidden="true" className="h-0.5 w-5 overflow-hidden rounded bg-[#3a3440]"><span className="block h-full bg-current" style={{ width: `${100 * (hud.ability?.charge ?? 0)}%` }} /></span>
+          <span aria-hidden="true" className="h-0.5 w-5 overflow-hidden rounded bg-[#363b41]"><span className="block h-full bg-current" style={{ width: `${100 * (hud.ability?.charge ?? 0)}%` }} /></span>
         </div>
       </div>
       <div className="battle-timeline" aria-label={training ? 'Бой с боссом' : `Комната ${node} из 9`}>
@@ -260,13 +260,13 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
         </span>)}
       </div>
       {/* Высота HUD не зависит от появления или гибели элиты и босса. */}
-      <div className="mx-2 mb-0.5 h-1 shrink-0 overflow-hidden rounded bg-[#27232b]" style={{ visibility: hud.boss ? 'visible' : 'hidden' }}>
+      <div className="mx-2 mb-0.5 h-1 shrink-0 overflow-hidden rounded bg-[#23282e]" style={{ visibility: hud.boss ? 'visible' : 'hidden' }}>
         {hud.boss && <div className="h-full bg-[#a8573f]" style={{ width: `${(hud.boss.hp / hud.boss.max) * 100}%` }} />}
       </div>
       <div ref={arena} className="relative min-h-0 flex-1 overflow-hidden">
         <canvas ref={cv} className="battle-canvas absolute inset-0 block h-full w-full" />
       </div>
-      {node === 1 && !training && p.stats.runs <= 1 && <div className="pointer-events-none absolute inset-x-0 bottom-3 text-center text-[11px] text-[#a59d92]">Тяни палец где угодно. Стой — стреляешь.</div>}
+      {node === 1 && !training && p.stats.runs <= 1 && <div className="pointer-events-none absolute inset-x-0 bottom-3 text-center text-[11px] text-[#a0a5ab]">Тяни палец где угодно. Стой — стреляешь.</div>}
       <div ref={idleStick} hidden={ov.k !== 'none'} className="battle-stick battle-stick-idle" aria-hidden="true"><i /></div>
       <div ref={stickUi} hidden aria-hidden="true" className="pointer-events-none absolute z-10">
         <div className="battle-stick" />
@@ -275,41 +275,41 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
 
       {ov.k !== 'none' && (
         <div className={`absolute inset-0 z-20 flex items-center justify-center ${ov.k === 'perk' ? 'perk-overlay' : 'bg-black/80 p-2'}`} style={{ touchAction: 'pan-y' }}>
-          <div className={`w-full max-h-full overflow-y-auto text-[#ece6da] ${ov.k === 'perk' ? 'perk-panel' : ov.k === 'end' && ov.win && !training ? 'battle-result' : 'max-w-[360px] rounded-lg border border-[#3a3440] bg-[#1d1a20] p-2.5'}`}>
+          <div className={`w-full max-h-full overflow-y-auto text-[#e8edf3] ${ov.k === 'perk' ? 'perk-panel' : ov.k === 'end' && ov.win && !training ? 'battle-result' : 'max-w-[360px] rounded-lg border border-[#363b41] bg-[#191e24] p-2.5'}`}>
             {ov.k === 'pause' && (<>
               <h2 className="font-display text-xl">Пауза</h2>
-              <div className="mt-2 rounded border border-[#3a3440] p-2 text-xs text-[#cbbdaf]"><div className="game-info-row"><b style={{ color: hero.color }}>{hero.name} · ранг {build.rank}</b><GameTip label="Эффект героя">{heroEffect(build)}</GameTip></div></div>
+              <div className="mt-2 rounded border border-[#363b41] p-2 text-xs text-[#c1c6cc]"><div className="game-info-row"><b style={{ color: hero.color }}>{hero.name} · ранг {build.rank}</b><GameTip label="Эффект героя">{heroEffect(build)}</GameTip></div></div>
               <button className="btn-primary mt-2 w-full" onClick={() => setOv({ k: 'none' })}>Продолжить</button>
               <button className="btn-sec mt-2 w-full" onClick={() => {
                 if (!training) { p.run = null; saveProfile(p); }
                 onExit(p);
               }}>На базу</button>
-              {!training && <p className="mt-2 text-xs text-[#cbbdaf]">Выход завершит забег. Добыча с этого этажа не начислится.</p>}
+              {!training && <p className="mt-2 text-xs text-[#c1c6cc]">При выходе добыча этажа пропадёт.</p>}
             </>)}
             {ov.k === 'junction' && (<>
-              <div className="text-xs font-semibold uppercase tracking-wider text-[#a59d92]">Комната 6 из 9</div>
+              <div className="text-xs font-semibold uppercase tracking-wider text-[#a0a5ab]">Комната 6 из 9</div>
               <h2 className="font-display text-xl">Развилка</h2>
               <div className="mt-3 rounded-lg border border-[#49574a] bg-[#202820] p-3">
                 <p className="text-sm text-[#d3dfcf]">Восстанови до {restHealAmount} HP или выбери умение.</p>
                 <button className="btn-primary mt-2 w-full" onClick={() => { junction.current = 'rest'; snap(6, false); setOv({ k: 'rest' }); }}>Выбрать привал</button>
               </div>
-              <div className="mt-2 rounded-lg border border-[#7f5147] bg-[#2c2022] p-3">
+              <div className="mt-2 rounded-lg border border-[#7f5147] bg-[#21262c] p-3">
                 <p className="text-xs font-semibold uppercase tracking-wider text-[#ffad98]">Высокий риск</p>
-                <p className="mt-1 text-sm">Подкрепление приходит до конца первой волны. Обвал заставляет двигаться.</p>
-                <p className="mt-1 text-xs text-[#e5ccc3]">Усиление · экипировка {Math.round(junctionLoot.gearChance * 100)}%</p>
+                <p className="mt-1 text-sm">Жди подкрепление. Выходи из круга обвала.</p>
+                <p className="mt-1 text-xs text-[#d5dae0]">Усиление · экипировка {Math.round(junctionLoot.gearChance * 100)}%</p>
                 <p className="mt-2 text-xs text-[#ffad98]">{riskText}</p>
                 <button className="btn-sec mt-2 w-full" onClick={() => { junction.current = 'elite'; showRoom(6); }}>Принять бой с элитой</button>
               </div>
             </>)}
             {ov.k === 'rest' && (<>
               <h2 className="font-display text-xl">Отдых</h2>
-              <p className="mt-1 text-sm text-[#a59d92]">Выбери одно:</p>
+              <p className="mt-1 text-sm text-[#a0a5ab]">Выбери одно:</p>
               <button className="btn-primary mt-2 w-full" disabled={hud.hp >= hud.max && perkOptions(taken.current, seed).length > 0} onClick={restHeal}>❤ Восстановить до {restHealAmount} HP</button>
               <button className="btn-sec mt-2 w-full" disabled={!perkOptions(taken.current, seed).length} onClick={restPerk}>✦ Ещё одно умение</button>
             </>)}
             {ov.k === 'perk' && <section aria-labelledby="perk-heading">
               <header className="perk-banner"><Sparkles size={18} aria-hidden="true" /><h2 id="perk-heading" className="font-display">{ov.opening ? 'Слава · первое умение' : 'Усиление забега'}</h2><Sparkles size={18} aria-hidden="true" /></header>
-              <p className="perk-instruction">Выбери одно · действует до конца похода</p>
+              <p className="perk-instruction">Выбери усиление до конца похода</p>
               <div className="perk-cards" style={{ gridTemplateColumns: `repeat(${ov.opts.length || 1}, minmax(0, 1fr))` }}>
                 {ov.opts.map((o) => { const rarity = PERK_RARITY[o.rarity]; const Glyph = o.glyph ? perkGlyphs[o.glyph as keyof typeof perkGlyphs] : undefined; return (
                   <button key={o.id} className="perk-card" data-rarity={o.rarity} onClick={() => {
@@ -344,20 +344,20 @@ export default function Run({ profile, training, trainingHorizon, resume, onExit
               <button className="btn-primary w-full" onClick={() => onExit(p)}>На базу</button>
               <details className="battle-result-details">
                 <summary>Подробнее о бое</summary>
-                <p>Больше всего урона: {worst()}</p>
+                <p>Главная угроза: {worst()}</p>
               </details>
             </section>}
             {ov.k === 'end' && (training || !ov.win) && (<>
               <h2 className="font-display text-2xl" style={{ color: ov.win ? '#f2b544' : '#d9543f' }}>
                 {training ? (ov.win ? `${BIOMES[biome].boss} повержен(а)` : 'Тренировка окончена') : ov.win ? 'Победа!' : 'Поражение'}
               </h2>
-              {!training && <p className="mt-1 text-sm text-[#cbbdaf]">{`${node - 1} из 9 комнат пройдено · добыча не начислена`}</p>}
-              {!ov.win && ov.src && LESSONS[ov.src] && <div className="mt-3 rounded-md border border-[#804b41] bg-[#2d2022] px-3 py-2 text-sm">
-                <b className="text-[#ffad98]">{ATTACK_NAMES[ov.src]}</b><p className="mt-1 text-[#e5ccc3]">{LESSONS[ov.src]}</p>
+              {!training && <p className="mt-1 text-sm text-[#c1c6cc]">{`${node - 1} из 9 комнат пройдено · добыча не начислена`}</p>}
+              {!ov.win && ov.src && LESSONS[ov.src] && <div className="mt-3 rounded-md border border-[#804b41] bg-[#21262c] px-3 py-2 text-sm">
+                <b className="text-[#ffad98]">{ATTACK_NAMES[ov.src]}</b><p className="mt-1 text-[#d5dae0]">{LESSONS[ov.src]}</p>
               </div>}
               <button className="btn-primary mt-2 w-full" onClick={() => onExit(p)}>На базу</button>
               {(training || (!ov.win && node === 9)) && <button className="btn-sec mt-2 w-full" onClick={() => { if (training) retryTraining(); else onTrain(horizon); }}>Тренировка босса · без наград</button>}
-              <details className="mt-3 border-t border-[#3a3440] text-xs text-[#cbbdaf]">
+              <details className="mt-3 border-t border-[#363b41] text-xs text-[#c1c6cc]">
                 <summary className="flex min-h-11 cursor-pointer items-center gap-2 font-semibold"><span aria-hidden="true">＋</span> Подробнее о бое</summary>
                 <p className="mt-1">Больше всего урона: {worst()}</p>
               </details>

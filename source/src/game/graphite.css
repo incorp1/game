@@ -1,0 +1,33 @@
+body{color-scheme:dark;background:#0d1014;--surface:#21262d;--edge:#434d58;--ink:#f1f5fa;--soft:#b5c1cd;--mint:#8fead6}
+body .camp-header,body .camp-nav,.battle-screen .battle-hud,body .battle-screen .battle-timeline{background:#181d23;border-color:#333e49}
+body .camp-avatar{border-color:#738390;background:#292f38}
+body .camp-brand b{color:var(--ink);font-size:13px}
+body .camp-brand span,.camp-nav button{color:var(--soft)}
+body .camp-nav button[aria-current]{background:#243836;color:var(--mint);box-shadow:inset 0 2px var(--mint)}
+.camp-nav button[aria-current]>span:first-child{background:none}
+body .btn-primary,body .btn-sec,body select{border-radius:10px;min-height:44px;font-weight:600;transition:transform .12s ease-out}
+body .btn-primary{background:linear-gradient(#ffda89,#efb755);color:#251b0b;border:1px solid #ffd988;box-shadow:inset 0 -2px #bb8137}
+body .btn-sec,body .inv-bag select,body .inv-break-toggle,body select,body .floor-stepper>button,body .floor-map-grid>button{background:#2d353e;color:var(--ink);border:1px solid #47535e}
+body :is(button,summary,select):focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+body .expedition,body .inv-loadout,body .market-chest,body .hr-panel,body .gear-detail,body .relic-detail,body .training-sheet,body .battle-result,body .inv-sheet,body .market-card,body .inv-bag{background:var(--surface);border-color:var(--edge);border-radius:14px;color:var(--ink)}
+body .expedition{padding:10px;overflow:hidden}
+body .expedition-hero{--glow:#567888;isolation:isolate;display:flex;flex-direction:column;justify-content:center;padding:14px 38% 16px 16px;min-height:clamp(138px,26vh,204px);margin:-10px -10px 10px;background:radial-gradient(circle at 77% 49%,var(--glow),transparent 43%),linear-gradient(110deg,#171d26 15%,#303f49);border-bottom:1px solid var(--edge)}
+.expedition-hero[data-area=archive]{--glow:#497c69}.expedition-hero[data-area=bronze]{--glow:#996641}
+.expedition-hero:before,.expedition-hero:after{content:'';position:absolute;z-index:-1;right:2%;width:44%;aspect-ratio:1;border:1px solid #e3f9ff38;border-radius:50%;box-shadow:0 0 0 7px #c6f0ff09,0 0 0 8px #d8f6ff22}
+.expedition-hero:after{transform:scale(.83) rotate(45deg);border-radius:8px;box-shadow:none}
+body .expedition-hero img{width:44%;height:94%;right:2%;bottom:3%;object-fit:contain;opacity:1;image-rendering:auto;filter:drop-shadow(0 6px 5px #0e141c99)}
+body .expedition-hero h1{font-size:clamp(28px,8vw,36px);color:white;line-height:1.35}
+body .expedition-hero p{color:var(--mint);letter-spacing:.1em}
+body .expedition-hero small{color:#d9e1e9;line-height:1.45}
+body .expedition-route,body .inventory-tabs,body .battle-reward,body .inv-slots button,body .training-row{background:#191e24;border-color:#343c46}
+body .route-options button,body .inventory-tabs button{background:#2c323a;color:var(--ink);border-color:#424e57;border-radius:8px}
+body .route-options button:disabled{color:#a7b2bd;background:#242a31;border-color:#343c46}
+body .route-options button[aria-pressed=true],body .inventory-tabs button[aria-pressed=true],body .inv-slots button[aria-pressed=true]{background:#294440;border-color:#6dcdb6;color:#bdffec}
+body .route-summary{font-size:12px;gap:5px;color:#ccd5df}body .route-summary strong{color:#f4cf89}
+.expedition .btn-primary{font-size:17px;min-height:49px}
+body .inv-loadout{background:radial-gradient(ellipse,#3e4e58,#21262d 74%)}body .inv-pedestal{background:radial-gradient(ellipse,#59717a,#222a31);border-color:#768f99}
+body .battle-screen{background:#13171c}body .battle-screen .battle-pause{background:#303843;border-color:#586472;color:white}
+body .battle-result-heading{border-color:var(--edge);color:#ffcf77}body .battle-result-details summary{padding:10px 0}
+body .gear-detail-desc,body .relic-note,body .fusion-muted,.forge-hint,body .market-note,body .hr-panel p,body .battle-result-details{color:#c7d1db;font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+.forge-hint{margin:5px 0 10px}body .gear-detail-meta,body .inventory-heading h1,body .expedition-caption h2,body .floor-map-trigger span{color:var(--ink)}
+@media(max-height:600px){body .expedition-hero{min-height:104px;padding-block:8px}body .expedition-hero h1{font-size:26px}}

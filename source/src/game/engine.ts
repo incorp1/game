@@ -1,3 +1,4 @@
+import { arrival, paintCourt } from './court';
 import type { GearBonus } from './gear-catalog';
 import { ARROW_TUNING, ELEMENTS, ELEMENT_IDS, ELEMENT_BOOST, ELEMENT_CRIT_CHANCE, ELEMENT_CRIT_POWER, extraArrowPattern, type Element } from './run-arrows';
 import { CROSSBOW_CHARGE_TIME, inMeleeArea, meleeArea, type MeleeWeapon, type WeaponId } from './weapons';
@@ -20,7 +21,7 @@ function loadSprite(key: string, src: string) {
 }
 
 function loadRoomSprites(spec: RoomSpec, hero: HeroBuild, weapon: string) {
-  loadSprite('arena', './assets/spr/sun-court.webp');
+
   const baseSprite = heroBattleSprite(hero.id);
   const equippedSprite = heroBattleSprite(hero.id, weapon);
   loadSprite(hero.id, baseSprite);
@@ -206,6 +207,7 @@ const dist = (ax: number, ay: number, bx: number, by: number) => Math.hypot(ax -
 
 const HERO_RADIUS = 0.25;
 const ARROW_RADIUS = .07, SHOT_RADIUS = .1;
+const HEART_SECONDS = 4;
 const WALL_GAP = .0001, HIT_EPSILON = 1e-7;
 
 function movingHit(x: number, y: number, dx: number, dy: number, target: RenderPosition,
@@ -337,7 +339,7 @@ export class Engine {
   private stick = { on: false, id: -1, ox: 0, oy: 0, dx: 0, dy: 0 };
   private arenaLayer: HTMLCanvasElement | null = null;
   private arenaLayerBiome: Biome | null = null;
-  private arenaHasTexture = false;
+  private arenaFloor = 0;
   private view = battleView(W, H);
   private lantern: HTMLCanvasElement | null = null;
   private impacts: { x: number; y: number; r: number; dir: number; half: number; arc: boolean; t: number; c: string }[] = [];
@@ -358,7 +360,7 @@ export class Engine {
     // Арена рисуется в логических пикселях: при DPR 2–3 не растёт площадь перерисовки.
     canvas.width = W; canvas.height = H;
     this.ctx = canvas.getContext('2d', { alpha: false })!;
-    this.hatch = this.mkHatch('rgba(217,84,63,0.55)'); this.hatchV = this.mkHatch('rgba(178,122,217,0.6)');
+    this.hatch = this.mkHatch('rgba(255,67,87,0.48)'); this.hatchV = this.mkHatch('rgba(178,122,217,0.6)');
     this.hero.max = stats.maxHp; this.hero.hp = stats.maxHp;
     document.addEventListener('visibilitychange', this.onVis);
   }
@@ -430,7 +432,7 @@ export class Engine {
     const eligible = cells.length ? cells : far;
     if (!eligible.length) return;
     this.potionAt = Infinity;
-    this.potion = { ...eligible[Math.floor(this.potionRandom() * eligible.length)], left: 3 };
+    this.potion = { ...eligible[Math.floor(this.potionRandom() * eligible.length)], left: HEART_SECONDS };
   }
 
   private equippedHeroSprite?: HTMLImageElement;
@@ -1844,7 +1846,7 @@ export class Engine {
   /** Эффект убийства по скину: монеты, осколки, дух, сверхновая, вспышка. */
   private killFx(x: number, y: number) {
     const k = this.skin.kill, c = this.skin.c;
-    if (k === 'blood') { this.burst(x, y, '#d9543f', 8); return; }
+    if (k === 'blood') { this.burst(x, y, '#ff5969', 8); return; }
     if (k === 'coins') { this.burst(x, y, '#f2b544', 6); this.burst(x, y, '#fff2b0', 3); this.addFx(x, y - 0.4, '✦', '#f2b544'); return; }
     if (k === 'shatter') { this.burst(x, y, '#e8f6ff', 5); this.burst(x, y, c, 5); return; }
     if (k === 'wisp') { for (let i = 0; i < 4; i++) { if (this.parts.length >= 24) this.parts.shift(); this.parts.push({ x: x + (Math.random() - 0.5) * 0.4, y, vx: (Math.random() - 0.5), vy: -2.5 - Math.random() * 2, t: 0.35, c }); } this.burst(x, y, '#bfe8a0', 3); return; }
@@ -1855,12 +1857,11 @@ export class Engine {
 
   // ——— Отрисовка ———
   private getArenaLayer() {
-    const stone = SPR.arena;
-    const textured = ok(stone);
+    const floor = this.spec.horizon;
     const layer = this.arenaLayer ??= document.createElement('canvas');
-    if (layer.width === W && layer.height === H && this.arenaHasTexture === textured && this.arenaLayerBiome === this.biome) return layer;
+    if (layer.width === W && layer.height === H && this.arenaFloor === floor && this.arenaLayerBiome === this.biome) return layer;
     layer.width = W; layer.height = H;
-    this.arenaHasTexture = textured; this.arenaLayerBiome = this.biome;
+    this.arenaFloor = floor; this.arenaLayerBiome = this.biome;
     this.view = battleView(W, H);
     const g = layer.getContext('2d', { alpha: false })!;
     const voidLight = g.createRadialGradient(W * .5, H * .49, 20, W * .5, H * .49, H * .65);
@@ -1871,26 +1872,7 @@ export class Engine {
     const stonePalette = BATTLE_STONE[this.biome] ?? BATTLE_STONE.salt;
     const left = view.x(0), right = view.x(W), top = view.y(0), bottom = view.y(H);
     g.save(); view.ground(g);
-    g.fillStyle = '#6e6681'; g.fillRect(0, 0, W, H);
-    if (textured) {
-      g.drawImage(stone, 0, 0, W, H);
-    } else {
-      const colors = ['#746b89', '#7c748f', '#69647d', '#807591', '#716c86'];
-      for (let row = 0; row * 52 < H; row++) {
-        for (let col = -1; col * 58 < W; col++) {
-          const x = col * 58 + (row % 2) * 29, y = row * 52;
-          const c = (col * 13 + row * 7 + 40) % colors.length;
-          const w = Math.min(W, x + 57) - Math.max(0, x);
-          if (w <= 0) continue;
-          g.fillStyle = colors[c]; g.fillRect(Math.max(0, x), y, w, Math.min(51, H - y));
-          g.fillStyle = '#c3b8d62c'; g.fillRect(Math.max(0, x) + 1, y + 1, Math.max(0, w - 3), 2);
-        }
-      }
-    }
-    const light = g.createRadialGradient(W * .50, H * .46, W * .12, W * .50, H * .46, H * .65);
-    light.addColorStop(0, this.biome === 'archive' ? '#355b4e38' : this.biome === 'bronze' ? '#784d3b44' : '#ffedaa0d');
-    light.addColorStop(1, '#723c233d');
-    g.fillStyle = light; g.fillRect(0, 0, W, H);
+    paintCourt(g, W, H, this.biome, floor);
     g.restore();
     // Борта стоят за границей коллизий, поэтому не закрывают героя и снаряды.
     g.fillStyle = stonePalette[0]; g.fillRect(left - 9, top - 23, right - left + 18, 23);
@@ -1962,20 +1944,20 @@ export class Engine {
     for (const z of this.hazards) {
       if (z.kind === 'rect') {
         const near = z.t < 0.8;
-        g.globalAlpha = near ? 0.95 : 0.35; g.fillStyle = this.hatch ?? '#d9543f55';
-        g.fillRect(z.x * C + 2, z.y * C, z.w! * C - 4, z.h! * C); g.strokeStyle = '#d9543f'; g.lineWidth = near ? 2 : 1;
+        g.globalAlpha = near ? 1 : 0.62; g.fillStyle = this.hatch ?? '#ff596955';
+        g.fillRect(z.x * C + 2, z.y * C, z.w! * C - 4, z.h! * C); g.strokeStyle = '#ff5969'; g.lineWidth = near ? 2 : 1;
         g.strokeRect(z.x * C + 2, z.y * C + 1, z.w! * C - 4, z.h! * C - 2);
         g.globalAlpha = 1; g.fillStyle = near ? '#ffd2a0' : '#d9a08a'; g.font = '700 16px Rubik'; g.textAlign = 'center';
         g.fillText(z.label ?? '', (z.x + z.w! / 2) * C, ROWS * 0.62 * C);
         continue;
       }
-      g.fillStyle = (z.echo ? this.hatchV : this.hatch) ?? '#d9543f55';
-      g.strokeStyle = z.t < 0.25 ? '#ffd2a0' : z.echo ? '#b27ad9' : '#d9543f'; g.lineWidth = z.t < 0.25 ? 2.6 : 1.5;
+      g.fillStyle = (z.echo ? this.hatchV : this.hatch) ?? '#ff596955';
+      g.strokeStyle = z.t < 0.25 ? '#ffd2a0' : z.echo ? '#b27ad9' : '#ff5969'; g.lineWidth = z.t < 0.25 ? 2.6 : 1.5;
       g.beginPath();
       if (z.kind === 'circle') g.arc(z.x * C, z.y * C, Math.max(0, z.r * C), 0, Math.PI * 2);
       else if (z.kind === 'arc') { g.moveTo(z.x * C, z.y * C); g.arc(z.x * C, z.y * C, Math.max(0, z.r * C), z.dir - z.half, z.dir + z.half); g.closePath(); }
       else if (z.kind === 'ring') {
-        g.lineWidth = z.r * C * 2; g.strokeStyle = 'rgba(217,84,63,0.55)';
+        g.lineWidth = z.r * C * 2; g.strokeStyle = 'rgba(255,67,87,0.48)';
         const gapA = Math.asin(Math.min(1, (z.src === 'chime' ? 1.55 : 1) / Math.max(z.R!, .01)));
         g.arc(z.x * C, z.y * C, Math.max(0, z.R! * C), z.gap! + gapA, z.gap! + Math.PI * 2 - gapA); g.stroke(); g.lineWidth = 1.5; continue;
       }
@@ -2047,7 +2029,7 @@ export class Engine {
       g.translate(0, -9);
       g.fillStyle = '#142a20'; g.strokeStyle = '#a5e4ad'; g.lineWidth = 2;
       g.beginPath(); g.arc(0, 0, 13, 0, Math.PI * 2); g.fill();
-      g.beginPath(); g.arc(0, 0, 13, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * left / 3); g.stroke();
+      g.beginPath(); g.arc(0, 0, 13, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * left / HEART_SECONDS); g.stroke();
       g.fillStyle = '#70c782';
       g.beginPath(); g.moveTo(0, 8);
       g.bezierCurveTo(-3, 5, -9, 1, -9, -3);
@@ -2076,6 +2058,8 @@ export class Engine {
         g.restore(); g.globalAlpha = 1; g.textBaseline = 'alphabetic';
       }
       drawBattleShadow(g, hx * C, hy * C, HERO_RADIUS * C);
+      g.save(); g.strokeStyle = '#70ffe2'; g.lineWidth = 2;
+      g.beginPath(); g.ellipse(hx*C, hy*C, 15, 8, 0, 0, Math.PI*2); g.stroke(); g.restore();
       const outfit = ok(this.equippedHeroSprite) ? this.equippedHeroSprite : SPR[this.ability.build.id];
       if (ok(outfit)) {
         const bob = h.still === 0 ? Math.sin(ts / 78) * 1.4 : 0;
@@ -2097,7 +2081,7 @@ export class Engine {
       g.save(); view.upright(g, hx * C, hy * C);
       const bw = 32, bx = -bw / 2, by = -55, f = Math.max(0, h.hp / h.max);
       g.fillStyle = 'rgba(12,10,14,0.85)'; g.fillRect(bx - 1, by - 1, bw + 2, 6);
-      g.fillStyle = f > 0.5 ? '#4af184' : f > 0.25 ? '#f2b544' : '#d9543f'; g.fillRect(bx, by, bw * f, 4);
+      g.fillStyle = f > 0.5 ? '#4af184' : f > 0.25 ? '#f2b544' : '#ff5969'; g.fillRect(bx, by, bw * f, 4);
       if (h.shield > 0) { g.fillStyle = '#7fb3d9'; g.fillRect(bx, by - 3, Math.min(bw, (bw * h.shield) / 20), 2); }
       g.restore();
     }
@@ -2140,7 +2124,11 @@ export class Engine {
       const dx = s.vx / speed, dy = s.vy / speed;
       const copper = s.src === 'copper', ash = s.src === 'motherFan';
       const color = s.ribbon ? '#f2d27a' : copper ? '#ff9b62' : ash ? '#f9ab82' : '#d1a0ed';
-      const tail = copper ? 18 : 14;
+      const tail = copper ? 21 : 16;
+      g.fillStyle = color + '55';
+      g.beginPath(); g.arc(x, y, 7, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = color; g.lineWidth = 1.4;
+      g.beginPath(); g.arc(x, y, 4, 0, Math.PI * 2); g.stroke();
       g.strokeStyle = color; g.lineWidth = 2; g.globalAlpha = 0.55;
       g.beginPath(); g.moveTo(x - dx * tail, y - dy * tail); g.lineTo(x, y); g.stroke();
       g.globalAlpha = 1; g.fillStyle = color;
@@ -2220,10 +2208,7 @@ export class Engine {
     if (warnings) {
     if (e.st === 'spawn') {
       const progress = 1 - Math.max(0, e.t) / (e.spawnTime ?? 1);
-      g.strokeStyle = '#b96e50'; g.lineWidth = 1; g.setLineDash([4, 4]);
-      g.beginPath(); g.arc(x, y, r + 9, 0, Math.PI * 2); g.stroke(); g.setLineDash([]);
-      g.strokeStyle = '#ffd2a0'; g.lineWidth = 2;
-      g.beginPath(); g.arc(x, y, r + 9, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress); g.stroke(); return;
+      arrival(g, x, y, r + 9, progress); return;
     }
     if (e.cast) {
       g.save(); g.strokeStyle = '#93f6d8'; g.lineWidth = 2.5; g.setLineDash([5,4]);
@@ -2237,8 +2222,8 @@ export class Engine {
       const wall = firstWall(e.x, e.y, e.fx * len, e.fy * len, this.pillars, e.r);
       const end = len * (wall?.t ?? 1) * C, radius = r + HERO_RADIUS * C;
       g.save(); g.translate(x, y); g.rotate(Math.atan2(e.fy, e.fx));
-      g.fillStyle = (e.dash === -2 ? this.hatchV : this.hatch) ?? '#d9543f55';
-      g.strokeStyle = e.dash === -2 ? '#b27ad9' : '#d9543f';
+      g.fillStyle = (e.dash === -2 ? this.hatchV : this.hatch) ?? '#ff596955';
+      g.strokeStyle = e.dash === -2 ? '#b27ad9' : '#ff5969';
       g.beginPath(); g.arc(0, 0, radius, Math.PI / 2, Math.PI * 1.5);
       g.arc(end, 0, radius, -Math.PI / 2, Math.PI / 2); g.closePath(); g.fill(); g.stroke();
       g.restore();
@@ -2247,7 +2232,7 @@ export class Engine {
     if (e.st === 'sig' && e.type === 'bull' && e.dash === -1) {
       g.strokeStyle = '#6fbf73'; g.lineWidth = 2; g.setLineDash([6, 4]); g.beginPath();
       g.moveTo(x, y); g.lineTo(x + Math.cos(e.ax) * 14 * C, y + Math.sin(e.ax) * 14 * C); g.stroke(); g.setLineDash([]);
-      g.fillStyle = '#d9543f'; g.font = '700 12px Rubik'; g.textAlign = 'center'; g.fillText('ТОПОТ', x, y - r - 8);
+      g.fillStyle = '#ff5969'; g.font = '700 12px Rubik'; g.textAlign = 'center'; g.fillText('ТОПОТ', x, y - r - 8);
     }
     if (e.st === 'sig' && (e.type === 'moth' || e.type === 'copper' || e.type === 'mother')) {
       const a = Math.atan2(e.fy, e.fx), charge = 1 - Math.max(0, e.t) / (e.windup ?? 1);
@@ -2272,6 +2257,8 @@ export class Engine {
     const col = { salt: '#d9e2e6', moth: '#8a6fb0', watcher: '#7a8a96', root: '#6b8a4e', binder: '#c9a46a', bull: '#a8573f', mother: '#d8cfa8', copper: '#c87a48', bell: '#b08a4a' }[e.type];
     g.fillStyle = col;
     drawBattleShadow(g, x, y, r);
+    g.save(); g.strokeStyle = isBoss(e.type) ? '#ffb055' : '#ff7785'; g.lineWidth = isBoss(e.type) ? 2 : 1.25;
+    g.beginPath(); g.ellipse(x, y, r+2, r*.58, 0, 0, Math.PI*2); g.stroke(); g.restore();
     // Кольца лежат у ног: спрайт закрывает дальнюю дугу, а преграды закрывают дальних врагов целиком.
     const ring = (radius: number, color: string, width: number, dash: number[] = [], start = 0, end = 2 * Math.PI) => {
       g.save(); g.strokeStyle = color; g.lineWidth = width; g.setLineDash(dash);
@@ -2320,7 +2307,7 @@ export class Engine {
       g.beginPath(); for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; g.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); } g.fill();
     } else if (e.type === 'salt') {
       g.fillRect(x - r, y - r, r * 2, r * 2);
-      if (e.st === 'sig') { g.fillStyle = '#d9543f'; g.fillRect(x - 2, y - r - 10, 4, 8); }
+      if (e.st === 'sig') { g.fillStyle = '#ff5969'; g.fillRect(x - 2, y - r - 10, 4, 8); }
     } else {
       g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
       if (e.type === 'bull') { g.fillStyle = '#ece6da'; g.beginPath(); g.moveTo(x - r, y - r * 0.5); g.lineTo(x - r * 1.4, y - r * 1.2); g.lineTo(x - r * 0.6, y - r * 0.8); g.moveTo(x + r, y - r * 0.5); g.lineTo(x + r * 1.4, y - r * 1.2); g.lineTo(x + r * 0.6, y - r * 0.8); g.fill(); }

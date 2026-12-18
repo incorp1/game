@@ -27,10 +27,10 @@ export default function RelicVault({ profile: p, act }: { profile: Profile; act:
     <details className="relic-bonuses">
       <summary>Бонусы коллекции</summary>
       {bonuses.length ? <dl>{bonuses.map(([key, value]) => <div key={key}><dt>{BONUS[key][0]}</dt><dd>{amountText(value, key)}</dd></div>)}</dl>
-        : <p>Собранные реликвии действуют постоянно. Экипировать их не нужно.</p>}
+        : <p>Бонусы действуют сразу после сборки.</p>}
     </details>
     <details className="relic-bonuses">
-      <summary>Резонанс комплектов</summary>
+      <summary>Бонусы комплектов</summary>
       <dl>{RESONANCES.map((set) => {
         const { collected, value } = resonanceProgress(p, set);
         return <div key={set.name}><dt>{set.name}<small>{set.ids.map((id) => RELIC_BY_ID.get(id)?.name).join(' · ')}</small></dt>
@@ -38,7 +38,7 @@ export default function RelicVault({ profile: p, act }: { profile: Profile; act:
       })}</dl>
     </details>
     <div className="relic-toolbar"><span>КОЛЛЕКЦИЯ</span><button type="button" aria-pressed={onlyOwned} onClick={() => setOnlyOwned(!onlyOwned)}>Только собранные</button></div>
-    {onlyOwned && !owned && <p className="relic-empty">Пока ничего не собрано. Осколки выпадают в походах с 3-го этажа.</p>}
+    {onlyOwned && !owned && <p className="relic-empty">Ищи осколки с 3-го этажа.</p>}
     {groups.map(({ short, color, cards }) => {
       const acquired = cards.filter((item) => relicProgress(p, item.id).level >= 0);
       const visible = onlyOwned ? acquired : cards;

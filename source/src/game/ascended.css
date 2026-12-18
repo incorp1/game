@@ -7,11 +7,11 @@
 .asc-subtitle { margin-top: 5px; color: #d0b898; font-size: 11px; }
 .asc-samples { display: flex; justify-content: center; margin-bottom: 14px; }
 .asc-sample + .asc-sample { margin-left: 9px; }
-.asc-sample { width: 48px; height: 48px; display: grid; place-items: center; background: #211914; border: 1px solid #765632; border-radius: 7px; }
+.asc-sample { width: 48px; height: 48px; display: grid; place-items: center; background: #161b21; border: 1px solid #765632; border-radius: 7px; }
 .asc-stone { color: #92d9cb; border-color: #416762; }
-.asc-track { height: 6px; margin-top: 7px; border-radius: 8px; overflow: hidden; background: #171411; }
+.asc-track { height: 6px; margin-top: 7px; border-radius: 8px; overflow: hidden; background: #10151b; }
 .asc-track i { display: block; height: 100%; background: #f2b544; }
-.asc-odds p { display: flex; justify-content: space-between; align-items: baseline; margin: 0; padding: 10px 0; border-bottom: 1px solid #524231; }
+.asc-odds p { display: flex; justify-content: space-between; align-items: baseline; margin: 0; padding: 10px 0; border-bottom: 1px solid #3e4349; }
 .asc-odds strong { color: #f2b544; margin-left: 12px; white-space: nowrap; }
 .asc-forge { font-size: 13px; }
 .asc-forge > * + * { margin-top: 10px; }

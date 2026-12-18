@@ -101,10 +101,10 @@
 }
 
 html, body, #root { height: 100%; overscroll-behavior: none; }
-body { font-family: Rubik, system-ui, sans-serif; background: #0b0a0c; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+body { font-family: Rubik, system-ui, sans-serif; background: #070c12; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
 .font-display { font-family: 'Russo One', Rubik, sans-serif; }
-.btn-primary { min-height: 44px; border-radius: 6px; background: #f2b544; color: #121014; font-weight: 600; padding: 0 7px; line-height: 1.25; transition: transform .12s ease-out; }
-.btn-sec { min-height: 44px; border-radius: 6px; background: #27232b; color: #ece6da; border: 1px solid #3a3440; font-weight: 600; padding: 0 7px; line-height: 1.25; transition: transform .12s ease-out; }
+.btn-primary { min-height: 44px; border-radius: 6px; background: #f2b544; color: #0e1319; font-weight: 600; padding: 0 7px; line-height: 1.25; transition: transform .12s ease-out; }
+.btn-sec { min-height: 44px; border-radius: 6px; background: #23282e; color: #e8edf3; border: 1px solid #363b41; font-weight: 600; padding: 0 7px; line-height: 1.25; transition: transform .12s ease-out; }
 .btn-primary:active, .btn-sec:active { transform: scale(.97); }
 .btn-primary:disabled, .btn-sec:disabled { opacity: .4; }
 

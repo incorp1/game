@@ -501,7 +501,7 @@ test('Старый поход сохраняется без стойки и ру
   assert.ok(!('bowStyle' in restored) && !('takePotion' in restored) && !('potions' in restored));
 });
 
-test('Сердце появляется с шансом 50%, не чаще одного раза за бой, не ближе шести клеток, и исчезает через три секунды', () => {
+test('Сердце появляется с шансом 50%, не чаще одного раза за бой, не ближе шести клеток, и исчезает через четыре секунды', () => {
   const eng = Object.assign(Object.create(Engine.prototype), {
     hero: { x: 6, y: 13, hp: 60, max: 120 }, pillars: [{ x: 0, y: 3, w: 2, h: 5 }],
     enemies: [{}], roomClock: 0, potionRegen: [],
@@ -520,7 +520,7 @@ test('Сердце появляется с шансом 50%, не чаще од�
   const { x, y } = eng.potion;
   assert.ok(Math.hypot(x - 6, y - 13) >= 6);
   assert.equal(eng.inPillar(x, y, 0), false);
-  eng.updatePotion(2.99);
+  eng.updatePotion(3.99);
   assert.ok(eng.potion);
   Object.assign(eng.hero, { x, y });
   eng.updatePotion(.01);
