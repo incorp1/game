@@ -20,7 +20,7 @@ function loadSprite(key: string, src: string) {
 }
 
 function loadRoomSprites(spec: RoomSpec, hero: HeroBuild, weapon: string) {
-  loadSprite('arena', './assets/spr/slate-floor.webp');
+  loadSprite('arena', './assets/spr/sun-court.webp');
   const baseSprite = heroBattleSprite(hero.id);
   const equippedSprite = heroBattleSprite(hero.id, weapon);
   loadSprite(hero.id, baseSprite);
@@ -322,7 +322,7 @@ export class Engine {
   private readonly buffTimers = [0, 0, 0, 0];
   private roomClock = 0; private junctionClock = 0; private pulseClock = 0;
   private waveIdx = 0; private kills = 0; private nextId = 1; private cleared = false; private clearT = 0;
-  hero = { reloadCd: 0, shotN: 0, x: 6, y: 13, vx: 0, vy: 0, hp: 120, max: 120, inv: 0, still: 0, cd: 0, shield: 0, shieldT: 0, run: 0, soleCd: 0, pierceCd: 0, aim: -Math.PI / 2, target: -1, dead: false };
+  hero = { reloadCd: 0, shotN: 0, x: 6, y: 13, vx: 0, vy: 0, hp: 120, max: 120, inv: 0, still: 0, cd: 0, shield: 0, shieldT: 0, run: 0, soleCd: 0, aim: -Math.PI / 2, target: -1, dead: false };
   perks = new Set<string>(); dmgBy: Record<string, number> = {};
   laws: Law[] = []; sound = true;
   private tempoReady = false; private tempoCd = 0;
@@ -652,7 +652,7 @@ export class Engine {
     const h = this.hero; if (h.dead) return;
     this.ability.tick(dt); this.tempoCd = Math.max(0, this.tempoCd - dt);
     h.inv = h.inv > dt + 1e-8 ? h.inv - dt : 0; h.cd = Math.max(0, h.cd - dt);
-    h.soleCd -= dt; h.pierceCd -= dt; h.reloadCd -= dt;
+    h.soleCd -= dt; h.reloadCd -= dt;
     retain(this.impacts, (f) => (f.t -= dt) > 0);
     retain(this.nova, (n) => (n.t -= dt) > 0);
     retain(this.zaps, (z) => (z.t -= dt) > 0);
@@ -687,7 +687,6 @@ export class Engine {
     } else {
       if (h.still === 0 && h.run >= 2 && this.perks.has('sole') && h.soleCd <= 0) { this.giveShield(8, 1); h.soleCd = 4; }
       if (h.still === 0 && h.run >= 2 && this.perks.has('tempo') && this.tempoCd <= 0) this.tempoReady = true;
-      if (h.still === 0 && h.run >= 2 && this.stats.pierceMove && h.pierceCd <= 0) h.pierceCd = -99;
       h.vx = h.vy = 0; h.still += dt; if (h.still > 0.2) h.run = 0;
     }
 
@@ -843,8 +842,7 @@ export class Engine {
     const amp = this.tempoReady ? 1.3 : 1;
     if (this.tempoReady) { this.tempoReady = false; this.tempoCd = 3; }
     h.aim = this.shotAngle = ang;
-    const pierce = (this.perks.has('pierce') ? 1 : 0) + (h.pierceCd === -99 ? 1 : 0) + (w === 'ss-weapon' ? 2 : 0) + Number(chargedShot && r >= 2 || w === 'spear' && r >= 14 || twoHand && r >= 1);
-    if (h.pierceCd === -99) h.pierceCd = 4;
+    const pierce = (this.perks.has('pierce') ? 1 : 0) + (w === 'ss-weapon' ? 2 : 0) + Number(chargedShot && r >= 2 || w === 'spear' && r >= 14 || twoHand && r >= 1);
     const stormStrike = w === 's-1-0' && a.shots % 4 === 0;
     const volleyBursts = stormStrike || this.perks.has('boltArrow') || this.perks.has('darkArrow') || this.perks.has('holyArrow') ? new Set<ElementBurst>() : undefined;
     const mk = (a: number, mul: number): Arrow => ({
@@ -1875,10 +1873,7 @@ export class Engine {
     g.save(); view.ground(g);
     g.fillStyle = '#6e6681'; g.fillRect(0, 0, W, H);
     if (textured) {
-      for (let y = 0; y < H; y += W) {
-        const slice = Math.min(W, H - y);
-        g.drawImage(stone, 0, 0, stone.naturalWidth, stone.naturalHeight * slice / W, 0, y, W, slice);
-      }
+      g.drawImage(stone, 0, 0, W, H);
     } else {
       const colors = ['#746b89', '#7c748f', '#69647d', '#807591', '#716c86'];
       for (let row = 0; row * 52 < H; row++) {
@@ -1893,8 +1888,8 @@ export class Engine {
       }
     }
     const light = g.createRadialGradient(W * .50, H * .46, W * .12, W * .50, H * .46, H * .65);
-    light.addColorStop(0, this.biome === 'archive' ? '#355b4e38' : this.biome === 'bronze' ? '#784d3b44' : '#45405718');
-    light.addColorStop(1, '#191325a0');
+    light.addColorStop(0, this.biome === 'archive' ? '#355b4e38' : this.biome === 'bronze' ? '#784d3b44' : '#ffedaa0d');
+    light.addColorStop(1, '#723c233d');
     g.fillStyle = light; g.fillRect(0, 0, W, H);
     g.restore();
     // Борта стоят за границей коллизий, поэтому не закрывают героя и снаряды.
@@ -2102,7 +2097,7 @@ export class Engine {
       g.save(); view.upright(g, hx * C, hy * C);
       const bw = 32, bx = -bw / 2, by = -55, f = Math.max(0, h.hp / h.max);
       g.fillStyle = 'rgba(12,10,14,0.85)'; g.fillRect(bx - 1, by - 1, bw + 2, 6);
-      g.fillStyle = f > 0.5 ? '#6fbf73' : f > 0.25 ? '#f2b544' : '#d9543f'; g.fillRect(bx, by, bw * f, 4);
+      g.fillStyle = f > 0.5 ? '#4af184' : f > 0.25 ? '#f2b544' : '#d9543f'; g.fillRect(bx, by, bw * f, 4);
       if (h.shield > 0) { g.fillStyle = '#7fb3d9'; g.fillRect(bx, by - 3, Math.min(bw, (bw * h.shield) / 20), 2); }
       g.restore();
     }
@@ -2111,6 +2106,16 @@ export class Engine {
       const x = drawX(a, alpha) * C, y = drawY(a, alpha) * C;
       const heading = Math.atan2(a.vy, a.vx);
       if (a.melee && !a.ricochet && !a.banked && a.hit.size === 0) return;
+      const length = Math.min(a.dist * C, a.crit ? 55 : 36);
+      if (length > 1) {
+        g.save(); g.translate(x, y); g.rotate(heading);
+        g.fillStyle = a.crit ? '#ff8b11' : a.elementalOnly ? '#ffe85c' : '#22baff';
+        g.globalAlpha = .55;
+        g.beginPath(); g.moveTo(-length, 0); g.lineTo(0, -4); g.lineTo(0, 4); g.fill();
+        g.globalAlpha = .96; g.fillStyle = '#fffef1';
+        g.beginPath(); g.moveTo(-length * .85, 0); g.lineTo(0, -1.6); g.lineTo(0, 1.6); g.fill();
+        g.restore();
+      }
       const atlas = SPR.projectiles;
       const weapon = this.stats.weapon ?? 'bow';
       if (a.elementalOnly || !ok(atlas)) {
@@ -2179,14 +2184,28 @@ export class Engine {
     for (const n of this.nova) { g.globalAlpha = Math.max(0, n.t * 2); g.strokeStyle = n.c; g.lineWidth = 3; g.beginPath(); g.arc(n.x * C, n.y * C, (0.45 - n.t) * C * 3, 0, Math.PI * 2); g.stroke(); }
     g.globalAlpha = 1;
     for (const z of this.zaps) {
-      g.globalAlpha = Math.min(1, z.t * 4); g.strokeStyle = z.color ?? '#7fe0ff'; g.lineWidth = 2; g.beginPath(); g.moveTo(z.x1 * C, z.y1 * C);
-      g.lineTo(((z.x1 + z.x2) / 2 + 0.2) * C, ((z.y1 + z.y2) / 2 - 0.2) * C); g.lineTo(z.x2 * C, z.y2 * C); g.stroke();
+      const x = z.x2 * C, y = z.y2 * C, fade = Math.min(1, z.t * 6);
+      const dx = (x - z.x1 * C), dy = (y - z.y1 * C);
+      g.save(); g.lineJoin = 'round'; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(x - dx, y - dy);
+      g.lineTo(x - dx * .56 + dy * .06, y - dy * .56 - dx * .06);
+      g.lineTo(x - dx * .46 - dy * .05, y - dy * .46 + dx * .05); g.lineTo(x, y);
+      g.globalAlpha = .34 * fade; g.strokeStyle = '#5840ff'; g.lineWidth = 9; g.stroke();
+      g.globalAlpha = fade; g.strokeStyle = z.color ?? '#42caff'; g.lineWidth = 5; g.stroke();
+      g.strokeStyle = '#ffffff'; g.lineWidth = 2; g.stroke();
+      g.translate(x, y); g.rotate(z.t * 3); g.fillStyle = '#fffde1'; g.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const radius = i % 2 ? 3 : 5 + z.t * 45;
+        g.lineTo(radius * Math.cos(i * Math.PI / 4), radius * Math.sin(i * Math.PI / 4));
+      }
+      g.fill(); g.restore();
     }
     g.globalAlpha = 1;
     g.strokeStyle = '#121014';
     for (const f of this.fx) {
       g.globalAlpha = Math.min(1, f.t * 3); g.fillStyle = f.color;
-      g.font = '700 13px Rubik, sans-serif';
+      g.font = '900 15px Rubik, sans-serif';
+      g.lineJoin = 'round';
       g.lineWidth = 3;
       g.save(); view.upright(g, f.x * C, f.y * C);
       const y = -32 - (0.8 - f.t) * C;
@@ -2310,8 +2329,8 @@ export class Engine {
     if (!isBoss(e.type)) {
       g.save(); view.upright(g, x, y);
       const top = -r * 3 - (e.type === 'moth' ? 10 : 5);
-      g.fillStyle = '#121014'; g.fillRect(-14, top, 28, 4);
-      g.fillStyle = '#d9543f'; g.fillRect(-14, top, 28 * Math.max(0, e.hp / e.max), 4);
+      g.fillStyle = '#121014'; g.fillRect(-15, top - 1, 30, 6);
+      g.fillStyle = '#ff444f'; g.fillRect(-14, top, 28 * Math.max(0, e.hp / e.max), 4);
       g.restore();
     }
 

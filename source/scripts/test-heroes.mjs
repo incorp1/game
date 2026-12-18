@@ -173,7 +173,7 @@ test('Карточка оружия: порядок редкостей, эффе
     ['Эпическое', 'current'], ['Идеальное эпическое', 'next'], ['Легендарное', 'locked'],
   ]);
   assert.deepEqual(rows[2].effects, ['Второе случайное свойство для этого слота.', 'Заряженная стрела пробивает цель.']);
-  assert.match(rows[3].effects[0], /Случайный условный/);
+  assert.ok(!rows[3].effects.some(x => /Случайный условный/.test(x)));
   assert.match(rows.at(-1).effects[0], /Шанс крита растёт с расстоянием/);
   const max = game.itemRarityChecklist({ ...item, q: 15 });
   assert.equal(max.at(-1).status, 'current');
@@ -189,7 +189,7 @@ test('Старый лечебный эффект удаляется без по�
   const restored = importProfile(JSON.stringify(p));
   assert.equal(restored.items[0].id, p.items[0].id);
   assert.equal(restored.items[0].epic, undefined);
-  assert.ok(!restored.items[0].cond && !game.EPICS.regen);
+  assert.ok(!restored.items[0].cond && !restored.items[0].epic);
 });
 
 test('У кольца сокола ускорение не масштабируется вместе с базовым уроном', () => {
@@ -318,7 +318,7 @@ test('Три редких нагрудника превращаются в од�
   assert.equal(item.q, 3);
   assert.equal(game.gearProgress(p, item.base).level, 2);
   assert.equal(item.props[0], 'armor');
-  assert.ok(item.cond && game.EPICS[item.epic]);
+  assert.ok(!item.cond && !item.epic);
   assert.equal(p.items.length, 6);
   assert.equal(importProfile(JSON.stringify(p)).items.find((it) => it.id === armor.id).q, 3);
   assert.ok(game.fuseItem(p, armor.id, [copy.id, other.id]).error);
@@ -1586,7 +1586,7 @@ test('Сохранение переносит старые вещи, слоты 
   assert.equal(saved.equip.ring2, null);
   assert.equal(saved.equip.boots, undefined);
   assert.deepEqual(saved.items.slice(1).map(({ base }) => base), ['golden_chestplate', 'shield_bracelet', 'iron_locket', 'bear_ring']);
-  assert.deepEqual([saved.items[1].sharp, game.gearProgress(saved, saved.items[1].base).level, saved.items[1].epic], [undefined, 9, 'pierce']);
+  assert.deepEqual([saved.items[1].sharp, game.gearProgress(saved, saved.items[1].base).level, saved.items[1].epic], [undefined, 9, undefined]);
   for (const item of [...saved.items, saved.run.roll.r.items[0], saved.run.total.items[0], saved.run.pending[0].roll.r.items[0]]) assert.equal(item.set, undefined);
   assert.equal(saved.run.pending[0].roll.r.items[0].base, 'shield_bracelet');
 });
@@ -1600,7 +1600,7 @@ test('Прогноз объединения не меняет сохранени
   assert.equal(JSON.stringify(p), snapshot);
   assert.ok(preview.after.critPower > preview.before.critPower);
   assert.equal(preview.randomCount, 0);
-  assert.ok(preview.effects.some((effect) => effect.includes('случайный эпический эффект')));
+  assert.ok(!preview.effects.some((effect) => effect.includes('случайный эпический эффект')));
   const result = game.fuseItem(p, item.id, ['fusion-a', 'fusion-b']);
   assert.ok(result.item);
   p.equip.weapon = item.id;

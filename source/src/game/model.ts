@@ -51,13 +51,9 @@ export interface Item {
   cond?: boolean; named?: string; crafted?: boolean;
   /** Реликт: есть вторая надпись; ins — выбранная (0/1). */
   alt?: boolean; ins?: number;
-  /** Условное (эпическое) свойство; у старых вещей без поля — «pierce». */
   epic?: string;
 }
 
-export const EPICS: Record<string, [string, string]> = {
-  pierce: ['Сквозной шаг', 'После 2 клеток пути первая стрела пробивает одну цель (перерыв 4 с).'],
-};
 export type SkinShape = 'line' | 'bolt' | 'feather' | 'flame' | 'star' | 'frost';
 export type SkinTrail = 'none' | 'spark' | 'ember' | 'leaf' | 'frost' | 'star';
 export type SkinKill = 'blood' | 'coins' | 'shatter' | 'wisp' | 'nova' | 'flame';
@@ -181,7 +177,7 @@ export function setEngraving(p: Profile, id: string | null): Err {
 const pick = <T,>(a: T[]) => a[Math.floor(rnd() * a.length)];
 
 function mkItem(p: Profile, base: string, q: number, props: PropKey[] = []): Item {
-  return { id: `i${p.nextId++}`, base, q, props, cond: q >= 3 || undefined, epic: q >= 3 ? pick(Object.keys(EPICS)) : undefined };
+  return { id: `i${p.nextId++}`, base, q, props };
 }
 
 export function newProfile(): Profile {
@@ -220,10 +216,9 @@ function migrateEquipment(p: Profile) {
   const oldEquip = p.equip as Profile['equip'] & { boots?: string | null };
   const loadout: Profile['equip'] = { weapon: null, armor: null, ring: null, ring2: null, amulet: null, bracelet: null };
   const migrateItems = (items: Item[]) => items.filter((item) => {
-    if (item.epic === 'toll') item.epic = 'pierce';
-    if (item.epic === 'regen') {
+    if (!item.epic || ['pierce', 'toll', 'regen'].includes(item.epic)) {
       delete item.epic;
-      item.cond = false;
+      delete item.cond;
     }
     const replacement = Object.prototype.hasOwnProperty.call(LEGACY_GEAR, item.base) ? LEGACY_GEAR[item.base] : undefined;
     if (replacement) {
@@ -414,7 +409,6 @@ export function itemRarityChecklist(item: Item) {
     if (q === 0) effects.push(weapon?.trait ?? 'Базовые свойства предмета.');
     if (q === 1) effects.push('Одно случайное свойство для этого слота.');
     if (q === 2) effects.push('Второе случайное свойство для этого слота.');
-    if (q === 3 && (current < 3 || item.cond !== false)) effects.push('Случайный условный эпический эффект.');
     const base = baseOf(item.base);
     if (base?.effects) effects.push(...base.effects.filter(([tier]) => weaponRank(tier) === weaponRank(q) && (extended || q !== 5)).map(gearEffectText));
     for (const trait of base?.traits ?? []) if (q === (trait.startsWith('С эпического:') ? 3 : 0)) effects.push(trait);
@@ -439,7 +433,7 @@ export interface HeroStats {
   training?: Profile['attr'];
   relic?: RelicBonuses; gear?: Partial<Record<GearBonus, number>>; gearRanks?: Record<string, number>;
   maxHp: number; armor: number; dmg: number; period: number; arrowSpeed: number; range: number;
-  accuracy: number; dodge: number; critPower: number; crit: number; moveMul: number; pierceMove: boolean; named: string[]; epics: string[]; weapon: string; weaponRank?: number;
+  accuracy: number; dodge: number; critPower: number; crit: number; moveMul: number; named: string[]; weapon: string; weaponRank?: number;
 }
 
 export function gearSlotFor(p: Profile, item: Item): EquipSlot {
@@ -494,7 +488,7 @@ export function heroStats(p: Profile, build = heroBuild(p, p.activeHero)): HeroS
   let hp = base.hp + p.attr.vit * 4, armor = base.armor + (p.attr.guard ?? 0);
   let crit = base.crit + (p.attr.aim ?? 0) * .005, range = base.range + (p.attr.reach ?? 0) * .08, as = 0, ms = 0;
   let hpUpgrade = 0, armorUpgrade = 0;
-  let dmgBonus = p.attr.str * 0.02, pierceMove = false; const named: string[] = []; const epics: string[] = [];
+  let dmgBonus = p.attr.str * 0.02; const named: string[] = [];
   let w = baseOf('bow'), wq = 0;
   const equippedIds = new Set<string>();
   for (const s of EQUIP_SLOTS) {
@@ -514,7 +508,6 @@ export function heroStats(p: Profile, build = heroBuild(p, p.activeHero)): HeroS
       if (pr === 'hp') hp += 4; if (pr === 'armor') armor += 2; if (pr === 'crit') crit += 0.02;
       if (pr === 'range') range += 0.3; if (pr === 'arrowSpeed') as++; if (pr === 'moveSpeed') ms++;
     }
-    if (it.cond && (!it.epic || EPICS[it.epic])) { const ep = it.epic ?? 'pierce'; epics.push(ep); if (ep === 'pierce') pierceMove = true; }
     if (it.named && NAMED_FX[it.named]) named.push(NAMED_FX[it.named][it.alt ? it.ins ?? 0 : 0][0]);
   }
   const { gear, gearRanks } = equipmentBonuses(p);
@@ -528,7 +521,7 @@ export function heroStats(p: Profile, build = heroBuild(p, p.activeHero)): HeroS
     critPower: base.critPower + (w.id === 'bow' && weaponRank(wq) >= 3 ? (weaponRank(wq) >= 9 ? .75 : .50) : 0) + bonus('critPower') + p.attr.impact * .04 + g('critPower'),
     maxHp: Math.round((hp + collectionHp(p) + hero.hp + (base.hp + hero.hp)*.01*p.attr.hero) * (1 + hpUpgrade + bonus('hp') + g('hp'))), armor: (armor + hero.armor + (relic.armor ?? 0)) * (1 + armorUpgrade), dmg: w.dmg! * (1 + .02*p.attr.equipment) * (1 + .01*p.attr.hero) * weaponPower(w.id as WeaponId, wq) * (1 + dmgBonus + g('attack')) * hero.damage * (1 + bonus('attack')), period: w.period! * (1 - (p.attr.dex + p.attr.tempo) * 0.01) / (hero.rate * (1 + g('rate')) * (1 + bonus('rate')) * weaponTempo(w.id as WeaponId, wq)),
     arrowSpeed: w.speed! * (1 + as * 0.02 + bonus('arrow') + g('arrow')), range, crit: Math.max(0, Math.min(0.3, crit + bonus('crit') + g('crit') + (w.id === 'bow' && weaponRank(wq) === 14 || w.id === 'sword' && weaponRank(wq) >= 3 ? .05 : w.id === 'demon' && weaponRank(wq) >= 3 ? -.05 : 0))), moveMul: Math.min(1.15, 1 + ms * 0.02 + bonus('speed') + g('speed')) * hero.move,
-    pierceMove, named, epics, weapon: w.id, weaponRank: weaponRank(wq),
+    named, weapon: w.id, weaponRank: weaponRank(wq),
   };
 }
 
@@ -1068,10 +1061,6 @@ export function previewFusion(p: Profile, item: Item) {
   const base = baseOf(item.base);
   effects.push(...(base.effects ?? []).filter(([tier]) => weaponRank(tier) > weaponRank(item.q) && weaponRank(tier) <= weaponRank(next)).map(gearEffectText));
   if (item.q < 3 && next >= 3) effects.push(...(base.traits ?? []).filter((trait) => trait.startsWith('С эпического:')));
-  if (next >= 3 && !item.cond) {
-    const epic = item.epic;
-    effects.push(epic && EPICS[epic] ? EPICS[epic].join(': ') : 'Откроется случайный эпический эффект.');
-  }
   const inscription = next === 5 && item.named && !item.alt ? NAMED_FX[item.named]?.[1] : undefined;
   if (inscription) effects.push(`Вторая надпись «${inscription[1]}»: ${inscription[2]}`);
   if (item.alt && item.ins && next === 5 && item.named) {
@@ -1087,10 +1076,6 @@ function upgradeFusionItem(p: Profile, item: Item) {
   bindRng(p);
   item.q = nextItemQuality(item)!;
   item.props = rollProps(baseOf(item.base).slot, fusionPropertyTarget(item.q), item.props);
-  if (item.q >= 3) {
-    item.cond = true;
-    if (!item.epic) item.epic = pick(Object.keys(EPICS));
-  }
   if (item.q === 5 && item.named) { item.alt = true; item.ins = 0; }
 }
 

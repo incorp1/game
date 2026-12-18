@@ -29,3 +29,10 @@
 .battle-result-details { color: #cbbdaf; font-size: 11px; }
 .battle-result-details summary { width: fit-content; cursor: pointer; padding: 3px 2px; }
 .battle-result-details p { padding: 3px 2px 5px; }
+
+.battle-screen .battle-hud{background:linear-gradient(#293e56,#16263a);border-bottom:1px solid #56748b;text-shadow:0 1px 2px #08111e}
+.battle-screen .battle-pause{border-radius:12px;border:2px solid #a5e5ff;background:linear-gradient(#46c7ff,#2267ca);color:white;box-shadow:inset 0 -3px #163c8b,0 2px 3px #08172d66}
+.battle-screen .battle-health-fill{background:linear-gradient(#b6f64a,#45ca42 55%,#18ac58);box-shadow:inset 0 2px #ffffff59}
+.battle-screen .battle-stick{background:radial-gradient(circle,#224b7930 48%,#14518750 70%);border:3px solid #fff9;box-shadow:0 0 0 2px #15395544,inset 0 0 0 2px #30446c42}
+.battle-screen .battle-stick-idle{opacity:.62}
+.battle-screen .battle-stick-idle i,.battle-screen .battle-thumb{border-radius:50%;border:2px solid #c4f5ff;background:radial-gradient(circle at 35% 22%,#87f5ff,#289cfc 43%,#1956d1 82%);box-shadow:inset 0 -4px 0 #1536a977,0 3px 5px #19314c66}

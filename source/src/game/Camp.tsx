@@ -30,7 +30,7 @@ import { ENAMES, LESSONS, ATTACK_NAMES } from './engine';
 import { useEffect } from 'react';
 import { subscribePwa, applyUpdate, type PwaState } from './pwa';
 import { ENGRAVINGS, engravingsOpen, setEngraving } from './model';
-import { EPICS, buyTrail, collectionHp, SKINS, RAR, skinOf, skinOwned, skinFeatOk, type Skin } from './model';
+import { buyTrail, collectionHp, SKINS, RAR, skinOf, skinOwned, skinFeatOk, type Skin } from './model';
 import { drawArrow } from './engine';
 import { useRef } from 'react';
 import { createContext, useContext } from 'react';
@@ -381,7 +381,6 @@ function ItemDetails({ it, p }: { it: Item; p: Profile }) {
       </details>}
     </>}
     {it.props.map((k) => <div key={k}>• {PROPS[k]}</div>)}
-    {it.cond && <div className="text-[#cf9ce9]">• «{EPICS[it.epic ?? 'pierce'][0]}»: {EPICS[it.epic ?? 'pierce'][1]}</div>}
     {it.named && NAMED_FX[it.named] && (it.alt ? NAMED_FX[it.named] : NAMED_FX[it.named].slice(0, 1)).map(([, n, d], i) => (
       <div key={n} className={`${!it.alt || (it.ins ?? 0) === i ? 'text-[#f2b544]' : 'text-[#bcb0a7]'}`}>• «{n}»: {d}</div>))}
     {it.alt && it.named && NAMED_FX[it.named] && <div className="mt-1 flex flex-wrap gap-1">{NAMED_FX[it.named].map(([, n], i) => (
@@ -428,7 +427,6 @@ function GearCardBody({ it, p, act }: { it: Item; p: Profile; act: Act }) {
   });
   for (const [i, trait] of (b.traits ?? []).entries()) if (it.q >= 3 || !trait.startsWith('С эпического:')) bonuses.push({ key: `trait-${i}`, q: trait.startsWith('С эпического:') ? 3 : 0, text: trait });
   it.props.forEach((k, i) => bonuses.push({ key: `prop-${i}`, q: i ? 2 : 1, text: PROPS[k] }));
-  if (it.cond) { const [name, desc] = EPICS[it.epic ?? 'pierce']; bonuses.push({ key: 'epic', q: 3, text: <><strong>{name}:</strong> {desc}</> }); }
   (it.alt ? inscription : inscription?.slice(0, 1))?.forEach(([, name, desc], index) => {
     bonuses.push({ key: `ins-${index}`, q: 5, text: <><strong>{name}:</strong> {desc}
       {it.alt && <button type="button" className="gear-inscription" aria-pressed={(it.ins ?? 0) === index}
