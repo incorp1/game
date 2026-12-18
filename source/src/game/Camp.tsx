@@ -6,7 +6,7 @@ import { itemQualityRank, itemRarityChecklist, nextItemQuality } from './model';
 import { routeName } from './difficulty';
 import { GameTip } from './GameTip';
 import RelicVault from './RelicVault';
-import { Backpack, Skull, Store, Gem as RelicGem } from 'lucide-react';
+import { Gem as RelicGem } from 'lucide-react';
 import * as Popover from '@radix-ui/react-popover';
 import { HeroShop } from './HeroShop';
 import HeroRoster from './HeroRoster';
@@ -208,12 +208,11 @@ export default function Camp({ profile, onStart }: { profile: Profile; onStart: 
       <nav className="camp-nav grid grid-cols-4 border-t border-[#262b31] bg-[#13181e] px-1">
         {TABS.map(([k, n]) => {
           const selected = mainTab(tab) === k;
-          const Icon = k === "run" ? Swords : k === "gear" ? Backpack : k === "bestiary" ? Skull : Store;
           const count = k === 'run' ? 0 : queued.filter((notice) => notice.tab && mainTab(notice.tab) === k).length;
           return (
           <button key={k} aria-label={count ? `${n}, новых: ${count}` : n} aria-current={selected ? 'page' : undefined} onClick={() => openTab(k)}
             className={`flex min-h-[52px] flex-col items-center justify-center gap-0.5 ${selected ? 'text-[#f2b544]' : 'text-[#acb1b7]'}`}>
-            <span className={`relative rounded-md p-0.5 ${selected ? 'bg-[#f2b544]/15' : 'opacity-70'}`}><Icon size={23} strokeWidth={selected ? 2.4 : 1.8} aria-hidden="true" />{count > 0 && <span aria-hidden="true" className="absolute -right-2 -top-0.5 rounded-full bg-[#f2b544] px-1 text-[9px] font-bold leading-4 text-[#0e1319]">{count > 9 ? '9+' : count}</span>}</span>
+            <span className={`relative rounded-md p-0.5 ${selected ? 'bg-[#f2b544]/15' : 'opacity-70'}`}><i aria-hidden="true" className={`nav-art nav-${k}`} />{count > 0 && <span aria-hidden="true" className="absolute -right-2 -top-0.5 rounded-full bg-[#f2b544] px-1 text-[9px] font-bold leading-4 text-[#0e1319]">{count > 9 ? '9+' : count}</span>}</span>
             <span className="text-[11px] font-semibold leading-none">{n}</span>
           </button>
         ); })}
@@ -268,7 +267,7 @@ function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
             return <button key={id} type="button" disabled={locked} aria-pressed={route === id}
               onClick={() => act(() => { p.route = id; return null; }, '')}>
               <span className="route-option-name">{locked ? <Lock size={12} aria-hidden="true" /> : <span className="route-rank" aria-hidden="true">{'▮'.repeat(index + 1)}</span>}{ROUTES[id].name}</span>
-              <small>{locked ? 'Закрыт' : cleared ? '✓ Пройден' : id === 'standard' ? 'Базовая добыча' : 'Больше добычи'}</small>
+              <small>{locked ? 'Закрыт' : cleared ? '✓ Пройден' : id === 'standard' ? 'Старт' : 'Бонус'}</small>
             </button>;
           })}
         </div>
@@ -344,12 +343,12 @@ function GearMastery({ p, item, act }: { p: Profile; item: Item; act?: Act }) {
   const previous = GEAR_UPGRADES[level - 1]?.xp ?? 0;
   const stat = { weapon: 'Атака', bracelet: 'Атака', armor: 'Защита', ring: 'Здоровье', amulet: 'Здоровье' }[baseOf(item.base).slot];
   return <section className="gear-mastery" aria-label="Улучшение вида экипировки">
-    <div className="gear-mastery-heading"><strong>Улучшение вида</strong><b>◆ {level} / {GEAR_UPGRADES.length}</b></div>
+    <div className="gear-mastery-heading"><strong>Уровень</strong><b>◆ {level} / {GEAR_UPGRADES.length}</b></div>
     {next ? <>
-      <div className="gear-mastery-heading"><span>Опыт экипировки</span><span>{xp} / {next.xp}</span></div>
+      <div className="gear-mastery-heading"><span>Опыт</span><span>{xp} / {next.xp}</span></div>
       <progress max={next.xp - previous} value={Math.min(xp, next.xp) - previous} aria-label="Опыт до следующего улучшения" />
     </> : <p>Достигнут максимальный уровень.</p>}
-    <p>Опыт за победы на этажах общий для всех копий этого вида, независимо от редкости.</p>
+
     <p>{stat}: <strong>+{level}%</strong>{next && <> → <strong>+{level + 1}%</strong></>}</p>
     {next && act && <>
       <button className="btn-primary mt-2 min-h-11 w-full" disabled={xp < next.xp || p.coins < next.coins} onClick={() => act(() => upgradeGear(p, item.base), 'Вид экипировки улучшен')}>Улучшить · <Cost c={[["coin", next.coins]]} /></button>
@@ -376,12 +375,9 @@ function ItemDetails({ it, p }: { it: Item; p: Profile }) {
     <p className="text-[#a0a5ab]">{b.desc}</p>
     {weapon && <>
       <p className="mt-1 text-[11px] text-[#c1c6cc]">Урон ×{weapon.atk.toLocaleString('ru-RU')} · темп ×{weapon.rate.toLocaleString('ru-RU')}</p>
-      {weaponEffects(it.base as WeaponId, it.q).length > 0 && <details className="mt-1 text-xs text-[#ccd1d7]" open>
-        <summary className="cursor-pointer text-[#f2ce93]">Бонусы за редкость</summary>
-        {weaponEffects(it.base as WeaponId, it.q).map(([rank, text], index) => <p className="mt-1" key={index}><b>{Q_NAMES[WEAPON_TIERS[rank]]}:</b> {text}</p>)}
-      </details>}
+
     </>}
-    {it.props.map((k) => <div key={k}>• {PROPS[k]}</div>)}
+    <ActiveBonuses it={it} />
     {it.named && NAMED_FX[it.named] && (it.alt ? NAMED_FX[it.named] : NAMED_FX[it.named].slice(0, 1)).map(([, n, d], i) => (
       <div key={n} className={`${!it.alt || (it.ins ?? 0) === i ? 'text-[#f2b544]' : 'text-[#b5bac0]'}`}>• «{n}»: {d}</div>))}
     {it.alt && it.named && NAMED_FX[it.named] && <div className="mt-1 flex flex-wrap gap-1">{NAMED_FX[it.named].map(([, n], i) => (
@@ -398,7 +394,6 @@ function ItemDetails({ it, p }: { it: Item; p: Profile }) {
   </div>;
 }
 
-const rarityStatus = { open: 'Открыто', current: 'Текущая', next: 'Следующая', locked: 'Закрыто' } as const;
 const rarityStyle = (q: number) => ({ '--gear-rarity': Q_COLORS[q] }) as React.CSSProperties;
 const rarityFrame = (q: number) => q === 15 ? 'chaos' : q >= 11 ? 'titan' : q >= 8 ? 'mythic' : q === 7 ? 'ancient' : q === 6 ? 'perfect' : q === 4 || q === 5 ? 'legendary' : 'plain';
 const rarityPlus = (q: number) => q === 9 || q === 10 ? q - 8 : q >= 12 && q <= 14 ? q - 11 : 0;
@@ -408,10 +403,32 @@ function RarityMarks({ q }: { q: number }) {
 }
 const gemStyle = (q: number) => ({ '--gear-gem': Q_COLORS[q] }) as React.CSSProperties;
 
-function GearMarker({ kind = 'gem' }: { kind?: 'gem' | 'base' | 'lock' | 'action' }) {
-  return <span className={`gear-detail-marker is-${kind}`} aria-hidden="true">
-    {kind === 'base' && <Swords size={17} />}{kind === 'lock' && <Lock size={11} />}
-  </span>;
+function ActiveBonuses({it}: {it: Item}) {
+  const b = baseOf(it.base);
+  const rows: {q:number; text:string}[] = [];
+  const add = (q:number, text:string) => {
+    if (!rows.some(row => row.text === text)) rows.push({q,text});
+  };
+  if (b.armor) add(0, 'Броня +' + b.armor);
+  if (b.hp) add(0, 'Здоровье +' + b.hp);
+  for (const effect of b.effects ?? []) if (weaponRank(effect[0]) <= weaponRank(it.q)) add(effect[0],gearEffectText(effect));
+  for (const trait of b.traits ?? []) {
+    const tier = trait.startsWith('С эпического:') ? 3 : 0;
+    if (weaponRank(it.q) >= tier && trait !== b.desc) add(tier,trait.replace(/^С эпического: */,''));
+  }
+  if (weaponOf(it.base)) for (const [rank,text] of weaponEffects(it.base as WeaponId,it.q)) {
+    if(text !== b.desc) add(WEAPON_TIERS[rank],text);
+  }
+  it.props.forEach((k,i)=>add(i ? 2 : 1, PROPS[k]));
+  const tiers = Array.from(new Set(rows.map(row => row.q))).sort((a,b)=>weaponRank(a)-weaponRank(b));
+  return <div className="stat-stack">{tiers.map(q=><div className="stat-tier" key={q} style={gemStyle(q)}>
+    <b>{q === 0 ? 'База' : Q_NAMES[q]}</b>
+    <ul>{rows.filter(row=>row.q===q).map(({text})=><li key={text}><StatText text={text}/></li>)}</ul>
+  </div>)}</div>;
+}
+
+function StatText({text}: {text:string}) {
+  return <>{text.split(/([+−×-]?\d+(?:[.,]\d+)?%?)/g).map((part,i)=>i%2 ? <strong key={i}>{part}</strong> : part)}</>;
 }
 
 function GearCardBody({ it, p, act }: { it: Item; p: Profile; act: Act }) {
@@ -420,44 +437,35 @@ function GearCardBody({ it, p, act }: { it: Item; p: Profile; act: Act }) {
   const SlotIcon = { weapon: Swords, armor: Shield, bracelet: Zap, ring: Sparkles, amulet: RelicGem }[b.slot];
   const inscription = it.named ? NAMED_FX[it.named] : undefined;
   const next = nextItemQuality(it);
-  const bonuses: { key: string; q: number; text: React.ReactNode }[] = [];
-  if (b.armor) bonuses.push({ key: 'base-armor', q: 0, text: `Броня +${b.armor}` });
-  if (b.hp) bonuses.push({ key: 'base-hp', q: 0, text: `Максимум здоровья +${b.hp}` });
-  (b.effects ?? []).forEach((effect, i) => {
-    if (weaponRank(effect[0]) <= weaponRank(it.q)) bonuses.push({ key: `catalog-${i}`, q: effect[0], text: gearEffectText(effect) });
-  });
-  for (const [i, trait] of (b.traits ?? []).entries()) if (it.q >= 3 || !trait.startsWith('С эпического:')) bonuses.push({ key: `trait-${i}`, q: trait.startsWith('С эпического:') ? 3 : 0, text: trait });
-  it.props.forEach((k, i) => bonuses.push({ key: `prop-${i}`, q: i ? 2 : 1, text: PROPS[k] }));
-  (it.alt ? inscription : inscription?.slice(0, 1))?.forEach(([, name, desc], index) => {
-    bonuses.push({ key: `ins-${index}`, q: 5, text: <><strong>{name}:</strong> {desc}
-      {it.alt && <button type="button" className="gear-inscription" aria-pressed={(it.ins ?? 0) === index}
-        onClick={() => act(() => setInscription(p, it.id, index), '')}>{(it.ins ?? 0) === index ? 'Активная надпись' : 'Выбрать надпись'}</button>}</> });
-  });
+  const [showPath,setShowPath] = useState(false);
+  const tiers = itemRarityChecklist(it);
+  const upcoming = tiers.find(t => t.status === 'next');
   return <>
     <div className="gear-detail-hero">
       <div className="gear-detail-icon">
-        <ItemImg base={it.base} s={62} />
+        <ItemImg base={it.base} s={46} />
         {[0, 1].map((wing) => <svg key={wing} className="gear-detail-wing" viewBox="0 0 28 22" aria-hidden="true"><path className="gear-rarity-fold" strokeWidth="1.5" d="M27 5Q18 7 3 2l6 7-6 1 9 5-3 2q8 5 18 2z"/><path fill="none" stroke="var(--gear-rarity)" d="m8 5 17 5m-14 3 14 3"/></svg>)}
         <span className="gear-detail-seal"><SlotIcon size={13} aria-hidden="true" /></span>
       </div>
       <div><p className="gear-detail-meta">{SLOT_NAMES[b.slot]}{isEquipped(p, it.id) && <small>Надето</small>}</p><p className="gear-detail-desc">{b.desc}</p></div>
     </div>
     {SIGNATURES[it.base] && <p className="mt-2 text-xs text-[#f6d7a6]">{SIGNATURES[it.base]}</p>}
-    <GearMastery p={p} item={it} />
-    <section className="gear-detail-panel" aria-label="Свойства предмета и ступени редкости">
-      <h3>Свойства предмета</h3>
-      <ul>
-        {weapon && <li className="gear-detail-row"><GearMarker kind="base" /><strong>Урон ×{weapon.atk.toLocaleString('ru-RU')} · темп ×{weapon.rate.toLocaleString('ru-RU')}</strong></li>}
-        {bonuses.map(({ key, q, text }) => <li key={key} className="gear-detail-row" style={gemStyle(q)}><GearMarker /><div>{text}</div></li>)}
-      </ul>
-      <details className="gear-detail-extra"><summary>Ступени редкости</summary><ul>
-        {itemRarityChecklist(it).map(({ q, effects, status }) => <li key={q} className="gear-detail-row" style={gemStyle(q)} data-status={status} aria-current={status === 'current' ? 'step' : undefined}>
-          <GearMarker kind={status === 'locked' || status === 'next' ? 'lock' : 'gem'} />
-          <div><div className="gear-rarity-label"><strong>{Q_NAMES[q]}</strong><small>{status === 'current' && next === undefined ? 'Максимум' : rarityStatus[status]}</small></div>
-            <ul>{effects.map((text) => <li key={text}>{text}</li>)}</ul></div>
-        </li>)}
-      </ul></details>
-    </section>
+    <div className="item-switch" role="group" aria-label="Сведения о предмете">
+      <button aria-pressed={!showPath} onClick={()=>setShowPath(false)}>Свойства</button>
+      <button aria-pressed={showPath} onClick={()=>setShowPath(true)}>Все редкости</button>
+    </div>
+    {showPath ? <ol className="stat-stack">{tiers.map(({q,effects,status})=><li key={q} className="stat-tier" style={gemStyle(q)} aria-current={status==='current'?'step':undefined}>
+      <b>{Q_NAMES[q]}<small>{status==='current'?'Сейчас':status==='next'?'Далее':status==='open'?'Открыто':'Закрыто'}</small></b>
+      <ul>{effects.map(text=><li key={text}><StatText text={text === 'Нет новых гарантированных эффектов.' ? 'Без нового эффекта' : text}/></li>)}</ul>
+    </li>)}</ol> : <>
+      {weapon && <div className="weapon-metrics"><span>Урон <b>×{weapon.atk.toLocaleString('ru-RU')}</b></span><span>Темп <b>×{weapon.rate.toLocaleString('ru-RU')}</b></span></div>}
+      <ActiveBonuses it={it}/>
+      {(it.alt ? inscription : inscription?.slice(0,1))?.map(([,name,desc],i)=><div key={name} className="inscription-line"><strong>{name}</strong> · {desc}
+        {it.alt && <button className="gear-inscription" aria-pressed={(it.ins??0)===i} onClick={()=>act(()=>setInscription(p,it.id,i),'')}>{(it.ins??0)===i?'Активна':'Выбрать'}</button>}
+      </div>)}
+      {upcoming && next !== undefined && <div className="stat-tier next-tier" style={gemStyle(next)}><b>Далее<small>{Q_NAMES[next]}</small></b><ul>{upcoming.effects.map(text=><li key={text}><StatText text={text === 'Нет новых гарантированных эффектов.' ? 'Без нового эффекта' : text}/></li>)}</ul></div>}
+      <GearMastery p={p} item={it} />
+    </>}
   </>;
 }
 
@@ -888,13 +896,13 @@ function Compare({ p, it, slot = gearSlotFor(p, it), parchment = false }: { p: P
   }
   const diff = rows.filter(([, x, y]) => Math.abs(x - y) > 0.001);
   const curIt = findItem(p, cur);
-  const label = <>Сравнение с надетым: {curIt ? itemName(curIt) : 'пусто'}</>;
-  const values = (better: boolean) => better ? (parchment ? '#355e32' : '#6fbf73') : (parchment ? '#922f2e' : '#d9543f');
+  const label = <>Вместо: {curIt ? itemName(curIt) : 'пусто'}</>;
+  const values = (better: boolean) => better ? '#82ebba' : '#ff9299';
   const changes = <>
-    {diff.length === 0 && <div>Числа не меняются.</div>}
+    {diff.length === 0 && <div>Характеристики не изменятся.</div>}
     {diff.map(([n, x, y, d]) => <div key={n} className="flex justify-between gap-2"><span>{n}</span><span>{x.toFixed(d)} → <b style={{ color: values(y > x) }}>{y.toFixed(d)} ({y > x ? '+' : ''}{(y - x).toFixed(d)})</b></span></div>)}
   </>;
-  return parchment ? <details className="gear-detail-extra"><summary>{label}</summary><div className="gear-compare">{changes}</div></details>
+  return parchment ? <section className="compare-live"><h3>{label}</h3><div>{changes}</div></section>
     : <div className="mt-2 rounded-md bg-[#0e1319] p-1.5 text-[11.5px]"><div className="mb-0.5 text-[#a0a5ab]">{label}</div>{changes}</div>;
 }
 

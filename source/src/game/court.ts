@@ -2,6 +2,24 @@ import type { Biome } from './model';
 
 const TAU = Math.PI * 2;
 
+/** Направление зафиксированного удара. Длина ограничена препятствиями. */
+export function guide(g: CanvasRenderingContext2D, x:number, y:number, angle:number, start:number, end:number, progress:number, color:string) {
+  if (end < start+9) return;
+  const t = Math.max(0,Math.min(1,progress));
+  g.save(); g.translate(x,y); g.rotate(angle);
+  g.globalAlpha = .55 + .45*t; g.strokeStyle = color;
+  g.fillStyle = color+'36'; g.lineWidth = 1.3;
+  g.beginPath(); g.moveTo(start,-3); g.lineTo(end,0); g.lineTo(start,3); g.fill();
+  g.beginPath(); g.moveTo(start,0); g.lineTo(end,0); g.stroke();
+  g.strokeStyle = t > .8 ? '#fff4c6' : color; g.lineWidth = 2.4;
+  g.lineJoin = 'round';
+  const head = start+7+(end-start-7)*t;
+  for(let p=head;p>start+5 && p>head-22;p-=11){
+    g.beginPath(); g.moveTo(p-5,-4); g.lineTo(p,0); g.lineTo(p-5,4); g.stroke();
+  }
+  g.restore();
+}
+
 // Генерируется один раз при смене этажа, без текстур и случайных чисел боя.
 export function paintCourt(g: CanvasRenderingContext2D, w: number, h: number, biome: Biome, floor: number) {
   const style = (floor - 1) % 4;

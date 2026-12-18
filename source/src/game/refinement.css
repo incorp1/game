@@ -1,0 +1,41 @@
+/* Источники для повторного экспорта WebP: исходники Nano Banana Pro. */
+:root {
+  --original-court:url('https://mgx-backend-cdn.metadl.com/generate/images/1695526/2026-12-18/4ruvdeyaanqa/floors.png');
+  --original-nav:url('https://mgx-backend-cdn.metadl.com/generate/images/1695526/2026-12-18/4ruvbkiaanqa/badges.png');
+  --original-routes:url('https://mgx-backend-cdn.metadl.com/generate/images/1695526/2026-12-18/4ruvcbyaanqa/modes.png');
+  --raised:inset 0 1px 0 #ffffff24,inset 0 -2px 0 #0003,0 2px 3px #080d1426;
+}
+body :is(.btn-primary,.btn-sec,.floor-stepper button,.inventory-tabs button,.inv-break-toggle,.battle-pause,.forge-gear-choice,.hr-thumb,.gear-inscription,.relic-card,.inv-item,.inv-slots button,.floor-map-grid button,.inv-bag select){border-radius:10px;box-shadow:var(--raised);border-width:1px}
+body :is(.btn-primary,.btn-sec,.inv-break-toggle,.floor-stepper button,.inventory-tabs button){min-height:44px;padding:5px 9px;border:0;line-height:1.18;font-size:14px}
+body .btn-sec,body .floor-stepper button,body .inventory-tabs button,body .inv-break-toggle{background:linear-gradient(#38424e,#29323b);color:#eaf2fa}
+body .btn-primary{background:linear-gradient(#ffdb8a,#eaae51);color:#271903;box-shadow:inset 0 1px #fff4bd,inset 0 -3px #a9682f80,0 2px 5px #1116}
+body button:not(:disabled):active{box-shadow:inset 0 2px 4px #070d1255;transform:translateY(1px)}
+body .inventory-tabs,body .expedition-route{padding:0;border:0;background:none;gap:4px}
+body .inventory-tabs button{padding:4px 2px;font-size:12px;gap:2px}
+body .inventory-tabs button[aria-pressed=true],body .item-switch button[aria-pressed=true]{background:linear-gradient(#426861,#274c49);color:#dbfff6;box-shadow:inset 0 1px #a2f6d8,inset 0 -2px #162f2c}
+body .inv-grid{gap:6px}body .inv-grid .rarity-cell{background:radial-gradient(ellipse at top,#ffffff2c,#151c24cc),var(--gear-rarity);border:1px solid var(--gear-rarity);box-shadow:var(--raised)}
+.nav-art{display:block;width:28px;height:28px;background:url('/assets/ui/badges.webp') no-repeat;background-size:200% 200%;mix-blend-mode:screen}
+.nav-gear{background-position:100% 0}.nav-bestiary{background-position:0 100%}.nav-shop{background-position:100% 100%}
+body .camp-nav button>span:first-child{mix-blend-mode:screen}
+body .route-options{gap:5px}body .route-options button,body .route-options button:disabled,body .route-options button[aria-pressed=true]{background:linear-gradient(#08121b3d,#080f19dd),url('/assets/ui/modes.webp') center var(--row,0%) / 100% 300% no-repeat;color:white;border:none;min-height:62px;padding:5px 1px;box-shadow:var(--raised);text-shadow:0 1px 3px #000,0 0 5px #000;opacity:1}
+.route-options button:nth-child(2){--row:50%}.route-options button:nth-child(3){--row:100%}
+body .route-options button[aria-pressed=true]{box-shadow:inset 0 0 0 2px #94f0d6,inset 0 -5px 10px #113e36}
+body .route-options button:disabled{filter:saturate(.52)}body .route-options button small{color:#e1ebf4;opacity:1;font-size:11px}body .route-option-name{font-size:12px}
+body .gear-detail-sheet:not(.fusion-sheet){padding:10px 12px;border:0;box-shadow:inset 0 2px var(--gear-rarity),0 -8px 32px #05090d66}
+body .gear-detail-heading{padding:3px 38px 4px}body .gear-detail-ribbon svg,body .gear-detail-wing{display:none}
+body .gear-detail-ribbon h2,body .gear-detail-grade,body .gear-detail-desc{background:none;border:0;box-shadow:none;padding:0;margin:0;text-shadow:none}
+body .gear-detail-ribbon h2{color:#f3f6fc;font-size:18px}body .gear-detail-grade{display:block;font-size:12px;line-height:1.5}
+body .gear-detail-hero{grid-template-columns:58px 1fr;gap:10px;margin:3px 0 7px}body .gear-detail-icon{width:56px;height:56px;border-width:1px;box-shadow:var(--raised)}body .gear-detail-seal{width:17px;height:17px}
+body .gear-detail-desc,body .hero-stage-skill p,body .hr-disclosure-body p,body .relic-detail p,body .market-note,body .battle-result-details p{font-size:13px;line-height:1.4;color:#cdd7df;text-align:left;white-space:normal}
+.item-switch,.weapon-metrics{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin:5px 0}
+.item-switch button{color:#cbd7e2;background:#303945;border-radius:9px;font-size:13px;font-weight:600}
+.weapon-metrics span{display:flex;align-items:center;justify-content:space-between;background:#171e25;color:#cbd5df;padding:6px 9px;font-size:13px;border-radius:7px}.weapon-metrics b{color:white;font-size:15px}
+.stat-tier{display:grid;grid-template-columns:minmax(72px,29%) minmax(0,1fr);align-items:start;gap:8px;padding:6px 3px;font-size:13px;line-height:1.32;border-bottom:1px solid #ffffff14;color:#dfe7ef}
+.stat-tier>b{color:var(--gear-gem);font-size:12px;overflow-wrap:anywhere}.stat-tier small{display:block;font-size:11px;font-weight:500;color:#b8c5cf;margin-top:2px}
+.stat-tier li+li{margin-top:4px}.stat-tier strong{font-weight:650;color:#ffdb90}.stat-tier[aria-current]{background:#30443f;border-radius:7px}.stat-tier[aria-current] small{color:#95ffdb}
+.next-tier{background:#191f27;padding:7px;border-radius:8px;margin:5px 0}.next-tier small{color:var(--gear-gem)}
+body .gear-detail-sheet .gear-mastery{display:grid;grid-template-columns:1fr 1fr;gap:3px 12px;margin:6px 0;padding:4px 2px;border:0;background:none;font-size:12px}
+.gear-detail-sheet .gear-mastery progress{grid-column:1/-1;grid-row:2;height:4px;margin:1px 0}.gear-detail-sheet .gear-mastery p{grid-column:1/-1;margin:0}
+.compare-live,.inscription-line{font-size:13px;color:#d9e3ed;padding:6px 2px;line-height:1.5}.compare-live h3{font-weight:600;color:white;margin-bottom:3px}.compare-live div{font-variant-numeric:tabular-nums}
+body .gear-detail-sheet .inv-actions{border:0;padding-top:6px}body .gear-detail-sheet .inv-actions button{font-size:14px;padding:6px}
+@media(max-width:365px){body .route-option-name{font-size:11px}body .inventory-tabs button{font-size:11px}body .inventory-tabs button>svg{display:none}}

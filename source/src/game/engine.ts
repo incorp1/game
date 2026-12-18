@@ -1,4 +1,4 @@
-import { arrival, paintCourt } from './court';
+import { arrival, paintCourt, guide }  from './court';
 import type { GearBonus } from './gear-catalog';
 import { ARROW_TUNING, ELEMENTS, ELEMENT_IDS, ELEMENT_BOOST, ELEMENT_CRIT_CHANCE, ELEMENT_CRIT_POWER, extraArrowPattern, type Element } from './run-arrows';
 import { CROSSBOW_CHARGE_TIME, inMeleeArea, meleeArea, type MeleeWeapon, type WeaponId } from './weapons';
@@ -22,6 +22,7 @@ function loadSprite(key: string, src: string) {
 
 function loadRoomSprites(spec: RoomSpec, hero: HeroBuild, weapon: string) {
 
+  loadSprite('court', './assets/ui/floors.webp');
   const baseSprite = heroBattleSprite(hero.id);
   const equippedSprite = heroBattleSprite(hero.id, weapon);
   loadSprite(hero.id, baseSprite);
@@ -340,6 +341,7 @@ export class Engine {
   private arenaLayer: HTMLCanvasElement | null = null;
   private arenaLayerBiome: Biome | null = null;
   private arenaFloor = 0;
+  private courtReady = false;
   private view = battleView(W, H);
   private lantern: HTMLCanvasElement | null = null;
   private impacts: { x: number; y: number; r: number; dir: number; half: number; arc: boolean; t: number; c: string }[] = [];
@@ -1858,8 +1860,9 @@ export class Engine {
   // ——— Отрисовка ———
   private getArenaLayer() {
     const floor = this.spec.horizon;
+    const ready = ok(SPR.court);
     const layer = this.arenaLayer ??= document.createElement('canvas');
-    if (layer.width === W && layer.height === H && this.arenaFloor === floor && this.arenaLayerBiome === this.biome) return layer;
+    if (layer.width === W && layer.height === H && this.courtReady === ready && this.arenaFloor === floor && this.arenaLayerBiome === this.biome) return layer;
     layer.width = W; layer.height = H;
     this.arenaFloor = floor; this.arenaLayerBiome = this.biome;
     this.view = battleView(W, H);
@@ -1872,7 +1875,13 @@ export class Engine {
     const stonePalette = BATTLE_STONE[this.biome] ?? BATTLE_STONE.salt;
     const left = view.x(0), right = view.x(W), top = view.y(0), bottom = view.y(H);
     g.save(); view.ground(g);
-    paintCourt(g, W, H, this.biome, floor);
+    this.courtReady = ready;
+    if (ready) {
+      const tile = (floor - 1) % 4;
+      g.drawImage(SPR.court, tile % 2 * 384, Math.floor(tile / 2) * 512, 384, 512, 0, 0, W, H);
+      g.fillStyle = this.biome === 'archive' ? '#0b1719a1' : this.biome === 'bronze' ? '#1a12129c' : '#0b111b96';
+      g.fillRect(0,0,W,H);
+    } else paintCourt(g, W, H, this.biome, floor);
     g.restore();
     // Борта стоят за границей коллизий, поэтому не закрывают героя и снаряды.
     g.fillStyle = stonePalette[0]; g.fillRect(left - 9, top - 23, right - left + 18, 23);
@@ -1974,6 +1983,12 @@ export class Engine {
         const start = z.kind === 'arc' ? z.dir - z.half : -Math.PI / 2;
         const sweep = z.kind === 'arc' ? z.half * 2 : Math.PI * 2;
         g.arc(x, y, r, start, start + sweep * progress); g.stroke();
+        g.save();
+        g.strokeStyle = z.echo ? '#e6afff' : '#ff8590';
+        g.lineWidth = 1.6; g.globalAlpha = .5 + progress*.5;
+        g.beginPath(); g.arc(x,y,Math.max(0,r*progress),start,start+sweep); g.stroke();
+        if(z.kind === 'arc') guide(g,x,y,z.dir,0,r,progress,'#ff767d');
+        g.restore();
       }
     }
     for (const f of this.impacts) {
@@ -2227,6 +2242,7 @@ export class Engine {
       g.beginPath(); g.arc(0, 0, radius, Math.PI / 2, Math.PI * 1.5);
       g.arc(end, 0, radius, -Math.PI / 2, Math.PI / 2); g.closePath(); g.fill(); g.stroke();
       g.restore();
+      guide(g,x,y,Math.atan2(e.fy,e.fx),r,end,1-e.t/(e.windup || 1),e.dash === -2 ? '#efa0ff' : '#ff7379');
       if (e.type === 'bull') { g.fillStyle = '#ffd2a0'; g.font = '700 11px Rubik'; g.textAlign = 'center'; g.fillText(e.dash === -2 ? 'ОБРАТНЫЙ РЫВОК' : 'РЫВОК', x, y - r - 9); }
     }
     if (e.st === 'sig' && e.type === 'bull' && e.dash === -1) {
@@ -2237,15 +2253,12 @@ export class Engine {
     if (e.st === 'sig' && (e.type === 'moth' || e.type === 'copper' || e.type === 'mother')) {
       const a = Math.atan2(e.fy, e.fx), charge = 1 - Math.max(0, e.t) / (e.windup ?? 1);
       const color = e.type === 'copper' ? '#ff9b62' : e.type === 'mother' ? '#f9ab82' : '#d1a0ed';
-      g.strokeStyle = color; g.lineWidth = 1 + charge * 1.5; g.globalAlpha = 0.55 + charge * 0.45;
-      g.beginPath();
-      const spread = e.type === 'mother' ? 0.5 : 0;
-      for (const dir of spread ? [a - spread, a, a + spread] : [a]) {
-        g.moveTo(x + Math.cos(dir) * (r + 7), y + Math.sin(dir) * (r + 7));
-        g.lineTo(x + Math.cos(dir) * (r + 17 + charge * 14), y + Math.sin(dir) * (r + 17 + charge * 14));
+      for (const offset of e.type === 'mother' ? [-.5,-.25,0,.25,.5] : [0]) {
+        const dir = a + offset;
+        const reach = 3.5;
+        const wall = firstWall(e.x,e.y,Math.cos(dir)*reach,Math.sin(dir)*reach,this.pillars,0);
+        guide(g,x,y,dir,r,reach*C*(wall?.t ?? 1),charge,color);
       }
-      g.stroke();
-      g.globalAlpha = 1;
     }
     if (e.st === 'sig' && e.type === 'binder' && e.link) {
       const a = this.enemies.find((o) => o.id === e.link);
