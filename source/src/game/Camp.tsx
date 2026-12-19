@@ -10,6 +10,7 @@ import { Gem as RelicGem } from 'lucide-react';
 import * as Popover from '@radix-ui/react-popover';
 import { KeeperChest } from './KeeperChest';
 import { claimKeeperItem } from './model';
+import { RelicShop } from './RelicShop';
 import { HeroShop } from './HeroShop';
 import HeroRoster from './HeroRoster';
 import { NoticeContext, NoticeMark } from './NoticeMark';
@@ -71,7 +72,7 @@ type Start = (training: boolean, resume?: boolean, horizon?: number) => void;
 export default function Camp({ profile, onStart }: { profile: Profile; onStart: Start }) {
   const [pwa, setPwa] = useState<PwaState>({ offline: false, update: false });
   useEffect(() => subscribePwa(setPwa), []);
-  const [shopPage, setShopPage] = useState<'chest' | 'equipment' | 'skins'>('equipment');
+  const [shopPage, setShopPage] = useState<'chest' | 'equipment' | 'relics' | 'skins'>('equipment');
   const [rewardItem, setRewardItem] = useState<string | null>(null);
   const [gearPreview] = useState(() => window.location.hash === '#gear-card');
   const [tab, setTab] = useState<Tab>(() => window.location.hash === '#heroes' ? 'hero' : window.location.hash === '#equipment-shop' ? 'shop' : window.location.hash === '#relics' ? 'relic' : gearPreview ? 'gear' : 'run');
@@ -197,12 +198,13 @@ export default function Camp({ profile, onStart }: { profile: Profile; onStart: 
         {tab === 'hero' && <HeroTab p={p} act={act} onShop={() => { setShopPage('chest'); openTab('shop'); }} />}
         {tab === 'shop' && <>
           <header className="market-header"><h1 className="font-display">Магазин</h1><span><Ico n="coin" /> {p.coins.toLocaleString('ru-RU')}</span></header>
-          <div className="market-switch" role="group" aria-label="Раздел магазина">
+          <div className="market-switch relic-market-tabs" role="group" aria-label="Раздел магазина">
             <button aria-pressed={shopPage === 'equipment'} onClick={() => setShopPage('equipment')}>Экипировка</button>
-            <button aria-pressed={shopPage === 'chest'} onClick={() => setShopPage('chest')}>Сундук героев</button>
-            <button aria-pressed={shopPage === 'skins'} onClick={() => setShopPage('skins')}>Облики стрел</button>
+            <button aria-pressed={shopPage === 'chest'} onClick={() => setShopPage('chest')}>Герои</button>
+            <button aria-pressed={shopPage === 'relics'} onClick={() => setShopPage('relics')}>Реликвии</button>
+            <button aria-pressed={shopPage === 'skins'} onClick={() => setShopPage('skins')}>Облики</button>
           </div>
-          {shopPage === 'equipment' ? <EquipmentShop p={p} act={act} onBag={(id) => { setRewardItem(id); openTab('gear'); }} /> : shopPage === 'chest' ? <HeroShop p={p} act={act} onHeroes={() => { openTab('hero'); }} /> : <SkinShop p={p} act={act} />}
+          {shopPage === 'relics' ? <RelicShop p={p} act={act} onCollection={() => openTab('relic')} /> : shopPage === 'equipment' ? <EquipmentShop p={p} act={act} onBag={(id) => { setRewardItem(id); openTab('gear'); }} /> : shopPage === 'chest' ? <HeroShop p={p} act={act} onHeroes={() => { openTab('hero'); }} /> : <SkinShop p={p} act={act} />}
         </>}
         {tab === 'bestiary' && <BestiaryTab p={p} onStart={onStart} />}
       </main>

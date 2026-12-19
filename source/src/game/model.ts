@@ -877,6 +877,11 @@ const pay = (p: Profile, c: Cost): Err => {
   return null;
 };
 
+import { purchaseRelicChest } from './relic-chest';
+export function openRelicChest(p: Profile) {
+  bindRng(p);
+  return purchaseRelicChest(p, rnd);
+}
 export function openHeroChest(p: Profile): { error: string } | { amount: number; id: HeroId } {
   if (p.coins < HERO_CHEST_PRICE) return { error: 'Не хватает монет' };
   bindRng(p);

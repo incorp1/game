@@ -1,0 +1,13 @@
+div.market-switch.relic-market-tabs {grid-template-columns:1.3fr .85fr 1.1fr .9fr}
+.market-switch.relic-market-tabs button {padding:0 1px;font-size:clamp(10px,3.1vw,12px)}
+.market-chest.relic-offer {background:radial-gradient(ellipse at top left,#433452,#1b2026 72%);border-color:#645172;gap:9px}
+.relic-offer .market-intro img,.relic-prize .market-lid {filter:hue-rotate(238deg) saturate(.85)}
+.relic-prize b {overflow-wrap:anywhere}
+.relic-odds {background:#181d24;border-radius:10px;padding:9px 11px;font-size:12px;color:#ebd4ae}
+.relic-odds h3 {font-weight:700;padding-bottom:6px}
+.relic-odds>div {display:grid;grid-template-columns:1.1fr 1.2fr .65fr;align-items:center;min-height:34px;border-top:1px solid #ffffff12;font-variant-numeric:tabular-nums}
+.relic-odds span {font-size:11px;color:#d7dbe2;text-align:center}
+.relic-odds b:last-child {text-align:right}
+.relic-odds summary {cursor:pointer;padding:12px 0 6px}
+.relic-odds p {margin:6px 0;color:#c9cdd4;line-height:1.45}
+@media(max-width:350px){div.market-switch.relic-market-tabs{grid-template-columns:1fr 1fr}.market-switch.relic-market-tabs button{font-size:12px}.relic-odds{font-size:11px;padding:8px}.relic-odds span{font-size:10px}}

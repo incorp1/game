@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const out = mkdtempSync(join(tmpdir(), 'kpm-heroes-'));
 const root = fileURLToPath(new URL('..', import.meta.url));
-let expedition, game, roster, relicModule, weapons, combatBalance, Engine, makeRoom, milestones, collectNotices, availableUpgradeCounts, perkOptions, missRate, evadeRate, PERKS, ENEMY_BASE_HP, runUpgradeBonuses, RUN_UPGRADES;
+let shopModule, expedition, game, roster, relicModule, weapons, combatBalance, Engine, makeRoom, milestones, collectNotices, availableUpgradeCounts, perkOptions, missRate, evadeRate, PERKS, ENEMY_BASE_HP, runUpgradeBonuses, RUN_UPGRADES;
 try {
   const result = spawnSync(process.execPath, ['node_modules/typescript/bin/tsc', 'src/game/model.ts', 'src/game/engine.ts', 'src/game/notices.ts', '--target', 'ES2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out], { cwd: root, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -17,6 +17,7 @@ try {
   weapons = (await import(join(out, 'weapons.js'))).default;
   ({ combatBalance } = (await import(join(out, 'difficulty.js'))).default);
   roster = (await import(join(out, 'heroes.js'))).default;
+  shopModule = (await import(join(out, "relic-chest.js"))).default;
   relicModule = (await import(join(out, 'relics.js'))).default;
   ({ Engine, makeRoom, perkOptions, missRate, evadeRate, PERKS, ENEMY_BASE_HP } = (await import(join(out, 'engine.js'))).default);
   ({ runUpgradeBonuses, RUN_UPGRADES } = (await import(join(out, 'run-upgrades.js'))).default);
@@ -2021,4 +2022,56 @@ test('Смотритель: новые правила до босса, стар�
 test('Сделка без лечения не переносит запрет в следующую комнату',()=>{
   const e=combatFixture();e.emitHud=()=>{};e.hero.hp=50;e.spec.bargain='silence';e.heal(.25);assert.equal(e.hero.hp,50);
   delete e.spec.bargain;e.heal(.25);assert.equal(e.hero.hp,80);
+});
+
+const {relicChestOdds,purchaseRelicChest}=shopModule;
+const {openRelicChest}=game;
+const {RELICS,RELIC_RARITIES}=relicModule;
+
+test('Этажи, веса, отказ без списания',()=>{
+ const p=newProfile();p.coins=300;
+ assert.ok(openRelicChest(p).error);assert.equal(p.coins,300);
+ for(const [floor,count] of [[3,1],[7,2],[13,3],[25,4]]){
+  p.maxHorizon=floor;
+  const rows=relicChestOdds(p).rows;
+  assert.equal(rows.filter(r=>r.chance>0).length,count);
+  assert.ok(Math.abs(rows.reduce((n,r)=>n+r.chance,0)-100)<1e-6);
+ }
+ assert.deepEqual(relicChestOdds(p).rows.map(r=>r.chance),[44,34,17,5]);
+ const {relic,amount}=openRelicChest(p);assert.equal(p.coins,0);assert.equal(p.relics[relic.id].shards,amount);
+ assert.ok(openRelicChest(p).error);assert.equal(p.coins,0);
+});
+
+test('Гарантия каждой ступени сохраняется и сбрасывается',()=>{
+ for(const [floor,limit,tier] of [[7,5,1],[13,10,2],[25,25,3]]){
+  const p=newProfile();p.coins=300*limit;p.maxHorizon=floor;
+  for(let i=1;i<limit;i++)assert.equal(purchaseRelicChest(p,()=>0).relic.tier,0);
+  const saved=importProfile(JSON.stringify(p));assert.ok(relicChestOdds(saved).forced);
+  assert.equal(purchaseRelicChest(saved,()=>0).relic.tier,tier);
+  assert.equal(saved.relicChestStreak.misses,0);
+ }
+});
+
+test('Завершённая коллекция, последняя порция, отсутствие переплаты сверх максимума',()=>{
+ const p=newProfile();p.coins=600;p.maxHorizon=25;
+ p.relics=Object.fromEntries(RELICS.map(r=>[r.id,{stars:RELIC_RARITIES[r.tier].stars,level:30,shards:0}]));
+ assert.ok(openRelicChest(p).error);assert.equal(p.coins,600);
+ const last=RELICS[0];p.relics[last.id].level=29;p.relics[last.id].shards=6;
+ assert.equal(openRelicChest(p).amount,1);assert.ok(openRelicChest(p).error);assert.equal(p.coins,300);
+});
+
+test('Распределение на 50 000 открытий с гарантией',()=>{
+ const p=newProfile();p.rng=725;p.maxHorizon=25;p.coins=15000000;
+ const counts=[0,0,0,0], sums=[0,0,0,0];let gap=0;
+ for(let i=0;i<50000;i++){
+  p.relics={};const {relic,amount}=openRelicChest(p);const t=relic.tier;
+  counts[t]++;sums[t]+=amount;gap=t===3?0:gap+1;assert.ok(gap<25);
+ }
+ const top=.05/(1-.95**25);
+ for(let i=0;i<4;i++){
+  const expected=i===3?top:[44,34,17][i]/95*(1-top);
+  assert.ok(Math.abs(counts[i]/50000-expected)<.01);
+  assert.ok(Math.abs(sums[i]/counts[i]-[15,12.5,10,20][i])<.45);
+ }
+ console.log('Частоты и средние порции',counts,sums.map((s,i)=>s/counts[i]));
 });

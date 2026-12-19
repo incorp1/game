@@ -45,6 +45,7 @@ export function relicTrial(p: RelicState, id: string, level: number) {
 }
 export type RelicDrop = { id: string; amount: number; complete?: boolean };
 export type RelicState = {
+  relicChestStreak?: { tier: number; misses: number };
   relics?: Record<string, RelicProgress>;
   maxHorizon: number;
   coins: number;
