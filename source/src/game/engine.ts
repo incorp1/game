@@ -1,4 +1,4 @@
-import { linksFor, type Bargain } from './expedition';
+import { keeperDamage, keeperPulse, linksFor, type Bargain } from './expedition';
 import { arrival, paintCourt, guide }  from './court';
 import type { GearBonus } from './gear-catalog';
 import { ARROW_TUNING, ELEMENTS, ELEMENT_IDS, ELEMENT_BOOST, ELEMENT_CRIT_CHANCE, ELEMENT_CRIT_POWER, extraArrowPattern, type Element } from './run-arrows';
@@ -33,7 +33,7 @@ function loadRoomSprites(spec: RoomSpec, hero: HeroBuild, weapon: string) {
   return SPR[equippedSprite];
 }
 const ok = (i?: HTMLImageElement) => !!i && i.complete && i.naturalWidth > 0;
-interface Pickup { x: number; y: number; vx: number; vy: number; art: { kind: 'gear'; base: string; q: number } | { kind: 'relic'; icon: number; color: string }; age: number; got?: boolean }
+interface Pickup { x: number; y: number; vx: number; vy: number; art: { kind: 'gear'; base: string; q: number } | { kind: 'relic'; icon: number; color: string; tier: number }; age: number; got?: boolean }
 
 export const COLS = 12, CELL = 30, W = COLS * CELL;
 /** Высота мира подстраивается под экран (16–26 клеток), ширина всегда 12. */
@@ -77,7 +77,7 @@ export function motherThreshold(route?: RunRoute) {
   return route === 'epic' ? .60 : route === 'heroic' ? .50 : .40;
 }
 export const ATTACK_NAMES: Record<string, string> = {
-  bellHammer: 'Удар молота Бронтара', junctionPulse: 'Обвал на развилке', epicMark: 'Разлом ауры',
+  bellHammer: 'Удар молота Бронтара', junctionPulse: 'Обвал', epicMark: 'Разлом ауры',
   contact: 'Касание врага', bossContact: 'Касание босса',
   salt: 'Кирка Солевика', moth: 'Чернильная капля', watcher: 'Рывок Щитоносца', root: 'Корень из-под пола',
   chime: 'Волна Камертона', motherFan: 'Пепельный веер Морвейны', motherRoot: 'Корни Морвейны', leafTrap: 'Лист-ловушка', bullFeint: 'Ложный рывок Варкана', bullCharge: 'Рывок Варкана', bullStomp: 'Топот Варкана', bullBack: 'Обратный рывок Варкана', echo: 'Эхо элиты', copper: 'Рикошет Медника', bellToll: 'Звон Бронтара',
@@ -113,7 +113,7 @@ export interface RoomSpec {
   challenge?: true;
   challengeVersion?: 2;
   kind: 'fight' | 'elite' | 'boss'; node: number; horizon: number;
-  plan?: 'classic' | 'alternate'; bargain?: Bargain;
+  plan?: 'classic' | 'alternate'; bargain?: Bargain; extendedDeal?: boolean;
   staged?: boolean; waves: { role?: Specialty; type: EType; mod?: 'echo' | 'sealed'; x?: number; y?: number }[][]; pillars: Rect[]; route?: RunRoute; seed?: number; name?: string;
 }
 
@@ -417,7 +417,7 @@ export class Engine {
     }
     if (id === 'hide') { this.hero.max += 24; this.hero.hp = Math.min(this.hero.max, this.hero.hp + 24); }
   }
-  private recovery(amount: number) { return this.spec?.bargain === 'silence' ? 0 : amount * (1 + relicFraction(this.stats?.relic, 'heal')); }
+  private recovery(amount: number) { return this.spec?.bargain === 'silence' && (!this.spec.extendedDeal || !this.cleared) ? 0 : amount * (1 + relicFraction(this.stats?.relic, 'heal')); }
   heal(frac: number) { this.hero.hp = Math.min(this.hero.max, this.hero.hp + Math.round(this.recovery(this.hero.max * frac))); this.emitHud(); }
   private schedulePotion(random: () => number) {
     this.potionRandom = random;
@@ -494,7 +494,8 @@ export class Engine {
     this.landedCrit = this.lostHealth = false;
     this.vestReadyAt = 0;
     this.armorPulseAt = .25;
-    this.roomClock = 0; this.inspireUntil = 0; this.schedulePotion(rng(((spec.seed ?? 1) ^ 0x81a56e39) >>> 0)); this.junctionClock = 0; this.pulseClock = 4;
+    this.roomClock = 0; this.inspireUntil = 0; this.schedulePotion(rng(((spec.seed ?? 1) ^ 0x81a56e39) >>> 0)); this.junctionClock = 0; this.pulseClock = spec.extendedDeal && spec.bargain === 'collapse' ? keeperPulse.interval : 4;
+    if (spec.extendedDeal && spec.bargain === 'silence') this.potionRegen = [];
     this.inkTrail = []; this.waveIdx = 0; this.kills = 0; this.cleared = false; this.clearT = 0;
     this.biome = biomeOf(spec.horizon); this.drops = []; this.delayed = []; this.laws = lawsOf(spec.horizon); this.zaps = []; this.parts = []; this.safe = null;
     Object.assign(this.hero, { x: 6, y: ROWS - 1.8, vx: 0, vy: 0, still: 0, cd: 0, shield: 0, run: 0, target: -1 });
@@ -770,8 +771,9 @@ export class Engine {
       return false;
     });
     if (this.spec?.bargain === 'collapse' && this.roomClock >= this.pulseClock && !this.cleared) {
-      this.pulseClock += 4;
-      this.hazards.push({ kind:'circle',x:h.x,y:h.y,r:1.45,t:1.4,dir:0,half:0,dmg:18,src:'junctionPulse' });
+      const pulse = this.spec.extendedDeal ? keeperPulse : { interval: 4, radius: 1.45, warning: 1.4, damage: 18 };
+      this.pulseClock += pulse.interval;
+      this.hazards.push({ kind:'circle', x:h.x, y:h.y, r:pulse.radius, t:pulse.warning, dir:0, half:0, dmg:pulse.damage, src:'junctionPulse' });
     }
     this.updateEnemies(dt);
     this.updateArrows(dt);
@@ -825,7 +827,7 @@ export class Engine {
       this.addFx(this.hero.x, this.hero.y - 1.3, 'Вторая волна', '#ffd2a0');
     }
     if (!this.enemies.some((e) => e.st !== 'spawn')) return;
-    if ((this.pulseClock -= dt) > 0) return;
+    if (this.spec.bargain === 'collapse' || (this.pulseClock -= dt) > 0) return;
     this.pulseClock = this.waveIdx > 1 ? 3.2 : 4.5;
     this.hazards.push({ kind: 'circle', x: this.hero.x, y: this.hero.y, r: 1.7, dir: 0, half: 0, t: 1.15, dmg: 25, src: 'junctionPulse' });
   }
@@ -1397,7 +1399,7 @@ export class Engine {
     if (!drop) return;
     const icons: Pickup['art'][] = (drop.gear ?? []).map(({ base, q }) => ({ kind: 'gear', base, q }));
     const relic = drop.relic && RELIC_BY_ID.get(drop.relic.id);
-    if (relic) icons.push({ kind: 'relic', icon: relic.icon, color: RELIC_RARITIES[relic.tier].color });
+    if (relic) icons.push({ kind: 'relic', tier: relic.tier, icon: relic.icon, color: RELIC_RARITIES[relic.tier].color });
     icons.forEach((art, index) => {
       const offset = index - (icons.length - 1) / 2;
       const x = Math.max(.55, Math.min(COLS - .55, e.x + offset * .8));
@@ -1455,7 +1457,7 @@ export class Engine {
       this.addFx(h.x, h.y - .8, 'Уворот', '#8fe1cc');
       return;
     }
-    let d = raw * (this.spec.bargain === 'peril' ? 1.25 : 1) * dmgMulH(this.spec.horizon) * (this.spec.challengeVersion === 2 && src !== 'junctionPulse' ? 1.3 : 1);
+    let d = raw * keeperDamage(this.spec.bargain, this.spec.extendedDeal) * dmgMulH(this.spec.horizon) * (this.spec.challengeVersion === 2 && src !== 'junctionPulse' ? 1.3 : 1);
     const relic = this.stats.relic;
     const projectile = src === 'copper' || src === 'moth' || src === 'motherFan' || src === 'ribbon' || (src === 'echo' && (attacker?.type === 'moth' || attacker?.type === 'copper'));
     const contact = src === 'contact' || src === 'bossContact';
@@ -2334,12 +2336,32 @@ export class Engine {
       g.save(); view.upright(g, x, y);
       const Y = -10 + Math.sin(p.age * 7) * 1.5;
       const art = p.art;
-      g.shadowColor = art.kind === 'gear' ? Q_COLORS[art.q] ?? Q_COLORS[0] : art.color;
-      g.shadowBlur = 5;
+      const color = art.kind === 'gear' ? Q_COLORS[art.q] ?? Q_COLORS[0] : art.color;
+      const rank = art.kind === 'gear' ? Math.min(5, art.q) : [1, 3, 4, 5][art.tier];
+      const size = 17 + 2 * rank;
+      const radius = size / 2 + 3;
+      const pulse = .5 + .5 * Math.sin(p.age * 6);
+      if (rank >= 2) {
+        g.fillStyle = color;
+        g.globalAlpha = .16 + .04 * rank + .08 * pulse;
+        g.beginPath(); g.arc(0, Y, radius + rank + pulse * 2, 0, Math.PI * 2); g.fill();
+        if (rank >= 3) {
+          g.beginPath(); g.moveTo(-4, Y); g.lineTo(-7, Y - 9 * rank);
+          g.lineTo(7, Y - 9 * rank); g.lineTo(4, Y); g.fill();
+        }
+        g.globalAlpha = 1;
+      }
+      g.fillStyle = '#111723'; g.strokeStyle = color; g.lineWidth = 1.2 + rank * .48;
+      g.beginPath(); g.arc(0, Y, radius, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.fillStyle = color;
+      for (let i = 0; i < rank; i++) {
+        const dx = (i - (rank - 1) / 2) * 5;
+        g.fillRect(dx - 1.75, Y + radius + 2, 3.5, 3);
+      }
       if (art.kind === 'gear') {
         const image = SPR[`loot:${art.base}`];
         if (ok(image)) {
-          const scale = 20 / Math.max(image.naturalWidth, image.naturalHeight);
+          const scale = size / Math.max(image.naturalWidth, image.naturalHeight);
           const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
           g.drawImage(image, -w / 2, Y - h / 2, w, h);
         }
@@ -2347,7 +2369,7 @@ export class Engine {
         const atlas = SPR['loot:relics'];
         if (ok(atlas)) {
           const tile = atlas.naturalWidth / 10;
-          g.drawImage(atlas, (art.icon % 10) * tile, Math.floor(art.icon / 10) * tile, tile, tile, -10, Y - 10, 20, 20);
+          g.drawImage(atlas, (art.icon % 10) * tile, Math.floor(art.icon / 10) * tile, tile, tile, -size / 2, Y - size / 2, size, size);
         }
       }
       g.restore();

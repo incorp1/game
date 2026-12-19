@@ -113,7 +113,7 @@ function recordRouteClear(p: Profile, route: RunRoute, depth: number) {
   }
 }
 import { bargainFor, type Bargain } from './expedition';
-export interface RunSave { bargain?: Bargain; openingOptions?: string[]; battleStats?: HeroStats; heroRevived?: boolean; combatSeconds?: number; gearBases?: string[]; angelUsed?: boolean; weaponProgress?: { swordHits: number; painCrit: number }; combatVersion?: 2; pending?: PendingRoom[]; inv?: number; hero?: HeroBuild; heroFocus?: HeroId; junction?: 'elite' | 'rest'; route?: RunRoute; seed?: number; h: number; node: number; cleared: boolean; perks: string[]; hp: number; max: number; flask?: number; potionRegen?: { left: number; rate: number }[]; roll: Roll | null; total: Reward }
+export interface RunSave { keeperVersion?: 2; bargain?: Bargain; openingOptions?: string[]; battleStats?: HeroStats; heroRevived?: boolean; combatSeconds?: number; gearBases?: string[]; angelUsed?: boolean; weaponProgress?: { swordHits: number; painCrit: number }; combatVersion?: 2; pending?: PendingRoom[]; inv?: number; hero?: HeroBuild; heroFocus?: HeroId; junction?: 'elite' | 'rest'; route?: RunRoute; seed?: number; h: number; node: number; cleared: boolean; perks: string[]; hp: number; max: number; flask?: number; potionRegen?: { left: number; rate: number }[]; roll: Roll | null; total: Reward }
 
 import { grantRelicDrop, normalizeRelics, relicBonuses, relicFraction, rollRelicDrop, type RelicBonuses, type RelicDrop, type RelicState } from './relics';
 

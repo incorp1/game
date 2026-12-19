@@ -9,10 +9,17 @@ export const combinations = [
 export const linksFor = (taken: Set<string>, id: string) => combinations.filter(({pair:[a,b]}) =>
   (a === id && taken.has(b)) || (b === id && taken.has(a)));
 
+export const keeperOfferRoom = 4;
+export function activeBargain(deal: Bargain | undefined, node: number, extended: boolean) {
+  return (extended ? node > keeperOfferRoom && node <= 9 : node === 8) ? deal : undefined;
+}
+export const keeperDamage = (deal?: Bargain, extended = false) =>
+  deal === 'peril' ? (extended ? 1.35 : 1.25) : extended && deal === 'silence' ? 1.15 : 1;
+export const keeperPulse = { interval: 3.4, warning: 1.25, radius: 1.65, damage: 25 };
 export const bargains = {
-  silence: { name:'Печать тишины', risk:'В комнате 8 нет лечения. Щиты и воскрешение работают.', reward:'Один из трёх редких предметов на выбор' },
-  peril: { name:'Хрупкое золото', risk:'В комнате 8 входящий урон выше на 25%.', reward:'120 дополнительных монет' },
-  collapse: { name:'Гул глубин', risk:'В комнате 8 каждые 4 с обвал метит твою позицию. Выйди из круга за 1,4 с.', reward:'Один из трёх предметов. Один из них эпический' },
+  silence: { name:'Печать тишины', risk:'С комнаты 5 до конца боя с боссом: в бою нет лечения, входящий урон +15%. На привале и между боями лечение работает.', legacyRisk:'В комнате 8 нет лечения. Щиты и воскрешение работают.', reward:'Один из трёх редких предметов на выбор' },
+  peril: { name:'Хрупкое золото', risk:'С комнаты 5 до конца боя с боссом: весь входящий урон +35%.', legacyRisk:'В комнате 8 входящий урон выше на 25%.', reward:'120 дополнительных монет' },
+  collapse: { name:'Гул глубин', risk:'С комнаты 5 до конца боя с боссом: каждые 3,4 с обвал метит твою позицию. На выход — 1,25 с. На развилке обвалы не дублируются.', legacyRisk:'В комнате 8 каждые 4 с обвал метит твою позицию. Выйди из круга за 1,4 с.', reward:'Один из трёх предметов. Один из них эпический' },
 } as const;
 export type Bargain = keyof typeof bargains;
 export function bargainFor(seed: number, floor: number): Bargain | undefined {

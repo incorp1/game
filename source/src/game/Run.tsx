@@ -5,8 +5,8 @@ import { Award, Check, Crown, GitFork, BookOpen, Gem, Pause, Skull, Sparkles, Sw
 import * as Popover from '@radix-ui/react-popover';
 import { RelicIcon } from './RelicVault';
 import { KeeperChest, Rune } from './KeeperChest';
-import { bargainFor, bargains, combinations, linksFor, type Bargain } from './expedition';
-import { claimKeeperItem } from './model';
+import { activeBargain, keeperOfferRoom, bargainFor, bargains, combinations, linksFor, type Bargain } from './expedition';
+import { itemQualityRank, claimKeeperItem } from './model';
 import { RELIC_BY_ID, RELIC_RARITIES, relicFraction } from './relics';
 import { ELEMENT, HEROES, heroBuild, heroEffect, heroFocus, readHeroBuild } from './heroes';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -43,7 +43,9 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
   const thumb = useRef<HTMLDivElement>(null);
   const pointer = useRef<{ id: number; x: number; y: number; active: boolean } | null>(null);
   const [roomName, setRoomName] = useState('');
-  const accepted = useRef(resume?.bargain);
+  const accepted = useRef(training ? undefined : resume?.bargain);
+  const extended = !resume?.bargain || resume.keeperVersion === 2;
+  const activeDeal = activeBargain(accepted.current, node, extended);
   const junction = useRef(resume?.junction);
   const nodeRef = useRef(node);
   const taken = useRef(new Set<string>(resume?.perks.filter((id) => PERKS.some((perk) => perk.id === id)) ?? []));
@@ -79,12 +81,13 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
   /** Снимок на границе комнаты: приёмы, здоровье и предопределённый дроп. */
   const snap = (n: number, cleared: boolean, openingOptions?: string[]) => {
     if (training) return; const e = eng.current!;
-    p.run = { bargain: accepted.current, openingOptions, battleStats, heroRevived: e.heroRevived, combatSeconds: combatSeconds.current, gearBases, heroFocus: focus, combatVersion: legacyCombat ? undefined : 2, hero: build, h: horizon, route, seed, junction: junction.current, pending: pending.current, inv: e.hero.inv, angelUsed: e.angelUsed, weaponProgress: e.weaponProgress, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, potionRegen: e.potionRegen.map((effect) => ({ ...effect })), roll: cleared || (n === 6 && junction.current !== 'elite') ? null : roll.current, total: resume?.total ?? emptyReward() };
+    p.run = { keeperVersion: extended ? 2 : undefined, bargain: accepted.current, openingOptions, battleStats, heroRevived: e.heroRevived, combatSeconds: combatSeconds.current, gearBases, heroFocus: focus, combatVersion: legacyCombat ? undefined : 2, hero: build, h: horizon, route, seed, junction: junction.current, pending: pending.current, inv: e.hero.inv, angelUsed: e.angelUsed, weaponProgress: e.weaponProgress, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, potionRegen: e.potionRegen.map((effect) => ({ ...effect })), roll: cleared || (n === 6 && junction.current !== 'elite') ? null : roll.current, total: resume?.total ?? emptyReward() };
     saveProfile(p);
   };
   const startRoom = (spec: RoomSpec, saved?: Roll | null) => {
-    if (spec.node === 8 && accepted.current) spec.bargain = accepted.current;
-    setRoomName(spec.bargain ? bargains[spec.bargain].name : spec.name ?? '');
+    spec.bargain = activeBargain(accepted.current, spec.node, extended);
+    spec.extendedDeal = !!spec.bargain && extended;
+    setRoomName(spec.bargain && spec.kind !== 'boss' ? bargains[spec.bargain].name : spec.name ?? '');
     const kills = spec.waves.reduce((n, w) => n + w.length, 0);
     roll.current = training ? null : saved ?? rollRoom(p, spec.kind, kills, spec.node, biome, spec.challenge, horizon, route, battleStats.relic);
     snap(spec.node, false);
@@ -112,7 +115,7 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
   };
   const nextOverlay = (n: number) => {
     const deal = bargainFor(seed,horizon);
-    if (n === 7 && deal && !training && !p.keeperChest?.length) { setOv({ k:'bargain', deal }); return; }
+    if (n === keeperOfferRoom && deal && !training && !p.keeperChest?.length) { setOv({ k:'bargain', deal }); return; }
     if ([2, 3, 5, 6].includes(n) && perkOptions(taken.current, seed).length) offer(n);
     else advance(n);
   };
@@ -304,7 +307,7 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
         <div className={`absolute inset-0 z-20 flex items-center justify-center ${ov.k === 'perk' ? 'perk-overlay' : 'bg-black/80 p-2'}`} style={{ touchAction: 'pan-y' }}>
           <div className={`w-full max-h-full overflow-y-auto text-[#e8edf3] ${ov.k === 'perk' ? 'perk-panel' : ov.k === 'end' && ov.win && !training ? 'battle-result' : 'max-w-[360px] rounded-lg border border-[#363b41] bg-[#191e24] p-2.5'}`}>
             {ov.k === 'pause' && (<>
-              {accepted.current && node===8 && <p className="text-sm text-amber-200">{bargains[accepted.current].risk}</p>}
+              {activeDeal && <p className="text-sm text-amber-200">{extended ? bargains[activeDeal].risk : bargains[activeDeal].legacyRisk}</p>}
               {combinations.map((combo,i)=>combo.pair.every(id=>taken.current.has(id)) && <div className="active-link" key={combo.id}><Rune index={51+i}/><span><b>{combo.name}</b> · {combo.effect}</span></div>)}
               <h2 className="font-display text-xl">Пауза</h2>
               <div className="mt-2 rounded border border-[#363b41] p-2 text-xs text-[#c1c6cc]"><div className="game-info-row"><b style={{ color: hero.color }}>{hero.name} · ранг {build.rank}</b><GameTip label="Эффект героя">{heroEffect(build)}</GameTip></div></div>
@@ -323,8 +326,8 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
               <h2 className="font-display">{bargains[ov.deal].name}</h2>
               <p className="terms">{bargains[ov.deal].risk}</p>
               <p className="prize">За победу над боссом<br/><b>{bargains[ov.deal].reward}</b></p>
-              <button className="btn-primary" onClick={()=>{accepted.current=ov.deal; showRoom(8);}}>Принять сделку</button>
-              <button className="btn-sec" onClick={()=>{accepted.current=undefined; showRoom(8);}}>Дальше без сделки</button>
+              <button className="btn-primary" onClick={()=>{accepted.current=ov.deal; advance(keeperOfferRoom);}}>Принять сделку</button>
+              <button className="btn-sec" onClick={()=>{accepted.current=undefined; advance(keeperOfferRoom);}}>Дальше без сделки</button>
             </section>}
             {ov.k === 'junction' && (<>
               <div className="text-xs font-semibold uppercase tracking-wider text-[#a0a5ab]">Комната 6 из 9</div>
@@ -428,27 +431,29 @@ function BattleLoot({ r, heroName }: { r: Reward; heroName: string }) {
     const list = complete ? found : shards;
     list.set(id, (list.get(id) ?? 0) + (complete ? 1 : amount));
   }
-  const loot: { key: string; label: string; value: number; art: React.ReactNode; note?: string }[] = [
+  const loot: { key: string; label: string; value: number; art: React.ReactNode; note?: string; tier?: string; color?: string; rank?: number }[] = [
     { key: 'coins', label: 'Монеты', value: r.coins, art: <LootArt icon="coin" /> },
     { key: 'xp', label: 'Опыт игрока', value: r.xp, art: <Award size={20} color="#b6db93" /> },
-    ...r.items.map((item) => ({ key: `item-${item.id}`, label: itemName(item), note: Q_NAMES[item.q], value: 1,
+    ...r.items.map((item) => ({ key: `item-${item.id}`, label: itemName(item), note: Q_NAMES[item.q], tier: Q_NAMES[item.q], color: Q_COLORS[item.q], rank: itemQualityRank(item), value: 1,
       art: <span className="battle-loot-frame" style={{ borderColor: Q_COLORS[item.q] }}><LootArt base={item.base} /></span> })),
     ...[...shards, ...found].flatMap(([id, value], i) => {
       const relic = RELIC_BY_ID.get(id);
       if (!relic) return [];
       const whole = i >= shards.size;
-      return [{ key: `relic-${i}-${id}`, label: relic.name, value, note: whole ? 'Целая реликвия' : 'Осколки реликвии',
+      return [{ key: `relic-${i}-${id}`, label: relic.name, value, tier: RELIC_RARITIES[relic.tier].name, color: RELIC_RARITIES[relic.tier].color, rank: [1,3,5,8][relic.tier],
+        note: (whole ? 'Целая реликвия' : 'Осколки реликвии') + ' · ' + RELIC_RARITIES[relic.tier].name,
         art: <span className="battle-loot-frame" style={{ borderColor: RELIC_RARITIES[relic.tier].color }}><RelicIcon relic={relic} size={22} />{!whole && <i aria-hidden="true">◇</i>}</span> }];
     }),
     { key: 'hero-xp', label: 'Мастерство героя', note: heroName, value: r.heroXp ?? 0, art: <Trophy size={19} color="#e9c377" /> },
     { key: 'hero-shards', label: 'Осколки героя', note: r.shardHero ? HEROES[r.shardHero].name : undefined, value: r.heroShards ?? 0, art: <Gem size={19} color="#8fd5d2" /> },
   ].filter(({ value }) => value > 0);
+  loot.sort((a, b) => (b.rank ?? -1) - (a.rank ?? -1));
   return <section className="battle-reward" aria-labelledby="battle-reward-title">
     <h3 id="battle-reward-title">Добыча</h3>
-    {loot.length ? <ul className="battle-reward-grid">{loot.map(({ key, label, value, art, note }) => <li key={key}>
+    {loot.length ? <ul className="battle-reward-grid">{loot.map(({ key, label, value, art, note, tier, color }) => <li key={key}>
       <Popover.Root>
-        <Popover.Trigger className="battle-reward-tile" type="button" aria-label={`${label}${note ? `, ${note}` : ''}: +${value}`}>
-          {art}<b>+{value.toLocaleString('ru-RU')}</b>
+        <Popover.Trigger className="battle-reward-tile" data-ranked={tier ? 'yes' : undefined} style={color ? { '--loot': color } as React.CSSProperties : undefined} type="button" aria-label={`${label}${note ? `, ${note}` : ''}: +${value}`}>
+          {art}<b>+{value.toLocaleString('ru-RU')}</b>{tier && <small>{tier}</small>}
         </Popover.Trigger>
         <Popover.Portal><Popover.Content className="battle-reward-tip" aria-label={label} sideOffset={5} collisionPadding={10} onOpenAutoFocus={(event) => event.preventDefault()}>
           <strong>{label} · +{value.toLocaleString('ru-RU')}</strong>{note && <p>{note}</p>}

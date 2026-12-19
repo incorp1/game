@@ -1034,7 +1034,7 @@ test('При выпадении добычи в бою создаются ико
   assert.deepEqual(eng.fx, []);
   assert.deepEqual(eng.drops.map(({ art }) => art), [
     { kind: 'gear', base: 'bow', q: 2 }, { kind: 'gear', base: 'bear_ring', q: 1 },
-    { kind: 'relic', icon: relic.icon, color: RELIC_RARITIES[relic.tier].color },
+    { kind: 'relic', tier: relic.tier, icon: relic.icon, color: RELIC_RARITIES[relic.tier].color },
   ]);
   assert.equal(new Set(eng.drops.map(({ x }) => x)).size, 3);
   eng.dropQueue = [{ coins: 2, xp: 3 }]; eng.spawnDrops(mob);
@@ -1997,6 +1997,25 @@ test('Подбор связок не ломает редкость и сохра
     }
     assert.ok(hits>65,`${a} → ${b}: ${hits}`);
   }
+});
+
+test('Смотритель: новые правила до босса, старые только в восьмой комнате',()=>{
+  const {activeBargain,keeperOfferRoom,keeperDamage}=expedition;
+  assert.equal(keeperOfferRoom,4);
+  for (const deal of Object.keys(expedition.bargains)) {
+    for(let node=1; node<=9; node++) {
+      assert.equal(activeBargain(deal,node,true),node>=5 ? deal : undefined);
+      assert.equal(activeBargain(deal,node,false),node===8 ? deal : undefined);
+    }
+  }
+  assert.equal(keeperDamage('peril',true),1.35);
+  assert.equal(keeperDamage('peril',false),1.25);
+  assert.equal(keeperDamage('silence',true),1.15);
+  assert.equal(keeperDamage(undefined,true),1);
+  const e=combatFixture(); e.emitHud=()=>{}; e.hero.hp=50;
+  Object.assign(e.spec,{bargain:'silence',extendedDeal:true});
+  e.cleared=false;e.heal(.25);assert.equal(e.hero.hp,50);
+  e.cleared=true;e.heal(.25);assert.equal(e.hero.hp,80);
 });
 
 test('Сделка без лечения не переносит запрет в следующую комнату',()=>{
