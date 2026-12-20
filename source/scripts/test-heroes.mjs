@@ -1909,24 +1909,49 @@ test('Поздние этажи усиливают рядовых врагов �
 });
 
 // Без основного попадания жилет не атакует, даже если цель рядом.
+for (const [base, epic, mythic, cooldown, splash] of [
+  ['golden_chestplate', 18, 18, 1.5, 2], ['void_robe', 18, 24, 2, 0], ['shadow_robe', 26, 36, 3, 1],
+]) {
+  test(base + ': только попадание, порог, радиус, предел целей и откат', () => {
+    for (const [q, amount] of [[2, 0], [3, epic], [9, epic], [10, mythic]]) {
+      const target = { x: 1, y: 0, hp: 500 };
+      const hits = [];
+      const eng = Object.assign(Object.create(Engine.prototype), {
+        hero: {x: 0, y: 0}, roomClock: 30, armorReadyAt: 0, stats: {gearRanks: {[base]: q}},
+        enemies: [target, ...[9, 2, 2, 2, 2].map(x => ({...target, x}))],
+        los: () => true, attackPower: () => 100, damageEnemy: (e, n) => hits.push([e.x, n]),
+      });
+      assert.equal(eng.armorPulse, undefined);
+      if (base === 'golden_chestplate') eng.armorStrike({...target, x: 4});
+      assert.deepEqual(hits, []);
+      eng.armorStrike(target);
+      eng.roomClock += cooldown - .01;
+      eng.armorStrike(target);
+      assert.deepEqual(hits, amount ? [[1, amount], ...Array(splash).fill([2, amount / 2])] : []);
+      eng.roomClock = 30 + cooldown;
+      eng.armorStrike(target);
+      assert.equal(hits.length, amount ? 2 * (1 + splash) : 0);
+    }
+  });
+}
 for (const [rank, expected] of [[2, 0], [3, 25], [9, 25], [10, 35]]) {
   const target = { x: 1, y: 0, hp: 500 };
   let damage = 0;
   const eng = Object.assign(Object.create(Engine.prototype), {
-    hero: { x: 0, y: 0 }, enemies: [target], zaps: [], roomClock: 0, vestReadyAt: 0,
+    hero: { x: 0, y: 0 }, enemies: [target], zaps: [], roomClock: 0, armorReadyAt: 0,
     stats: { gearRanks: { vest_of_dexterity: rank } },
     attackPower: () => 100, gearBonus: () => 0, damageEnemy: (_, n) => { damage += n; },
   });
-  eng.armorPulse();
+  assert.equal(eng.armorPulse, undefined);
   assert.equal(damage, 0);
-  eng.vestStrike(target);
+  eng.armorStrike(target);
   eng.roomClock = 1.99;
-  eng.vestStrike(target);
+  eng.armorStrike(target);
   assert.equal(damage, expected);
   eng.roomClock = 2;
-  eng.vestStrike({ ...target, x: 5 });
+  eng.armorStrike({ ...target, x: 5 });
   assert.equal(damage, expected);
-  eng.vestStrike(target);
+  eng.armorStrike(target);
   assert.equal(damage, expected * 2);
 }
 

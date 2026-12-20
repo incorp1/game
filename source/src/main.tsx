@@ -3,6 +3,7 @@ import App from './App.tsx';
 import './index.css';
 import './game/graphite.css';
 import './game/refinement.css';
+import './game/reading.css';
 import './touch';
 import { loadRuntimeConfig } from './lib/config.ts';
 

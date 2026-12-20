@@ -325,8 +325,8 @@ export class Engine {
   private heartsTaken = 0;
   private landedCrit = false;
   private lostHealth = false;
-  private vestReadyAt = 0;
-  private armorPulseAt = 0;
+  private armorReadyAt = 0;
+  private counterWindowUntil = 0;
   private potionAt = Infinity;
   private potionRandom = Math.random;
   private potion: { x: number; y: number; left: number } | null = null;
@@ -492,8 +492,8 @@ export class Engine {
     Object.assign(this.arsenal, { heavySwings: 0, shots: 0, charge: 0, stacks: 0, stackUntil: 0, hasteUntil: 0, powerUntil: 0, hurtUntil: 0, guardUntil: 0, chain: 0, chainUntil: 0, shotStacks: 0, swordReady: false });
     this.heartsTaken = 0;
     this.landedCrit = this.lostHealth = false;
-    this.vestReadyAt = 0;
-    this.armorPulseAt = .25;
+    this.armorReadyAt = 0;
+    this.counterWindowUntil = 0;
     this.roomClock = 0; this.inspireUntil = 0; this.schedulePotion(rng(((spec.seed ?? 1) ^ 0x81a56e39) >>> 0)); this.junctionClock = 0; this.pulseClock = spec.extendedDeal && spec.bargain === 'collapse' ? keeperPulse.interval : 4;
     if (spec.extendedDeal && spec.bargain === 'silence') this.potionRegen = [];
     this.inkTrail = []; this.waveIdx = 0; this.kills = 0; this.cleared = false; this.clearT = 0;
@@ -795,7 +795,6 @@ export class Engine {
 
     if (!this.cleared) {
       this.roomClock += dt;
-      if (this.roomClock >= this.armorPulseAt) this.armorPulse();
     }
     retain(this.meleeFx, (fx) => (fx.life -= dt) > 0);
     this.updatePotion(dt);
@@ -1144,7 +1143,10 @@ export class Engine {
         this.los(e.x,e.y,a.origin.x,a.origin.y) && this.comboReady('storm',1.5)) {
       this.zap(e,a.origin,this.attackPower() * .35,'#75ecff');
     }
-    if (primary && e.hp > 0 && dmg > 0) this.vestStrike(e);
+    if (primary && dmg > 0) {
+      this.counterWindowUntil = this.roomClock + 2;
+      if (e.hp > 0) this.armorStrike(e);
+    }
     if (e.hp <= 0 && primary) {
       if (w === 'demon' && r >= 1 && a.melee && this.hero.hp < this.hero.max * .45) this.heal(.035);
       if (execute && r >= 5) state.hasteUntil = now + 2;
@@ -1312,29 +1314,33 @@ export class Engine {
   }
 
   private vestStrike(e: Enemy) {
-    if (this.roomClock < this.vestReadyAt) return;
+    if (this.roomClock < this.armorReadyAt) return;
     const rank = this.gearRank('vest_of_dexterity');
     if (rank < 3 || dist(this.hero.x, this.hero.y, e.x, e.y) >= 4) return;
-    this.vestReadyAt = this.roomClock + 2;
+    this.armorReadyAt = this.roomClock + 2;
     const damage = this.attackPower() * (rank >= 9 ? .35 : .25) * (1 + relicFraction(this.stats?.relic, 'skill')) * (1 + Math.min(.6, this.gearBonus('boltArrow') + this.gearBonus('magic')));
     this.zaps.push({ x1: this.hero.x, y1: this.hero.y, x2: e.x, y2: e.y, t: .25, color: '#99ddff' });
     this.damageEnemy(e, damage, false, '#99ddff');
   }
 
-  private armorPulse() {
+  private armorStrike(target: Enemy) {
+    if (this.roomClock < this.armorReadyAt) return;
+    if (this.gearRank('vest_of_dexterity') >= 3) return this.vestStrike(target);
     const gold = this.gearRank('golden_chestplate');
     const poison = this.gearRank('void_robe');
     const dark = this.gearRank('shadow_robe');
-    if (Math.max(gold, poison, dark) < 3) { this.armorPulseAt = Infinity; return; }
-    this.armorPulseAt = this.roomClock + (gold >= 3 ? .25 : dark >= 3 ? 2 : 1);
+    if (Math.max(gold, poison, dark) < 3) return;
+    const close = dist(this.hero.x, this.hero.y, target.x, target.y) <= 2.5;
+    if (gold >= 3 && !close) return;
     const element = gold >= 3 ? 'ember' : poison >= 3 ? 'poisonArrow' : 'darkArrow';
-    const fraction = gold >= 3 ? .15 : poison >= 3 ? (poison >= 9 ? .56 : .4) : (dark >= 9 ? 1.65 : 1.35);
-    const amount = this.attackPower() * fraction * (1 + relicFraction(this.stats?.relic, 'skill')) * (1 + Math.min(.6, this.gearBonus(element) + this.gearBonus('magic')));
-    for (const enemy of this.enemies) {
-      if (enemy.st === 'spawn' || enemy.hp <= 0) continue;
-      const distance = dist(this.hero.x, this.hero.y, enemy.x, enemy.y);
-      if (poison >= 3 || distance <= 2.5) this.damageEnemy(enemy, amount);
-    }
+    const fraction = gold >= 3 ? .18 : poison >= 3 ? (poison >= 9 ? .24 : .18) : (dark >= 9 ? .36 : .26);
+    const color = gold >= 3 ? '#ffab64' : poison >= 3 ? '#bfe78e' : '#cb9cf7';
+    const power = this.attackPower() * fraction * (1 + relicFraction(this.stats?.relic, 'skill')) *
+      (1 + Math.min(.6, this.gearBonus(element) + this.gearBonus('magic')));
+    this.armorReadyAt = this.roomClock + (gold >= 3 ? 1.5 : poison >= 3 ? 2 : 3);
+    const nearby = gold >= 3 ? this.elementTargets(target, 1.5, 2) : dark >= 3 ? this.elementTargets(target, 2, 1) : [];
+    this.damageEnemy(target, power, false, color);
+    for (const foe of nearby) if (foe.hp > 0) this.damageEnemy(foe, power * .5, false, color);
   }
 
   private damageEnemy(e: Enemy, dmg: number, crit = false, color?: string) {
@@ -1511,11 +1517,13 @@ export class Engine {
     if (d > 0 && attacker && attacker.hp > 0) {
       if (this.gearRank('phantom_cloak') >= 3 && this.roomClock >= this.phantomUntil) {
         this.phantomUntil = this.roomClock + 2;
-        if (h.hp > 0 && attacker.hp > 0) this.damageEnemy(attacker, this.attackPower() * (this.gearRank('phantom_cloak') >= 9 ? 2.8 : 2));
+        if (h.hp > 0 && this.roomClock < this.counterWindowUntil) {
+          this.damageEnemy(attacker, this.attackPower() * (this.gearRank('phantom_cloak') >= 9 ? .5 : .35));
+        }
         attacker.frostUntil = this.roomClock + (isBoss(attacker.type) ? .45 : .65);
       }
       const counter = this.gearRank('counterattack_charm');
-      if (h.hp > 0 && attacker.hp > 0 && counter >= 0 && Math.random() < (counter >= 10 ? .31 : .16)) this.damageEnemy(attacker, this.attackPower() * .35 * (counter >= 7 && isBoss(attacker.type) ? 2.2 : 1));
+      if (h.hp > 0 && attacker.hp > 0 && counter >= 3 && this.roomClock < this.counterWindowUntil && Math.random() < (counter >= 10 ? .31 : .16)) this.damageEnemy(attacker, this.attackPower() * .35 * (counter >= 7 && isBoss(attacker.type) ? 2.2 : 1));
     }
     if (h.hp <= 0 && this.ability?.revive()) { h.hp = Math.ceil(h.max * .30); h.inv = 2; }
     if (h.hp <= 0 && !this.angelUsed && this.gearRank('angel_locket') >= 0) {

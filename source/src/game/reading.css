@@ -1,0 +1,34 @@
+html { -webkit-text-size-adjust: 100%; }
+body { font-size: 15px; line-height: 1.3; }
+body .font-display { line-height: 1.14; }
+body h2.font-display { font-size: 20px; }
+body h3.font-display, body .inv-sheet h3 { font-size: 16px; line-height: 1.2; }
+body .text-sm { font-size: 14px; line-height: 1.3; }
+body .text-xs { font-size: 12px; line-height: 1.25; }
+body :is(.gear-detail-desc,.hero-stage-skill p,.hr-disclosure-body p,.relic-detail p,.market-note,.battle-result-details p,.compare-live,.inscription-line) {
+  font-size: 14px; line-height: 1.29;
+}
+body .gear-detail-ribbon h2 { font-size: 18px; line-height: 1.16; overflow-wrap: anywhere; }
+body .gear-detail-grade { font-size: 12px; line-height: 1.2; }
+body .stat-tier { padding-block: 5px; font-size: 13px; line-height: 1.28; }
+body .stat-tier li + li { margin-top: 3px; }
+body .stat-tier strong { font-weight: 700; font-variant-numeric: tabular-nums; }
+body .gear-detail-sheet .gear-mastery {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 4px 8px; margin: 5px 0; font-variant-numeric: tabular-nums;
+}
+.gear-detail-sheet .gear-mastery-heading { gap: 3px; align-items: baseline; }
+.gear-detail-sheet .gear-mastery-heading b { font-size: 13px; }
+.gear-detail-sheet .gear-mastery p:not([role]) { grid-column: 1; align-self: center; font-size: 13px; }
+.gear-detail-sheet .gear-mastery .btn-primary {
+  grid-column: 2; grid-row: 3; margin: 0; min-height: 44px;
+  display: flex; align-items: center; justify-content: center; gap: 4px;
+  padding: 4px; font-size: 13px; font-weight: 700; border-radius: 8px;
+}
+.gear-detail-sheet .gear-mastery .btn-primary:disabled { background: #39434f; color: #c9d3de; opacity: 1; }
+.gear-detail-sheet .gear-mastery p[role] { color: #c5cfd9; line-height: 1.22; }
+@media (max-width: 359px) {
+  body .gear-detail-ribbon h2 { font-size: 16px; }
+  .gear-detail-sheet .gear-mastery .btn-primary { grid-column: 1/-1; grid-row: auto; }
+  .gear-detail-sheet .gear-mastery p:not([role]) { grid-column: 1/-1; }
+}

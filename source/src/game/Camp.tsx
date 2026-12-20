@@ -474,7 +474,7 @@ function GearCardBody({ it, p, act }: { it: Item; p: Profile; act: Act }) {
         {it.alt && <button className="gear-inscription" aria-pressed={(it.ins??0)===i} onClick={()=>act(()=>setInscription(p,it.id,i),'')}>{(it.ins??0)===i?'Активна':'Выбрать'}</button>}
       </div>)}
       {upcoming && next !== undefined && <div className="stat-tier next-tier" style={gemStyle(next)}><b>Далее<small>{Q_NAMES[next]}</small></b><ul>{upcoming.effects.map(text=><li key={text}><StatText text={text === 'Нет новых гарантированных эффектов.' ? 'Без нового эффекта' : text}/></li>)}</ul></div>}
-      <GearMastery p={p} item={it} />
+      <GearMastery p={p} item={it} act={act} />
     </>}
   </>;
 }
