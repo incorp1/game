@@ -2,7 +2,7 @@ import { keeperDamage, keeperPulse, linksFor, type Bargain } from './expedition'
 import { arrival, paintCourt, guide }  from './court';
 import type { GearBonus } from './gear-catalog';
 import { ARROW_TUNING, ELEMENTS, ELEMENT_IDS, ELEMENT_BOOST, ELEMENT_CRIT_CHANCE, ELEMENT_CRIT_POWER, extraArrowPattern, type Element } from './run-arrows';
-import { weaponRank, CROSSBOW_CHARGE_TIME, inMeleeArea, meleeArea, type MeleeWeapon, type WeaponId } from './weapons';
+import { weaponRank, addCrossbowCharge, crossbowMultiplier, CROSSBOW_CHARGE_TIME, inMeleeArea, meleeArea, type MeleeWeapon, type WeaponId } from './weapons';
 import { drawBuffs, drawMelee, MELEE_DURATION, PROJECTILES, type MeleeFx } from './combat-art';
 import { combatBalance, type RunRoute } from './difficulty';
 import { HeroAbility, HEROES, HERO_IDS, heroBattleSprite, STARTER, type HeroBuild } from './heroes';
@@ -734,7 +734,7 @@ export class Engine {
       const walked = dist(ox, oy, h.x, h.y);
       if (walked > 1e-6) h.target = -1;
       this.ability.walk(walked);
-      if (this.stats.weapon === 'crossbow' && walked > 1e-6) this.arsenal.charge = Math.min(CROSSBOW_CHARGE_TIME, this.arsenal.charge + dt);
+      if (this.stats.weapon === 'crossbow' && walked > 1e-6) this.arsenal.charge = addCrossbowCharge(this.arsenal.charge, dt);
       h.run += walked; h.still = 0; h.aim = Math.atan2(ty, tx);
     } else {
       if (h.still === 0 && h.run >= 2 && this.perks.has('sole') && h.soleCd <= 0) { const wing = this.perks.has('swift'); this.giveShield(wing ? 12 : 8, wing ? 2 : 1, 'sole');
@@ -908,9 +908,9 @@ export class Engine {
     const run = this.runBonuses();
     const criticalCap = run.critAura ? .65 : run.crit > 0 || extraCrit > 0 || r === 14 && w === 'bow' ? .45 : .30;
     const crit = Math.random() < Math.min(criticalCap, st.crit + extraCrit + run.crit + (this.perks.has('eye') ? .1 : 0));
-    if (w === 'crossbow' && crit && r >= 5 && Math.random() < .65) a.charge = Math.min(CROSSBOW_CHARGE_TIME, a.charge + .30);
+    if (w === 'crossbow' && crit && r >= 5 && Math.random() < .65) a.charge = addCrossbowCharge(a.charge, .15);
     if (w === 'demon' && melee) a.guardUntil = rank + .23;
-    const damageMul = chargedShot ? (r >= 13 ? 2.35 : r >= 7 ? 2.16 : 2)
+    const damageMul = chargedShot ? crossbowMultiplier(r)
       : w === 'sword' && melee ? (twoHand ? 1.95 : 1.80) / 1.5 : melee ? (secondPunch ? 2.30 : 1.85) / (w === 's-0-0' ? 1.75 : 1.5)
       : w === 'scythe' && r >= 7 ? 1 + Math.max(0, 1 - distance / 5) * (r >= 13 ? .27 : .18) : 1;
     const invincible = this.gearRank('invincible_bracelet');
@@ -964,7 +964,13 @@ export class Engine {
       }
     } else if (this.perks.has('split')) {
       const px = -Math.sin(ang) * 0.2, py = Math.cos(ang) * 0.2;
-      const extra = mk(ang, 0.65); main.x += px; main.y += py; extra.x -= px; extra.y -= py; extra.ranged = 1;
+      const extra = mk(ang, 0.65);
+      if (chargedShot) {
+        extra.chargedShot = false;
+        extra.dmg /= damageMul;
+        if (r >= 2) extra.pierce--;
+      }
+      main.x += px; main.y += py; extra.x -= px; extra.y -= py; extra.ranged = 1;
       this.arrows.push(main, extra);
     } else this.arrows.push(main);
     const extraShot = (angle: number, damage: number, homing = false): Arrow => ({

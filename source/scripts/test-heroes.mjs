@@ -1599,7 +1599,7 @@ test('Оружейный каталог: восемь баз, исходные �
   assert.equal(weaponPower('ss-weapon', 8), 1.15);
   assert.equal(weaponPower('ss-weapon', 10), 1.30);
   assert.equal(weaponPower('ss-weapon', 12), 1.30 * 1.12);
-  assert.deepEqual(ordinary.map((id) => WEAPONS[id].atk), [1, 1.55, .8, 1, 1.2, 1.45, 1.5, 1.5]);
+  assert.deepEqual(ordinary.map((id) => WEAPONS[id].atk), [1, 1.45, .8, 1, 1.2, 1.45, 1.5, 1.5]);
   assert.deepEqual(ordinary.map((id) => WEAPONS[id].rate), [1, .75, 1.5, 1.15, .95, .85, .67, .75]);
   for (const id of ordinary) {
     const p = newProfile();
@@ -1648,8 +1648,28 @@ test('Оружейный каталог: восемь баз, исходные �
   assert.equal(game.nextItemQuality({ base: 'bow', named: 'trophy', q: 4 }), 5);
 });
 
+test('Сила бури: накопление и предел урона при чередовании движения и выстрелов', () => {
+  const { addCrossbowCharge, crossbowMultiplier, CROSSBOW_CHARGE_TIME, WEAPONS } = weapons;
+  assert.equal(addCrossbowCharge(1.54, .15), 1.55);
+  assert.equal(addCrossbowCharge(0, .85), .85);
+  for (const [rank, multiplier] of [[0,1.36],[6,1.36],[7,1.42],[12,1.42],[13,1.48],[14,1.48]]) {
+    assert.equal(crossbowMultiplier(rank), multiplier);
+    for (const [movement, expected] of [[0,0],[.4,30],[.88,60],[1.55,120]]) {
+      let charge = 0, hits = 0;
+      for (let shot = 0; shot < 120; shot++) {
+        charge = addCrossbowCharge(charge, movement);
+        if (charge >= CROSSBOW_CHARGE_TIME) { hits++; charge = 0; }
+      }
+      assert.equal(hits, expected);
+      const {atk, rate} = WEAPONS.crossbow;
+      const relative = atk * .75 * (1 + (multiplier - 1) * hits / 120) / Math.max(.75 / rate, movement + .12);
+      assert.ok(relative < 1.36);
+    }
+  }
+});
+
 test('Арбалет расходует заряд, посох наводится, копьё и меч меняют поведение с редкостью', () => {
-  function fire(weapon, weaponRank = 0, still = 0) {
+  function fire(weapon, weaponRank = 0, still = 0, split = false) {
     const t = { ...enemy('salt', 7.8, 6), id: 1, hp: 50, max: 50 };
     const { eng } = arena(t, 6, 6);
     eng.hero.still = still; eng.hero.hp = eng.hero.max = 100;
@@ -1657,12 +1677,16 @@ test('Арбалет расходует заряд, посох наводитс�
     const hits = [];
     eng.hitEnemy = (_enemy, hit) => hits.push(hit);
     eng.fire(t);
+    if (split) { eng.perks.add('split'); eng.perks.add('pierce'); }
     if (weapon === 'crossbow') eng.arsenal.charge = weapons.CROSSBOW_CHARGE_TIME;
     eng.fire(t); eng.fire(t);
     return [...eng.arrows, ...hits];
   }
   const bolts = fire('crossbow', 2);
-  assert.deepEqual(bolts.map((a) => [a.dmg, a.pierce]), [[30, 0], [60, 1], [30, 0]]);
+  assert.deepEqual(bolts.map(a => [a.dmg.toFixed(1), a.pierce]), [['30.0', 0], ['40.8', 1], ['30.0', 0]]);
+  const [main, secondary] = fire('crossbow', 2, 0, true).slice(1, 3);
+  assert.deepEqual([main.chargedShot, secondary.chargedShot, main.pierce, secondary.pierce], [true, false, 2, 1]);
+  assert.ok(Math.abs(secondary.dmg - 19.5) < 1e-6);
   assert.ok(fire('staff').every((a) => a.homing));
   assert.ok(fire('spear').every((a) => a.passesCover));
   assert.ok(fire('spear', 5).every((a) => a.bounce === 2 && a.passesCover));
