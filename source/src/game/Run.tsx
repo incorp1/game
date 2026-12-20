@@ -10,7 +10,7 @@ import { itemQualityRank, claimKeeperItem } from './model';
 import { RELIC_BY_ID, RELIC_RARITIES, relicFraction } from './relics';
 import { ELEMENT, HEROES, heroBuild, heroEffect, heroFocus, readHeroBuild } from './heroes';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Engine, H, W, motherThreshold, stickPower, COLS, setRows, PERKS, PERK_RARITY, ATTACK_NAMES, LESSONS, resonanceText, journeyRoom, makeRoom, NODE_KINDS, perkOptions, type Hud, type RoomSpec } from './engine';
+import { Engine, H, W, motherThreshold, stickPower, COLS, setRows, PERKS, PERK_RARITY, ATTACK_NAMES, LESSONS, STYLE, STYLE_ORDER, ROWS, resonanceText, journeyRoom, makeRoom, NODE_KINDS, perkOptions, type Hud, type RoomSpec } from './engine';
 import { sfx, unlockAudio } from './sfx';
 import { rollRoom, finishFloor, biomeOf, BIOMES, lawsOf, LAWS, type Roll, heroStats, equippedGearBases, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward, type RunSave, type PendingRoom, routeUnlocked, floorLoot } from './model';
 import { skinOf, ENGRAVINGS } from './model';
@@ -73,6 +73,9 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
     return (Math.random() * 2 ** 32) >>> 0;
   });
   const plan = training ? p.practicePlan?.[horizon] : attempt ? (attempt % 2 ? 'alternate' : 'classic') : undefined;
+  const tactics = resume ? resume.tactics : 1;
+  const style = useRef(resume?.style && STYLE_ORDER.includes(resume.style) ? resume.style : undefined);
+  const chooseStyle = tactics && node===3 && !style.current;
   const trial = useRef(resume?.trial);
   const hasTrial = !!attempt && horizon > 1 && (attempt + horizon) % 3 !== 0;
   const [learnedMove,setLearnedMove] = useState(!!p.learnedMove);
@@ -88,17 +91,19 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
   useLayoutEffect(() => {
     const area = arena.current!;
     // Размер игрового мира фиксируется на весь поход. При изменении окна меняется только масштаб.
-    setRows(COLS * area.clientHeight / Math.max(1, area.clientWidth));
+    const ratio = COLS * area.clientHeight / Math.max(1, area.clientWidth);
+    setRows(Number.isFinite(resume?.arenaRows) ? resume!.arenaRows! : Math.min(19,ratio));
     cv.current!.width = W;
     cv.current!.height = H;
   }, []);
   /** Снимок на границе комнаты: приёмы, здоровье и предопределённый дроп. */
   const snap = (n: number, cleared: boolean, openingOptions?: string[]) => {
     if (training) return; const e = eng.current!;
-    p.run = { journey:attempt, trial:trial.current, damage:{...e.dmgBy}, keeperVersion: extended ? 2 : undefined, bargain: accepted.current, openingOptions, battleStats, heroRevived: e.heroRevived, combatSeconds: combatSeconds.current, gearBases, heroFocus: focus, combatVersion: legacyCombat ? undefined : 2, hero: build, h: horizon, route, seed, junction: junction.current, pending: pending.current, inv: e.hero.inv, angelUsed: e.angelUsed, weaponProgress: e.weaponProgress, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, potionRegen: e.potionRegen.map((effect) => ({ ...effect })), roll: cleared || (n === 6 && junction.current !== 'elite') ? null : roll.current, total: resume?.total ?? emptyReward() };
+    p.run = { tactics, style:style.current, arenaRows:ROWS, journey:attempt, trial:trial.current, damage:{...e.dmgBy}, keeperVersion: extended ? 2 : undefined, bargain: accepted.current, openingOptions, battleStats, heroRevived: e.heroRevived, combatSeconds: combatSeconds.current, gearBases, heroFocus: focus, combatVersion: legacyCombat ? undefined : 2, hero: build, h: horizon, route, seed, junction: junction.current, pending: pending.current, inv: e.hero.inv, angelUsed: e.angelUsed, weaponProgress: e.weaponProgress, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, potionRegen: e.potionRegen.map((effect) => ({ ...effect })), roll: cleared || (n === 6 && junction.current !== 'elite') ? null : roll.current, total: resume?.total ?? emptyReward() };
     saveProfile(p);
   };
   const startRoom = (spec: RoomSpec, saved?: Roll | null) => {
+    spec.style = style.current;
     spec.victories = pending.current.length;
     if (spec.node === 9 && trial.current) {
       spec.empowered = trial.current;
@@ -116,7 +121,7 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
 
   const offer = (n: number, saved?: string[]) => {
     const restored = saved?.flatMap(id => PERKS.filter(perk => perk.id === id));
-    const opts = restored?.length ? restored : perkOptions(taken.current, (seed + n * 268582165) >>> 0, n, ELEMENT[hero.kind], eyeBonus());
+    const opts = restored?.length ? restored : perkOptions(taken.current, (seed + n * 268582165) >>> 0, n, hero.kind === 'elements' ? 'random' : ELEMENT[hero.kind], eyeBonus());
     if (n === 6 && junction.current === 'rest' && p.run && !restored?.length) {
       p.run.restCards = opts.map(o=>o.id); saveProfile(p);
     }
@@ -208,11 +213,12 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
       if (!training && battleStats.training?.glory) { e.heal(0); offer(0); }
       else startRoom(room(training ? 9 : 1));
     }
-    const interrupt = () => { e.resetPointer(); setOv(o => o.k === 'none' ? {k:'pause'} : o); };
+    const interrupt = () => { pointer.current = null; if (stickUi.current) stickUi.current.hidden = true; e.resetPointer(); setOv(o => o.k === 'none' ? {k:'pause'} : o); };
     const vis = () => { if (document.hidden) interrupt(); };
     window.addEventListener('blur',interrupt);
+    window.addEventListener('pagehide',interrupt);
     document.addEventListener('visibilitychange', vis);
-    return () => { window.removeEventListener('blur',interrupt); e.destroy(); document.removeEventListener('visibilitychange', vis); };
+    return () => { window.removeEventListener('pagehide',interrupt); window.removeEventListener('blur',interrupt); e.destroy(); document.removeEventListener('visibilitychange', vis); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -342,10 +348,11 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
               {activeDeal && <p className="text-sm text-amber-200">{extended ? bargains[activeDeal].risk : bargains[activeDeal].legacyRisk}</p>}
               {combinations.map((combo,i)=>combo.pair.every(id=>taken.current.has(id)) && <div className="active-link" key={combo.id}><Rune index={51+i}/><span><b>{combo.name}</b> · {combo.effect}</span></div>)}
               <h2 className="font-display text-xl">Пауза</h2>
+              {style.current && <p className="mt-2 text-xs text-amber-200"><b>{STYLE[style.current].name}</b> · {STYLE[style.current].desc}</p>}
               <details className="learned-perks"><summary className="py-2">Усиления ({taken.current.size})</summary>
                 {PERKS.filter(o=>taken.current.has(o.id)).map(o=><p key={o.id}><b>{o.name}</b> · {o.desc}{trial.current===o.id && node===9 && ' · Резонанс: ' + resonanceText[o.role]}</p>)}
               </details>
-              <div className="mt-2 rounded border border-[#363b41] p-2 text-xs text-[#c1c6cc]"><div className="game-info-row"><b style={{ color: hero.color }}>{hero.name} · ранг {build.rank}</b><GameTip label="Эффект героя">{heroEffect(build)}</GameTip></div></div>
+              <div className="mt-2 rounded border border-[#363b41] p-2 text-xs text-[#c1c6cc]"><div className="game-info-row"><b style={{ color: hero.color }}>{hero.name} · ранг {build.rank}</b><GameTip label="Эффект героя">{heroEffect(build)}{battleStats.weapon==='needler' && ' Пила: урон навыков за каждое 3-е или 4-е попадание −20%.'}</GameTip></div></div>
               {confirmExit ? <>
                 <p className="mt-3 text-sm text-amber-200">Завершить поход? Прогресс этажа и вся его добыча будут потеряны.</p>
                 <button className="btn-primary mt-2 w-full" onClick={() => setConfirmExit(false)}>Остаться</button>
@@ -392,13 +399,14 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
               <button className="btn-sec mt-2 w-full" disabled={!perkOptions(taken.current, seed).length} onClick={restPerk}>✦ Ещё одно умение</button>
             </>)}
             {ov.k === 'perk' && <section aria-labelledby="perk-heading">
-              <header className="perk-banner"><Sparkles size={18} aria-hidden="true" /><h2 id="perk-heading" className="font-display">{ov.opening ? 'Слава · первое умение' : 'Усиление забега'}</h2><Sparkles size={18} aria-hidden="true" /></header>
-              <p className="perk-instruction">Выбери усиление до конца похода</p>
+              <header className="perk-banner"><Sparkles size={18} aria-hidden="true" /><h2 id="perk-heading" className="font-display">{ov.opening ? 'Слава · первое умение' : chooseStyle ? 'Стиль боя' : 'Усиление забега'}</h2><Sparkles size={18} aria-hidden="true" /></header>
+              <p className="perk-instruction">{chooseStyle ? 'Карта и её стиль действуют до конца похода' : 'Выбери усиление до конца похода'}</p>
               <div className="perk-cards" style={{ gridTemplateColumns: `repeat(${ov.opts.length || 1}, minmax(0, 1fr))` }}>
-                {ov.opts.map((o) => { const rarity = PERK_RARITY[o.rarity]; const combo=linksFor(taken.current,o.id)[0];
+                {ov.opts.map((o,i) => { const tactic = chooseStyle ? STYLE_ORDER[i] : undefined; const rarity = PERK_RARITY[o.rarity]; const combo=linksFor(taken.current,o.id)[0];
                   const partner = combinations.find(c=>c.pair.some(id=>id===o.id))?.pair.find(id=>id!==o.id); return (
                   <button key={o.id} className="perk-card" data-rarity={o.rarity} onClick={() => {
-                    if (combo && p.sound) sfx('link');
+                    if (tactic) style.current = tactic;
+                    if ((tactic || combo) && p.sound) sfx('link');
                     taken.current.add(o.id); eng.current!.addPerk(o.id); if (ov.opening) showRoom(1);
                     else {
                       if ((battleStats.training?.inspire ?? 0)) eng.current!.heal(.005*(battleStats.training?.inspire ?? 0));
@@ -407,7 +415,7 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
                   }}>
                     <small>{rarity.name}</small><b>{o.name}</b>
                     <Rune index={artIndex(o.id)}/>
-                    <span className="perk-card-desc">{o.id === 'eye' ? 'Крит +' + +(100*eyeBonus()).toFixed(1) + ' п. п. сейчас' : o.desc}{combo ? <span className="resonance"><b>{combo.name}</b>{combo.effect}</span> : partner && <small className="block">Связка: {perkName(partner)}</small>}{elementHint(o.id) && <small className="block text-amber-200">{elementHint(o.id)}</small>}</span>
+                    <span className="perk-card-desc">{tactic && <span className="fight-style"><strong>{STYLE[tactic].name}</strong> · {STYLE[tactic].desc}</span>}{o.id === 'eye' ? 'Крит +' + +(100*eyeBonus()).toFixed(1) + ' п. п. сейчас' : o.desc}{combo ? <span className="resonance"><b>{combo.name}</b>{combo.effect}</span> : partner && <small className="block">Связка: {perkName(partner)}</small>}{elementHint(o.id) && <small className="block text-amber-200">{elementHint(o.id)}</small>}</span>
                   </button>
                 ); })}
               </div>

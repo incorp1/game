@@ -46,3 +46,7 @@
   .perk-panel .perk-card-desc{font-size:13px;padding:0;line-height:1.25}
   .perk-panel .perk-card-desc small{font-size:11px;margin-top:2px}
 }
+
+.fight-style{display:block;margin-bottom:5px;padding-bottom:4px;border-bottom:1px solid #ffffff30;color:#ffe0a5;font-size:12px;line-height:1.28}
+.fight-style strong{color:#fff0c6}
+.battle-canvas{object-fit:contain;object-position:center}

@@ -7,7 +7,7 @@ import { drawBuffs, drawMelee, MELEE_DURATION, PROJECTILES, type MeleeFx } from 
 import { combatBalance, type RunRoute } from './difficulty';
 import { HeroAbility, HEROES, HERO_IDS, heroBattleSprite, STARTER, type HeroBuild } from './heroes';
 // Боевой движок: один 2D-холст, мир 12×16 клеток, фиксированный шаг 1/30 с.
-import { dmgMulH, hpMul, BIOMES, biomeOf, lawsOf, Q_COLORS, type HeroStats, type DropVis, type Biome, type Law } from './model';
+import { type FightStyle, dodgeValue, guardValue, dmgMulH, hpMul, BIOMES, biomeOf, lawsOf, Q_COLORS, type HeroStats, type DropVis, type Biome, type Law } from './model';
 import { sfx } from './sfx';
 import { RELIC_BY_ID, RELIC_RARITIES, relicFraction } from './relics';
 
@@ -116,7 +116,7 @@ export interface RoomSpec {
   kind: 'fight' | 'elite' | 'boss'; node: number; horizon: number;
   plan?: 'classic' | 'alternate'; bargain?: Bargain; extendedDeal?: boolean;
   scenario?: 'vein'|'siege'|'ambush'|'intercept'|'shatter'|'duel'|'trial';
-  victories?: number; empowered?: string; staged?: boolean; waves: { role?: Specialty; type: EType; mod?: 'echo' | 'sealed'; x?: number; y?: number }[][]; pillars: Rect[]; route?: RunRoute; seed?: number; name?: string;
+  style?: FightStyle; victories?: number; empowered?: string; staged?: boolean; waves: { role?: Specialty; type: EType; mod?: 'echo' | 'sealed'; x?: number; y?: number }[][]; pillars: Rect[]; route?: RunRoute; seed?: number; name?: string;
 }
 
 interface Enemy extends RenderPosition {
@@ -150,6 +150,12 @@ export const PERK_RARITY = {
 };
 type PerkRole = 'attack' | 'defense' | 'utility';
 type Perk = { id: string; name: string; desc: string; rarity: keyof typeof PERK_RARITY; role: PerkRole; icon: number; glyph?: string; tint?: string; art?: string };
+export const STYLE = {
+  dash: {name:'Наскок с разбега',desc:'После 2 клеток бега первый залп наносит на 40% больше урона.'},
+  focus: {name:'Твёрдая стойка',desc:'После 1 с покоя атака +24%, пока не двинешься.'},
+  guard: {name:'Ответный щит',desc:'Каждый 5-й залп даёт щит на 6% здоровья на 3 с. Откат 5 с.'},
+} as const;
+export const STYLE_ORDER:FightStyle[] = ['dash','focus','guard'];
 const BASIC_PERK_BONUS = 0.05;
 export const PERKS: Perk[] = [
   { id: 'force', name: 'Сила', desc: `+${BASIC_PERK_BONUS * 100}% к атаке.`, rarity: 'common', role: 'attack', icon: 0 },
@@ -326,6 +332,9 @@ export class Engine {
   private nova: { x: number; y: number; t: number; c: string }[] = []; private enemies: Enemy[] = []; private arrows: Arrow[] = []; private shots: Shot[] = []; private hazards: Hazard[] = []; private fx: Fx[] = [];
   veinTaken = false;
   private vein: Point | null = null;
+  private styleShots = 0;
+  private styleReady = 0;
+  private stopDistance = 0;
   private resonance?: PerkRole;
   private nextShooter = 0;
   private laneEntered = false;
@@ -506,6 +515,7 @@ export class Engine {
     this.charged = this.walking = this.enraged = false;
     this.tempoReady = false; this.tempoCd = 0;
     Object.assign(this.arsenal, { heavySwings: 0, shots: 0, charge: 0, stacks: 0, stackUntil: 0, hasteUntil: 0, powerUntil: 0, hurtUntil: 0, guardUntil: 0, chain: 0, chainUntil: 0, shotStacks: 0, swordReady: false });
+    this.styleShots = this.styleReady = this.stopDistance = this.hero.shotN = 0;
     this.resonance = spec.empowered && this.perks.has(spec.empowered) ? PERKS.find(p=>p.id===spec.empowered)?.role : undefined;
     this.veinTaken = this.laneEntered = false; this.nextShooter = 0;
     this.vein = spec.scenario === 'vein' ? {x:1.4,y:7} : null;
@@ -756,12 +766,12 @@ export class Engine {
       if (walked > 1e-6) { h.target = -1; this.walking = this.walkedOnce = true; }
       this.ability.walk(walked);
       if (this.stats.weapon === 'crossbow' && walked > 1e-6) this.arsenal.charge = addCrossbowCharge(this.arsenal.charge, dt);
-      h.run += walked; h.still = 0; h.aim = Math.atan2(ty, tx);
+      this.stopDistance = 0; h.run += walked; h.still = 0; h.aim = Math.atan2(ty, tx);
     } else {
       if (h.still === 0 && h.run >= 2 && this.perks.has('sole') && h.soleCd <= 0) { const wing = this.perks.has('swift'); this.giveShield(wing ? 12 : 8, wing ? 2 : 1, 'sole');
         if (wing) this.nova.push({x:h.x,y:h.y,c:'#70efd9',t:.32}); h.soleCd = 4; }
       if (h.still === 0 && h.run >= 2 && this.perks.has('tempo') && this.tempoCd <= 0) this.tempoReady = true;
-      if (h.still === 0 && h.run >= 2 && (this.tempoReady || this.perks.has('sole') && h.soleCd === 4) && this.stats.weapon !== 'bow') h.run = 0;
+      if (h.still === 0) { this.stopDistance = h.run; h.run = 0; }
       h.vx = h.vy = 0; h.still += dt; if (h.still > 0.2) h.run = 0;
     }
 
@@ -784,7 +794,7 @@ export class Engine {
     this.closeTarget = close && candidate && this.los(h.x, h.y, candidate.x, candidate.y) && dist(h.x, h.y, candidate.x, candidate.y) <= meleeArea(w, w === 'sword' && h.still >= .9).reach ? candidate : null;
     this.aimReady = this.releaseT > 0;
     if (h.still >= (this.stats.weapon === 'staff' ? (this.stats.weaponRank ?? 0) >= 13 ? .036 : (this.stats.weaponRank ?? 0) >= 7 ? .06 : .12 : .12) && h.cd <= 0 && target) {
-      this.fire(target); h.run = 0; this.aimReady = true;
+      this.fire(target); this.aimReady = true;
       if (this.walkedOnce && this.onFirstStopShot) { this.onFirstStopShot(); this.onFirstStopShot = undefined; }
       if (this.sound) sfx('shot'); h.cd = this.stats.period / (this.resonance === 'utility' ? 1.2 : 1) / (this.ability.rate?.(h.hp/h.max) ?? 1) / (this.gearRank('invincible_bracelet') >= 14 && this.roomClock < 3.5 ? 1.21 : 1) * (this.gearRank('quickshot_bracelet') >= 0 && this.roomClock < (this.gearRank('quickshot_bracelet') >= 7 ? 3.5 : 1.5) ? .8 : 1) * (this.perks.has('string') ? 0.88 : 1) / ((this.perks.has('quick') ? 1.03 : 1) * this.weaponRate());
     }
@@ -794,7 +804,7 @@ export class Engine {
       if (!this.cleared) this.arrows.push(shot.arrow);
       return false;
     });
-    if (this.spec?.bargain === 'collapse' && this.roomClock >= this.pulseClock && !this.cleared && !this.crowded()) {
+    if (this.spec?.bargain === 'collapse' && this.roomClock >= this.pulseClock && !this.cleared && !this.crowded() && this.canEscape(this.spec.extendedDeal ? keeperPulse.radius : 1.45)) {
       const pulse = this.spec.extendedDeal ? keeperPulse : { interval: 4, radius: 1.45, warning: 1.4, damage: 18 };
       this.pulseClock = this.roomClock + pulse.interval;
       this.hazards.push({ kind:'circle', x:h.x, y:h.y, r:pulse.radius, t:pulse.warning, dir:0, half:0, dmg:pulse.damage, src:'junctionPulse' });
@@ -855,6 +865,7 @@ export class Engine {
     }
     if (!this.enemies.some((e) => e.st !== 'spawn')) return;
     if (this.spec.bargain === 'collapse' || (this.pulseClock -= dt) > 0 || this.crowded()) return;
+    if (!this.canEscape(1.7)) { this.pulseClock=.25; return; }
     this.pulseClock = this.waveIdx > 1 ? 3.2 : 4.5;
     this.hazards.push({ kind: 'circle', x: this.hero.x, y: this.hero.y, r: 1.7, dir: 0, half: 0, t: 1.15, dmg: 25, src: 'junctionPulse' });
   }
@@ -943,7 +954,8 @@ export class Engine {
       : w === 'scythe' && r >= 7 ? 1 + Math.max(0, 1 - distance / 5) * (r >= 13 ? .27 : .18) : 1;
     const invincible = this.gearRank('invincible_bracelet');
     const critPower = st.critPower + Math.min(r >= 9 ? .50 : .44, stormHits * .02) + run.critPower + (invincible >= 7 && this.roomClock < 3.5 ? invincible >= 14 ? .55 : .30 : 0) + (w === 'demon' && r >= 4 ? a.painCrit : 0);
-    const bowStep = w === 'bow' && h.run >= 1.6 && h.still < .22;
+    const distanceRun = this.stopDistance || h.run;
+    const bowStep = w === 'bow' && distanceRun >= 1.6 && h.still < .22;
     this.releaseT = 0.10;
     const swordFinisher = w === 'sword' && twoHand && a.swordReady;
     if (swordFinisher) a.swordReady = false;
@@ -951,7 +963,18 @@ export class Engine {
     const warGod = this.gearRank('ss-bracelet') >= 0 && rank < 6;
     const rage = w === 's-0-0' && r >= 7 ? 1 + .35 * (1 - h.hp / h.max) : 1;
     const base = this.attackPower() * (melee ? 1 + this.gearBonus('closeHit') : 1) * rage * (warGod ? 1.20 : 1) * (doubleCrit ? (r >= 10 ? 1.8 : 1.5) : 1) * damageMul * (swordFinisher ? 1.25 : 1) * (bowStep && r >= 7 ? (r >= 13 ? 1.25 : 1.16) : 1) * (crit ? critPower : 1) * (this.charged ? 1.2 : 1); this.charged = false;
-    const amp = this.tempoReady ? 1.3 : 1;
+    this.stopDistance = h.run = 0;
+    const style = this.spec?.style;
+    const dash = style === 'dash' && distanceRun >= 2;
+    const focused = style === 'focus' && h.still >= 1;
+    const amp = (this.tempoReady ? 1.3 : 1) * (dash ? 1.4 : focused ? 1.24 : 1);
+    if (dash) this.addFx(h.x,h.y-1,'С разбега +40%','#ffce79');
+    if (style === 'guard' && ++this.styleShots % 5 === 0 && this.roomClock >= this.styleReady) {
+      this.styleReady = this.roomClock + 5;
+      const shield = Math.max(1,Math.round(h.max*.06));
+      this.giveShield(shield,3,'style'); this.addFx(h.x,h.y-1,'◇ +'+shield,'#a6dcff');
+    }
+    const rush = this.tempoReady;
     if (this.tempoReady) { this.tempoReady = false; this.tempoCd = 3; }
     h.aim = this.shotAngle = ang;
     const pierce = (this.perks.has('pierce') ? 1 : 0) + (w === 'ss-weapon' ? 2 : 0) + Number(chargedShot && r >= 2 || w === 'spear' && r >= 14 || twoHand && r >= 1);
@@ -965,7 +988,7 @@ export class Engine {
     const frontDamage = (this.perks.has('split') ? (melee ? 1.3 : .65) : 1) +
       (melee && this.perks.has('multishot') ? ARROW_TUNING.multiDamage : 0);
     const main = mk(ang, melee ? 1 : frontDamage);
-    main.rush = amp > 1 && this.perks.has('close');
+    main.rush = rush && this.perks.has('close');
     main.stormStrike = stormStrike;
     main.heroBonus = this.ability.volley();
     if (melee && meleeWeapon && area) {
@@ -1204,13 +1227,16 @@ export class Engine {
         this.applyArrowElements(e, a, new Set([element]), false);
         if (this.ability.build?.id === 'rolla' && !isBoss(e.type) && (e.frostUntil ?? 0) > before) e.frostUntil! += .35;
       }
-      const pulse = this.ability.pulse?.();
+      const pulse = this.ability.pulse?.(this.stats.weapon);
       if (pulse) {
         const color = HEROES[this.ability.build.id].color;
         for (const target of [e, ...this.elementTargets(e, 3, pulse.limit - 1)]) {
           if (target.hp <= 0) continue;
           this.damageEnemy(target, this.attackPower() * pulse.power, false, color);
-          if (pulse.slow && target.hp > 0) target.frostUntil = this.roomClock + (isBoss(target.type) ? .25 : .75);
+          if (pulse.slow && target.hp > 0) {
+            target.frostUntil = Math.max(target.frostUntil ?? 0,this.roomClock + (isBoss(target.type) ? .25 : .75));
+            this.shatter(target,target.x-this.hero.x,target.y-this.hero.y);
+          }
         }
         if (pulse.heal && this.roomClock >= this.meteorAt) {
           this.meteorAt = this.roomClock + 2;
@@ -1244,6 +1270,16 @@ export class Engine {
       .sort((a, b) => dist(a.x, a.y, origin.x, origin.y) - dist(b.x, b.y, origin.x, origin.y)).slice(0, limit);
   }
 
+  private shatter(e:Enemy,vx:number,vy:number) {
+    if (!this.perks.has('pierce') || !this.perks.has('frostArrow') || !this.comboReady('ice',2)) return;
+    this.burst(e.x,e.y,'#9cecff',5);
+    const behind = this.elementTargets(e,3,3,undefined,foe=>{
+      const dx=foe.x-e.x, dy=foe.y-e.y;
+      return dx*vx+dy*vy >= .5*Math.hypot(dx,dy)*Math.hypot(vx,vy);
+    });
+    for (const foe of behind) this.zap(e,foe,this.attackPower()*.35,'#a3ecff');
+  }
+
   private applyArrowElements(e: Enemy, a: Arrow, granted?: Set<Element>, includePerks = true) {
     const activeElements = ELEMENT_IDS.filter((id) => granted?.has(id) || includePerks && this.perks.has(id));
     if (!activeElements.length) return false;
@@ -1269,14 +1305,7 @@ export class Engine {
         applied = true;
         const cfg = ELEMENTS[id]; timers[id] = now + cfg.cooldown;
         e.frostUntil = now + (isBoss(e.type) ? cfg.bossDuration : cfg.duration);
-        if (this.perks.has('pierce') && this.perks.has('frostArrow') && this.comboReady('ice',2)) {
-          this.burst(e.x,e.y,'#9cecff',5);
-          const behind = this.elementTargets(e,3,3,undefined, foe => {
-            const dx=foe.x-e.x, dy=foe.y-e.y;
-            return dx*a.vx+dy*a.vy >= .5*Math.hypot(dx,dy)*Math.hypot(a.vx,a.vy);
-          });
-          for (const foe of behind) this.zap(e,foe,this.attackPower()*.35,'#a3ecff');
-        }
+        this.shatter(e,a.vx,a.vy);
         this.damageEnemy(e, scale(id) * cfg.damage * this.elementalExposure(e), false, cfg.color);
       } else if (id === 'boltArrow') {
         if (a.volleyBursts?.has(id)) continue;
@@ -1497,7 +1526,7 @@ export class Engine {
     const h = this.hero; if (h.inv > 1e-8 || h.dead || this.cleared) return;
     const w = this.stats.weapon, r = this.stats.weaponRank ?? 0, a = this.arsenal;
     const agile = this.gearRank('agile_locket');
-    const dodge = this.stats.dodge + this.runBonuses().dodge + (this.walking ? this.gearBonus('movingDodge') : 0) + (agile >= 0 && h.hp < h.max * .2 ? agile >= 7 ? .24 : .08 : 0) + (w === 'needler' && a?.stackUntil > this.roomClock ? a.stacks * (r >= 13 ? .009 : .006) : 0) +
+    const dodge = (this.stats.rawDodge ?? this.stats.dodge) + this.runBonuses().dodge + (this.walking ? this.gearBonus('movingDodge') : 0) + (agile >= 0 && h.hp < h.max * .2 ? agile >= 7 ? .24 : .08 : 0) + (w === 'needler' && a?.stackUntil > this.roomClock ? a.stacks * (r >= 13 ? .009 : .006) : 0) +
       (w === 'demon' ? (r >= 5 && this.walking ? .10 : 0) + (r === 14 ? .10 * (1 - h.hp / h.max) : 0) : 0);
     if (src !== 'junctionPulse' && dodge && Math.random() < evadeRate(dodge, this.spec.horizon, this.spec.kind === 'boss')) {
       h.inv = .35;
@@ -1527,13 +1556,15 @@ export class Engine {
     if (contact && this.gearRank('iron_locket') >= 0 && h.hp < h.max * .2) protection += .10;
     if (shadow >= 7 && this.enemies.filter((e) => e.hp > 0).length >= 5) protection += shadow >= 13 ? .16 : .10;
     if (gold >= 7 && this.goldUntil > this.roomClock) d *= gold >= 13 ? .65 : .75;
-    d *= 1 - Math.min(.35, protection);
+    d *= 1 - guardValue(protection);
     if (h.still > 0) d *= 1 - .006*(this.stats.training?.block ?? 0);
     if (contact) d *= 1 - .01*(this.stats.training?.contact ?? 0);
     if (this.resonance === 'defense') d *= .82;
     if (this.perks.has('padding')) d *= .97;
     if (h.hp < h.max * .40 && this.perks.has('resolve')) d *= .8;
-    const reduction = d > 0 ? this.ability.defend() : 0;
+    const protectedByShield = h.shield > 0 && Math.round(d * Math.max(.55,100/(100+this.stats.armor))) <= h.shield;
+    const reduction = d > 0 && !(protectedByShield && this.ability.kind === 'ward') ? this.ability.defend() : 0;
+    if (reduction === 100 && this.ability.kind === 'evade') { h.inv = .35; this.addFx(h.x,h.y-.8,'Уворот','#8fe1cc'); return; }
     if (reduction === 100 && this.ability.kind === 'ward') h.inv = Math.max(h.inv, .4);
     d = Math.round(d * Math.max(0.55, 100 / (100 + this.stats.armor)) * (1 - reduction / 100));
     if (this.gearRank('ss-armor') >= 0 && d > h.max * .10 && this.roomClock >= this.divineGuardUntil) {
@@ -1563,7 +1594,8 @@ export class Engine {
         if (h.hp > 0 && this.roomClock < this.counterWindowUntil) {
           this.damageEnemy(attacker, this.attackPower() * (this.gearRank('phantom_cloak') >= 9 ? .5 : .35));
         }
-        attacker.frostUntil = this.roomClock + (isBoss(attacker.type) ? .45 : .65);
+        attacker.frostUntil = Math.max(attacker.frostUntil ?? 0, this.roomClock + (isBoss(attacker.type) ? .45 : .65));
+        this.shatter(attacker,attacker.x-h.x,attacker.y-h.y);
       }
       const counter = this.gearRank('counterattack_charm');
       if (h.hp > 0 && attacker.hp > 0 && counter >= 3 && this.roomClock < this.counterWindowUntil && Math.random() < (counter >= 10 ? .31 : .16)) this.damageEnemy(attacker, this.attackPower() * .35 * (counter >= 7 && isBoss(attacker.type) ? 2.2 : 1));
@@ -1597,7 +1629,7 @@ export class Engine {
   }
 
   private rangedActive() {
-    if (this.spec?.scenario === 'siege' && this.roomClock < this.nextShooter) return 2;
+    if (this.spec?.scenario === 'siege' && this.roomClock < this.nextShooter - 1e-8) return 2;
     let count = this.shots.length;
     if (this.spec?.scenario === 'siege' && this.enemies.some(o=>o.st==='sig')) return 2;
     for (const e of this.enemies) if ((e.type === 'moth' || e.type === 'copper') && e.st === 'sig') count++;
@@ -1759,6 +1791,22 @@ export class Engine {
     return true;
   }
 
+  // Проверяем только при постановке угрозы. Герой должен иметь место для выхода с запасом.
+  private canEscape(radius:number) {
+    const {x,y}=this.hero, length=radius+HERO_RADIUS+.14;
+    for(let i=0;i<16;i++) {
+      const angle=i*Math.PI/8, dx=Math.cos(angle)*length, dy=Math.sin(angle)*length;
+      if(firstWall(x,y,dx,dy,this.perks?.has('throughWall')?[]:this.pillars,HERO_RADIUS)) continue;
+      const blocked=this.enemies.some(e=>{
+        if(e.st==='spawn'||e.hp<=0) return false;
+        const k=Math.max(0,Math.min(1,((e.x-x)*dx+(e.y-y)*dy)/(length*length)));
+        return Math.hypot(e.x-x-k*dx,e.y-y-k*dy)<e.r+HERO_RADIUS-.002;
+      });
+      if(!blocked) return true;
+    }
+    return false;
+  }
+
   private crowded() {
     return this.hazards.some(z=>!z.cancelled && z.t>0 && z.t<1.45) || this.enemies.filter(e=>e.st==='sig' || e.cast).length >= 2;
   }
@@ -1767,6 +1815,7 @@ export class Engine {
     if (this.spec?.route !== 'epic' || !e.aura) return false;
     const boss = isBoss(e.type);
     if ((!boss && this.crowded()) || e.cd > 0 || this.roomClock < (e.tacticAt ?? (boss ? 7 : 4)) || (!boss && this.hero.still < .65)) return false;
+    if (!boss && !this.canEscape(1.05)) { e.tacticAt=this.roomClock+.25; return false; }
     e.tacticAt = this.roomClock + (boss ? 12 : 8);
     const mark = (label: string) => this.hazards.push({ owner: e, kind: 'circle', x: this.hero.x, y: this.hero.y,
       r: boss ? 1.26 : 1.05, dir: 0, half: 0, t: boss ? 1.12 : 1, dmg: (boss ? 19 : 14) * this.attackMultiplier(e),
@@ -1894,13 +1943,13 @@ export class Engine {
             struck.forEach(lane => strike(lane, start, '1'));
             this.delayed.push({ t: start, fn: () => {
               if (!this.enemies.includes(e)) return;
-              this.laneEntered = Math.floor(this.hero.x/width) === free;
+              this.laneEntered = Math.abs(this.hero.x-(free+.5)*width) <= width/2-HERO_RADIUS;
               this.safe = { x: current * width, t: total - start };
               strike(free, shift, '2');
               struck.forEach(lane => { if (lane !== current) strike(lane, shift + .75, '3'); });
             } });
             this.delayed.push({t:total,fn:()=>{
-              if (this.laneEntered && Math.floor(this.hero.x/width) === current && this.enemies.includes(e)) this.openWindow(e,1.5);
+              if (this.laneEntered && Math.abs(this.hero.x-(current+.5)*width) <= width/2-HERO_RADIUS && this.enemies.includes(e)) this.openWindow(e,1.5);
             }});
             sig(total + .06);
             break;
@@ -1938,7 +1987,8 @@ export class Engine {
           this.placeLeaves(fierce); e.fx = nx; e.fy = ny; e.dash = fierce ? -2 : -1;
           const leaves = this.pillars.filter(p=>p.leaf);
           if (variant && leaves.length === 2) {
-            const trap = leaves[this.roomRandom()<.5?0:1];
+            const distanceToBoss = (p:Rect) => dist(e.x,e.y,p.x+p.w/2,p.y+p.h/2);
+            const trap = distanceToBoss(leaves[0]) > distanceToBoss(leaves[1]) ? leaves[0] : leaves[1];
             trap.cracked = true;
             this.hazards.push({ owner:e, kind:'circle', x:trap.x+trap.w/2,y:trap.y+trap.h/2,r:1.45,dir:0,half:0,t:1.6,dmg:18*am,src:'leafTrap' });
             this.delayed.push({t:1.6,fn:()=>{this.pillars=this.pillars.filter(p=>p!==trap);}});
@@ -2010,6 +2060,10 @@ export class Engine {
   private placeLeaves(swap: boolean) {
     this.pillars = this.pillars.filter((p) => !p.leaf);
     const pos = swap ? [{ x: 3.9, y: 8.6 }, { x: 6.5, y: 8.6 }] : [{ x: 1.8, y: 8.6 }, { x: 8.6, y: 8.6 }];
+    if (this.spec?.plan === 'alternate') {
+      const closer = this.hero.x < COLS / 2 ? 1 : 0;
+      pos[closer].y = 6.6;
+    }
     for (const q of pos) {
       const r: Rect = { x: q.x, y: q.y, w: 1.6, h: 0.5, leaf: true };
       const overlaps = (x: number, y: number, pad: number) => x > r.x - pad && x < r.x + r.w + pad && y > r.y - pad && y < r.y + r.h + pad;
@@ -2786,6 +2840,7 @@ export class Engine {
         g.fillStyle = color; g.font = 'bold 12px sans-serif'; g.textAlign = 'center';
         g.fillText({ ink: '●', sculptor: '◆', chime: 'Ψ' }[e.role],0,-sz+7); g.restore();
       }
+      if (e.type==='bell' && (e.windowUntil ?? 0) > this.roomClock) { g.rotate(-.16); g.scale(1.05,.84); }
       drawBattleSprite(g, spr, 0, e.type === 'moth' ? -7 : 0, sz, e.fx < 0);
       g.restore();
       if ((e.flash ?? 0) > 0) { g.globalAlpha = 0.55; g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1; }
@@ -2826,7 +2881,7 @@ export function missRate(accuracy: number, floor: number, boss: boolean, elite: 
   return Math.max(0, Math.min(.22, 1 - accuracy + depth * .03 + (boss ? .02 : elite ? .01 : 0)));
 }
 export function evadeRate(dodge: number, floor: number, boss: boolean) {
-  return Math.max(0, Math.min(.25, dodge - Math.min(.01, Math.max(0, floor - 1) * .0001) - (boss ? .005 : 0)));
+  return dodgeValue(dodge - Math.min(.01, Math.max(0, floor - 1) * .0001) - (boss ? .005 : 0));
 }
 
 // ——— Генерация маршрута ———
@@ -2862,7 +2917,11 @@ export function journeyRoom(base: RoomSpec, attempt?: number, trial?: string): R
   if (!attempt || horizon < 2 || base.kind !== 'fight') return base;
   if (node === 8 && trial) return { ...base, name:'Испытание резонанса', scenario:'trial', staged:true, pillars:[],
     waves:[[{type:'watcher',mod:'sealed',x:6,y:6},{type:'moth',x:6,y:3},{type:'root',mod:'echo',x:2,y:4}]] };
-  if (node === 4) return {...base, scenario:'duel', name:base.name ?? 'Дуэль'};
+  if (node === 4) {
+    if (attempt % 3 === 2) return {...base,scenario:'duel',name:'Дуэль · Корневик',waves:[[{type:'root',mod:'sealed',x:6,y:5}]]};
+    if (attempt % 3 === 0) return {...base,scenario:'duel',name:'Дуэль · Медник',waves:[[{type:'copper',mod:'echo',x:6,y:5}]]};
+    return {...base, scenario:'duel', name:base.name ?? 'Дуэль'};
+  }
   const index = [1,2,5,7].indexOf(node);
   if (index < 0) return base;
   const offset = (attempt - 1 + horizon) % 4;

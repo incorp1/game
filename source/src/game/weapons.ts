@@ -8,7 +8,7 @@ export const WEAPONS = {
   'ss-weapon': { name: 'Трезубец пробуждения', atk: 3, rate: .56, speed: 18, slug: '', titan: .15, trait: 'Сквозные выстрелы и двойной крит.' },
   bow: { name: 'Лук храбреца', atk: 1, rate: 1, speed: 12, slug: 'Brave_Bow', titan: .08, trait: 'Сбалансированные урон и темп.' },
   crossbow: { name: 'Сила бури', atk: 1.45, rate: .75, speed: 14, slug: 'Gale_Force', titan: .10, trait: 'За 1,55 с движения накапливает заряд. Основная стрела получает +36% урона, с мифического +42%, с Историй титанов +3 — +48%.' },
-  needler: { name: 'Дисковая пила', atk: .8, rate: 1.50, speed: 15, slug: 'Saw_Blade', titan: .08, trait: 'Быстрые броски с небольшим уроном за попадание.' },
+  needler: { name: 'Дисковая пила', atk: .8, rate: 1.50, speed: 15, slug: 'Saw_Blade', titan: .08, trait: 'Быстрые броски. Урон навыков героя за каждое 3-е или 4-е попадание −20%. Базовый урон и лечение не меняются.' },
   staff: { name: 'Посох следопыта', atk: 1, rate: 1.15, speed: 9, slug: 'Stalker_Staff', titan: .09, trait: 'Самонаводящиеся снаряды не проходят сквозь укрытия.' },
   spear: { name: 'Яркое копье', atk: 1.2, rate: .95, speed: 30, slug: 'Brightspear', titan: .09, trait: 'Быстрый энергетический луч проходит сквозь укрытия.' },
   scythe: { name: 'Коса смерти', atk: 1.45, rate: .85, speed: 11, slug: 'Death_Scythe', titan: .08, trait: 'Тяжёлые броски с высоким уроном и низким темпом.' },

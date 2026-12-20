@@ -26,7 +26,7 @@ import { Fragment, useState } from 'react';
 import {
   ROUTES, routeUnlocked, ROUTE_BOSS_BONUS, type Biome, type Route,  BASES, SLOTS, gearSlotFor, toggleEquipment, slotKind, type EquipSlot, SLOT_NAMES, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
   setInscription, NAMED_FX, lawsOf, LAWS, isAtlas, floorLoot, gearQualityWeights, gearProgress, equippedGearItems, GEAR_UPGRADES, upgradeGear, fuseItem, previewFusion, fuseAllItems, fusionCopies, fusionRecipes, fusionRule, compareGearByRarity,
-  TALENTS, TALENT_IDS, talentPrice, talentBonus, talentCount, talentLimit, trainingLevel, lightNeed, victoryLight, talentPool, trainTalent, type Talent,
+  TALENTS, TALENT_IDS, talentPrice, talentBonus, talentCount, talentLimit, trainingLevel, beaconMilestone, lightNeed, victoryLight, talentPool, trainTalent, type Talent,
   saveProfile, importProfile, newProfile, replaceProfile, biomeOf, BIOMES, MAX_OPEN_HORIZON, type Profile, type Item, type Err, type Slot,
 } from './model';
 import { ENAMES, LESSONS, ATTACK_NAMES } from './engine';
@@ -229,6 +229,7 @@ export default function Camp({ profile, onStart }: { profile: Profile; onStart: 
 function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
   const saved = p.run, area = biomeOf(p.horizon), zone = BIOMES[area];
   const laws = lawsOf(p.horizon);
+  const goal = beaconMilestone(p,p.horizon);
   const route = routeUnlocked(p, p.route, p.horizon) ? p.route : 'standard';
   const selected = ROUTES[route];
   const bonus = ROUTE_BOSS_BONUS[route];
@@ -266,6 +267,7 @@ function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
         Маяк {p.maxHorizon+1} · {Math.floor(p.light ?? 0)}/{lightNeed(p.maxHorizon)} · {p.horizon < p.maxHorizon-8
           ? `Без света! Выбери этаж от ${p.maxHorizon-8}`
           : `+${victoryLight(p,p.horizon,route)} света${p.routeClears[route].includes(p.horizon) ? ' за победу' : ' за первую победу (×2)'}`}
+        {goal && <span className="block">Сигнал {goal.steps}/3 · за 3 победы +{goal.reward} света</span>}
         {!p.routeClears.standard.includes(p.maxHorizon) && p.horizon !== p.maxHorizon && ` · Пройди ${p.maxHorizon} на обычном`}
       </small>}
       <div className="expedition-route" data-notice-keys="atlas">
@@ -351,7 +353,7 @@ function GearMastery({ p, item, act }: { p: Profile; item: Item; act?: Act }) {
   const { xp, level } = gearProgress(p, item.base);
   const next = GEAR_UPGRADES[level];
   const previous = GEAR_UPGRADES[level - 1]?.xp ?? 0;
-  const stat = { weapon: 'Атака', bracelet: 'Прибавка к атаке × Арсенал', armor: 'Общая защита', ring: 'Общее здоровье', amulet: 'Общее здоровье' }[baseOf(item.base).slot];
+  const stat = { weapon: 'Атака', bracelet: 'Атака браслета', armor: 'Защита брони', ring: 'Здоровье', amulet: 'Здоровье' }[baseOf(item.base).slot];
   return <section className="gear-mastery" aria-label="Улучшение вида экипировки">
     <div className="gear-mastery-heading"><strong>Уровень</strong><b>◆ {level} / {GEAR_UPGRADES.length}</b></div>
     {next ? <>
@@ -359,7 +361,9 @@ function GearMastery({ p, item, act }: { p: Profile; item: Item; act?: Act }) {
       <progress max={next.xp - previous} value={Math.min(xp, next.xp) - previous} aria-label="Опыт до следующего улучшения" />
     </> : <p>Достигнут максимальный уровень.</p>}
 
-    <p>{stat}: <strong>+{level}%</strong>{next && <> → <strong>+{level + 1}%</strong></>}</p>
+    <p>{stat}: <strong>+{level + (baseOf(item.base).slot==='bracelet'?3:0)}%</strong>{next && <> → <strong>+{level + (baseOf(item.base).slot==='bracelet'?4:1)}%</strong></>}</p>
+    {baseOf(item.base).slot==='bracelet' && <p>База 3% + 1% за уровень. Арсенал усиливает всю прибавку.</p>}
+    {['ring','amulet'].includes(baseOf(item.base).slot) && <p>За первые 100 уровней колец и амулета вместе — по 1% здоровья, далее по 0,5%.</p>}
     {next && act && <>
       <button className="btn-primary mt-2 min-h-11 w-full" disabled={xp < next.xp || p.coins < next.coins} onClick={() => act(() => upgradeGear(p, item.base), 'Вид экипировки улучшен')}>Улучшить · <Cost c={[["coin", next.coins]]} /></button>
       <p role="status">{xp < next.xp ? `Не хватает опыта: ${next.xp - xp}` : p.coins < next.coins ? `Не хватает монет: ${next.coins - p.coins}` : 'Опыт не расходуется при улучшении.'}</p>

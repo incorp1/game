@@ -234,11 +234,11 @@ export function heroEffect(build: HeroBuild) {
     holy: 'Выпускает два боковых луча света.', frost: 'Продлевает заморозку обычных врагов. Боссов замедляет.',
     clone: `Каждый ${n}-й залп: двойник выпускает одну стрелу с 42% урона.`, elements: 'При попадании случайно выбирает яд, огонь, мороз или молнию.',
     shadow: `Каждые 4 с меняет форму. В тени урон +${bonus(24)}%.`,
-    soul: `Каждое убийство лечит 2,2% здоровья. Первые 8 в комнате также дают по +${bonus(2.5)}% урона до её конца.`,
+    soul: `Первые 8 убийств в комнате лечат по 2,2% здоровья и дают по +${bonus(2.5)}% урона до её конца.`,
     revive: 'Раз за поход воскресает с 30% здоровья и защитой на 2 с.',
     dance: 'Двойник замедляет врага и усиливает залп.', ice: 'Ледяная волна замедляет врагов. Ниже 35% здоровья стрельба ускоряется.',
     blade: 'Чем меньше здоровья, тем быстрее стреляет. С мечом и клинком урон выше.',
-    ward: 'Три блока за комнату. После блока — 0,4 с неуязвимости.', double: 'Движение +10%. При выстреле есть шанс выпустить вторую стрелу.',
+    ward: 'Первый блок готов сразу, ещё два — через 5 и 10 с боя. После блока — 0,4 с неуязвимости.', double: 'Движение +10%. При выстреле есть шанс выпустить вторую стрелу.',
     flare: 'Вспышка поражает соседей и выпускает лучи света.', barrage: 'Может выпустить веер из 2 стрел, ниже 45% здоровья — из 4.',
     bubble: `После 15 с с уроном +${bonus(20)}% получает 2 с неуязвимости и +25% к темпу.`,
     growth: `Урон +${bonus(4)}% за выигранный бой, до +${bonus(32)}%.`, thunder: 'Молния замедляет врагов.',
@@ -246,7 +246,7 @@ export function heroEffect(build: HeroBuild) {
     dragon: 'Луи поджигает цель и бьёт соседнего врага.', storm: 'Гнев Олимпа наносит цепной урон молнией.',
     strike: `Раз в 4 с заряжает следующий залп: +${Math.round(90 * strength)}% урона.`,
     bulwark: `После 1,25 с непрерывного движения следующий удар слабее на ${format(Math.min(65,30*strength))}%.`,
-    evade: 'На расстоянии менее 3 клеток урон ×1,5. Отдельный шанс уклонения до 22%. Любой уворот усиливает атаку на 0,55 с.',
+    evade: `На расстоянии менее 3 клеток входящий урон ×1,5. Отдельный шанс уклонения ${format(Math.min(22,11*strength))}%. Любой уворот усиливает атаку на 0,55 с.`,
   };
   const pulse = PULSES[kind];
   return effects[kind] + (pulse ? ` Каждое ${n}-е попадание: ${bonus(100*pulse[1])}% атаки.` : '');
@@ -297,10 +297,11 @@ export class HeroAbility {
     this.moving = false; this.time += dt; this.flash = Math.max(0, this.flash - dt); }
   walk(distance: number) { this.moving = distance > 0; }
   onDodge() { if (this.kind === 'evade') this.flash = .55; }
+  private get availableBlocks() { return Math.min(3,1+Math.floor((this.time+1e-8)/5)) - this.blocks; }
   get meter() {
     const k = this.kind;
     let charge: number;
-    if (k === 'ward') charge = (3 - this.blocks) / 3;
+    if (k === 'ward') charge = this.availableBlocks / 3;
     else if (k === 'revive') charge = this.revived ? 0 : 1;
     else if (k === 'soul') charge = this.souls / 8;
     else if (k === 'strike' || k === 'bulwark') charge = this.steps / (k === 'strike' ? 4 : 1.25);
@@ -334,17 +335,17 @@ export class HeroAbility {
     if (this.kind === 'barrage' ? Math.random() >= 1/this.cadence : this.shots % this.cadence) return 0;
     return this.kind === 'barrage' ? hp < .45 ? 4 : 2 : this.kind === 'clone' ? 1 : 0;
   }
-  pulse() {
+  pulse(weapon?:string) {
     if (!this.hits || this.hits % this.cadence) return null;
     const value = PULSES[this.kind];
     if (!value) return null;
     this.flash = .55;
-    return { limit:value[0], power:value[1] * this.strength, slow:['ice','thunder','vine','charm','dance'].includes(this.kind), heal:this.kind === 'meteor' ? .035 : 0 };
+    return { limit:value[0], power:value[1] * this.strength * (weapon === 'needler' ? .8 : 1), slow:['ice','thunder','vine','charm','dance'].includes(this.kind), heal:this.kind === 'meteor' ? .035 : 0 };
   }
-  onKill() { if (this.kind !== 'soul') return 0; this.souls = Math.min(8,this.souls+1); return .022; }
+  onKill() { if (this.kind !== 'soul' || this.souls >= 8) return 0; this.souls++; return .022; }
   revive() { if (this.kind !== 'revive' || this.revived) return false; this.revived = true; return true; }
   defend() {
-    if (this.kind === 'ward' && this.blocks < 3) { this.blocks++; this.flash = .55; return 100; }
+    if (this.kind === 'ward' && this.availableBlocks > 0) { this.blocks++; this.flash = .55; return 100; }
     if (this.kind === 'bubble' && this.time % 17 >= 15) return 100;
     if (this.kind === 'bulwark' && this.steps >= 1.25) { this.steps = 0; this.flash = .55; return Math.min(65, 30 * this.strength); }
     if (this.kind === 'evade' && Math.random() < Math.min(.22,.11 * this.strength)) { this.flash = .55; return 100; }

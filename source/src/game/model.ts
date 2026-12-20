@@ -95,6 +95,13 @@ export function beaconGain(depth: number, frontier: number, route: Route) {
   const base = 4 + 2 * Math.floor(frontier / 10);
   return base * (route === 'epic' ? 2 : route === 'heroic' ? 1.5 : 1);
 }
+// Промежуточная цель не требует серии без поражений и не зависит от времени.
+export function beaconMilestone(p:Profile, depth:number) {
+  const frontier = p.maxHorizon;
+  if (frontier < 40 || frontier >= MAX_OPEN_HORIZON || depth < frontier - 8 || depth > frontier) return null;
+  const steps = Math.max(0,Math.min(2,Math.floor(Number(p.beaconSteps)||0)));
+  return { steps, reward:beaconGain(frontier,frontier,'standard') * 2 };
+}
 export function victoryLight(p: Profile, depth: number, route: Route) {
   const first = p.maxHorizon > 10 && !p.routeClears[route].includes(depth);
   return beaconGain(depth, p.maxHorizon, route) * (first ? 2 : 1);
@@ -105,7 +112,9 @@ function recordRouteClear(p: Profile, route: RunRoute, depth: number) {
   const gain = victoryLight(p, depth, route);
   if (!p.routeClears[route].includes(depth)) p.routeClears[route].push(depth);
   if (p.maxHorizon >= MAX_OPEN_HORIZON) return;
-  p.light = (p.light ?? 0) + gain;
+  const goal = beaconMilestone(p,depth);
+  if (goal && gain > 0) p.beaconSteps = (goal.steps + 1) % 3;
+  p.light = (p.light ?? 0) + gain + (goal?.steps === 2 && gain > 0 ? goal.reward : 0);
   if (p.routeClears.standard.includes(p.maxHorizon) && p.light >= lightNeed(p.maxHorizon)) {
     p.light -= lightNeed(p.maxHorizon);
     p.maxHorizon++;
@@ -113,12 +122,15 @@ function recordRouteClear(p: Profile, route: RunRoute, depth: number) {
   }
 }
 import { bargainFor, type Bargain } from './expedition';
+export type FightStyle = 'dash' | 'focus' | 'guard';
 export interface RunSave {
+  tactics?: 1; style?: FightStyle; arenaRows?: number;
   journey?: number; damage?: Record<string,number>; restCards?: string[]; trial?: string; keeperVersion?: 2; bargain?: Bargain; openingOptions?: string[]; battleStats?: HeroStats; heroRevived?: boolean; combatSeconds?: number; gearBases?: string[]; angelUsed?: boolean; weaponProgress?: { swordHits: number; painCrit: number }; combatVersion?: 2; pending?: PendingRoom[]; inv?: number; hero?: HeroBuild; heroFocus?: HeroId; junction?: 'elite' | 'rest'; route?: RunRoute; seed?: number; h: number; node: number; cleared: boolean; perks: string[]; hp: number; max: number; flask?: number; potionRegen?: { left: number; rate: number }[]; roll: Roll | null; total: Reward }
 
 import { grantRelicDrop, normalizeRelics, relicBonuses, relicFraction, rollRelicDrop, type RelicBonuses, type RelicDrop, type RelicState } from './relics';
 
 export interface Profile extends RelicState {
+  beaconSteps?: number;
   attempts?: Record<number,number>; practiceSeed?: Record<number,number>; practicePlan?: Record<number,'classic'|'alternate'>; learnedMove?: boolean;
   v: 1;
   activeHero: HeroId; heroArchive?: HeroArchive; heroMastery?: Partial<Record<HeroId, HeroProgress>>;
@@ -453,7 +465,7 @@ export function isEquipped(p: Profile, id: string) { return Object.values(p.equi
 export function findItem(p: Profile, id: string | null) { return id ? p.items.find((i) => i.id === id) : undefined; }
 
 export interface HeroStats {
-  rawCrit?: number; training?: Profile['attr'];
+  rawDodge?: number; rawCrit?: number; training?: Profile['attr'];
   relic?: RelicBonuses; gear?: Partial<Record<GearBonus, number>>; gearRanks?: Record<string, number>;
   maxHp: number; armor: number; dmg: number; period: number; arrowSpeed: number; range: number;
   accuracy: number; dodge: number; critPower: number; crit: number; moveMul: number; named: string[]; weapon: string; weaponRank?: number;
@@ -505,12 +517,16 @@ export function characterBase(frontier: number) {
     critPower: (135 + Math.floor(progress / 4)) / 100,
   };
 }
+// После обычного предела четверть избытка остаётся полезной.
+export const dodgeValue = (n:number) => Math.max(0,Math.min(.35,n <= .25 ? n : .25 + (n-.25)*.25));
+export const guardValue = (n:number) => Math.min(.45,n <= .35 ? n : .35 + (n-.35)*.25);
+export const vitalityProgress = (levels:number) => Math.min(100,levels) + Math.max(0,levels-100)*.5;
 export function heroStats(p: Profile, build = heroBuild(p, p.activeHero)): HeroStats {
   const hero = heroBase(build);
   const base = characterBase(p.maxHorizon);
   let hp = base.hp + p.attr.vit * 4, armor = base.armor + (p.attr.guard ?? 0);
   let crit = base.crit + (p.attr.aim ?? 0) * .005, range = base.range + (p.attr.reach ?? 0) * .08, as = 0, ms = 0;
-  let hpUpgrade = 0, armorUpgrade = 0;
+  let hpLevels = 0;
   let dmgBonus = p.attr.str * 0.02; const named: string[] = [];
   let w = baseOf('bow'), wq = 0;
   const equippedIds = new Set<string>();
@@ -522,11 +538,10 @@ export function heroStats(p: Profile, build = heroBuild(p, p.activeHero)): HeroS
     if (s === 'weapon') { w = b; wq = it.q; dmgBonus += gearProgress(p, it.base).level / 100; }
     const baseScale = 1 + .02 * p.attr.equipment + (b.effects ?? []).reduce((sum, [q, key, value]) =>
       key === 'baseStat' && weaponRank(q) <= weaponRank(it.q) ? sum + value : sum, 0);
-    if (b.armor) armor += b.armor * baseScale;
+    if (b.armor) armor += b.armor * baseScale * (1 + gearProgress(p,it.base).level / 100);
     if (b.hp) hp += b.hp * baseScale;
-    if (s === 'armor') armorUpgrade += gearProgress(p, it.base).level / 100;
-    if (s === 'ring' || s === 'ring2' || s === 'amulet') hpUpgrade += gearProgress(p, it.base).level / 100;
-    if (s === 'bracelet') dmgBonus += gearProgress(p, it.base).level / 100 * baseScale;
+    if (s === 'ring' || s === 'ring2' || s === 'amulet') hpLevels += gearProgress(p, it.base).level;
+    if (s === 'bracelet') dmgBonus += (.03 + gearProgress(p, it.base).level / 100) * baseScale;
     for (const pr of it.props) {
       if (pr === 'hp') hp += 4; if (pr === 'armor') armor += 2; if (pr === 'crit') crit += 0.02;
       if (pr === 'range') range += 0.3; if (pr === 'arrowSpeed') as++; if (pr === 'moveSpeed') ms++;
@@ -537,13 +552,14 @@ export function heroStats(p: Profile, build = heroBuild(p, p.activeHero)): HeroS
   const g = (key: GearBonus) => gear[key] ?? 0;
   const relic = relicBonuses(p);
   const bonus = (key: keyof RelicBonuses) => relicFraction(relic, key);
+  const rawDodge = base.dodge + bonus('dodge') + p.attr.dodge * .008 + g('dodge');
   const rawCrit = crit + bonus('crit') + g('crit') + (w.id === 'bow' && weaponRank(wq) === 14 || w.id === 'sword' && weaponRank(wq) >= 3 ? .05 : w.id === 'demon' && weaponRank(wq) >= 3 ? -.05 : 0);
   return {
     rawCrit, training: { ...p.attr },
     accuracy: Math.min(1, base.accuracy + p.attr.accuracy * .01),
-    relic, gear, gearRanks, dodge: Math.min(.25, base.dodge + bonus('dodge') + p.attr.dodge * .008 + g('dodge')),
+    relic, gear, gearRanks, rawDodge, dodge: dodgeValue(rawDodge),
     critPower: base.critPower + (w.id === 'bow' && weaponRank(wq) >= 3 ? (weaponRank(wq) >= 9 ? .75 : .50) : 0) + bonus('critPower') + p.attr.impact * .04 + g('critPower'),
-    maxHp: Math.round((hp + collectionHp(p) + hero.hp + (base.hp + hero.hp)*.01*p.attr.hero) * (1 + hpUpgrade + bonus('hp') + g('hp'))), armor: (armor + hero.armor + (relic.armor ?? 0)) * (1 + armorUpgrade), dmg: w.dmg! * (1 + .02*p.attr.equipment) * (1 + .01*p.attr.hero) * weaponPower(w.id as WeaponId, wq) * (1 + dmgBonus + g('attack')) * hero.damage * (1 + bonus('attack')), period: w.period! * (1 - (p.attr.dex + p.attr.tempo) * 0.01) / (hero.rate * (1 + g('rate')) * (1 + bonus('rate')) * weaponTempo(w.id as WeaponId, wq)),
+    maxHp: Math.round((hp + collectionHp(p) + hero.hp + (base.hp + hero.hp)*.01*p.attr.hero) * (1 + vitalityProgress(hpLevels) / 100 + bonus('hp') + g('hp'))), armor: armor + hero.armor + (relic.armor ?? 0), dmg: w.dmg! * (1 + .02*p.attr.equipment) * (1 + .01*p.attr.hero) * weaponPower(w.id as WeaponId, wq) * (1 + dmgBonus + g('attack')) * hero.damage * (1 + bonus('attack')), period: w.period! * (1 - (p.attr.dex + p.attr.tempo) * 0.01) / (hero.rate * (1 + g('rate')) * (1 + bonus('rate')) * weaponTempo(w.id as WeaponId, wq)),
     arrowSpeed: w.speed! * (1 + as * 0.02 + bonus('arrow') + g('arrow')), range, crit: Math.max(0, Math.min(.30, rawCrit)), moveMul: Math.min(1.15, 1 + ms * 0.02 + bonus('speed') + g('speed')) * hero.move,
     named, weapon: w.id, weaponRank: weaponRank(wq),
   };
@@ -845,11 +861,12 @@ export function finishFloor(p: Profile, boss: Roll, kills: number, hero: HeroId,
   if (route !== 'ricochet' && route !== 'siege' && routeUnlocked(p, route, depth)) {
     const gain = victoryLight(p, depth, route);
     const first = gain > 0 && !p.routeClears[route].includes(depth);
+    const goal = beaconMilestone(p,depth);
     recordRouteClear(p, route, depth);
     if (frontier > 10 && frontier < MAX_OPEN_HORIZON) {
       const progress = p.maxHorizon === MAX_OPEN_HORIZON ? 'Все этажи открыты'
         : `Маяк ${p.maxHorizon + 1} · ${Math.floor(p.light ?? 0)}/${lightNeed(p.maxHorizon)}`;
-      total.beacon = `${progress} · +${gain} света${first ? ' (×2)' : ''}`;
+      total.beacon = `${progress} · +${gain} света${first ? ' (×2)' : ''}${goal && gain ? goal.steps === 2 ? ` · Сигнал +${goal.reward}` : ` · Сигнал ${goal.steps+1}/3` : ''}`;
     }
   }
   if (p.maxHorizon >= 3 && !p.heroArchive?.entries.urasil?.open) migrateHeroes(p);
@@ -1134,10 +1151,12 @@ export function limitNotes(a: HeroStats, b: HeroStats) {
   }
   const heart = (s: HeroStats) => .5 * (1 + (s.gear?.heart ?? 0) + relicFraction(s.relic, 'heartDrop'));
   compare('Шанс сердца', heart(a), heart(b), .7);
+  const moving = (s:HeroStats) => dodgeValue((s.rawDodge ?? s.dodge ?? 0) + (s.gear?.movingDodge ?? 0));
+  compare('Уворот в движении',moving(a),moving(b),.35);
   compare('Базовый крит', a.rawCrit ?? a.crit, b.rawCrit ?? b.crit, .3);
   for (const [key,label] of [['projectile','Снаряды'], ['contact','Контакт']] as const) {
     const defense = (s: HeroStats) => (s.gear?.guard ?? 0) + (s.gear?.[key] ?? 0);
-    compare(label + ' · защита вещей', defense(a), defense(b), .35);
+    compare(label + ' · защита вещей', guardValue(defense(a)), guardValue(defense(b)), .45);
     const resist = (s: HeroStats) => relicFraction(s.relic,'guard') + relicFraction(s.relic,key);
     compare(label + ' · защита реликвий', resist(a), resist(b), .16);
   }

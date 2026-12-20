@@ -442,10 +442,10 @@ test('Маяк: бонус один раз, перенос, граница де�
     assert.equal(first.equipmentXp,1); assert.match(first.forgeHint,/Кузница/);
     assert.equal(p.light,28); assert.match(first.beacon,/28\/213/);
     assert.equal(clear('standard').forgeHint,undefined); assert.equal(p.light,42);
-    clear('heroic'); assert.equal(p.light,84);
-    clear('epic'); assert.equal(p.light,140);
+    clear('heroic'); assert.equal(p.light,112);
     clear('epic'); assert.equal(p.light,168);
-    p.light = 210.5; clear('epic'); assert.equal(p.maxHorizon,51); assert.equal(p.light,25.5);
+    clear('epic'); assert.equal(p.light,196);
+    p.light = 210.5; clear('epic'); assert.equal(p.maxHorizon,51); assert.equal(p.light,53.5);
     assert.equal(game.victoryLight(p,42,'epic'),0);
     assert.ok(game.victoryLight(p,43,'epic')>0);
   }
@@ -852,7 +852,9 @@ test('Боевая роль и улучшение уровня влияют на
   assert.ok(game.heroStats(p).dmg > prior.dmg);
   assert.ok(roster.unlockHero(p,'urasil'));
   const gugu = new roster.HeroAbility({id:'gugu',rank:1,spec:null});
-  assert.deepEqual(Array.from({length:4}, () => gugu.defend()), [100,100,100,0]);
+  assert.deepEqual([gugu.defend(),gugu.defend()],[100,0]);
+  gugu.tick(5); assert.equal(gugu.defend(),100); assert.equal(gugu.defend(),0);
+  gugu.tick(5); assert.equal(gugu.defend(),100); gugu.tick(10); assert.equal(gugu.defend(),0);
   const arthur = new roster.HeroAbility({id:'kingarthur',rank:1,spec:null});
   assert.equal(arthur.defend(),0); for(let i=0;i<5;i++){arthur.walk(.4);arthur.tick(.25);} assert.equal(arthur.defend(),30);
   const sylvan = new roster.HeroAbility({id:'sylvan',rank:1,spec:null});
@@ -2170,4 +2172,75 @@ test('Ледокол срабатывает от врождённой замор
   const target={type:'salt',hp:100}; const shot={ranged:0,hit:new Set([1]),vx:1,vy:0};
   e.applyArrowElements(target,shot,new Set(['frostArrow']),false); e.applyArrowElements(target,shot); assert.equal(count,1);
   e.roomClock=4; e.applyArrowElements(target,shot); assert.equal(count,2);
+});
+
+
+test('Сигнал: только доступные этажи и сохранение двух побед',()=>{
+  const p=newProfile();p.maxHorizon=98;p.beaconSteps=2;
+  assert.equal(game.beaconMilestone(p,89),null);
+  assert.deepEqual(game.beaconMilestone(importProfile(JSON.stringify(p)),90),{steps:2,reward:44});
+  p.maxHorizon=99;assert.equal(game.beaconMilestone(p,99),null);
+});
+
+test('Сборка: избыток защиты и уворота полезен, но ограничен',()=>{
+  assert.ok(Math.abs(game.guardValue(.44)-.3725)<1e-8);
+  assert.ok(game.dodgeValue(.295)>.25);assert.equal(game.dodgeValue(2),.35);assert.equal(game.guardValue(2),.45);
+  const p=newProfile();p.maxHorizon=99;const hp=game.heroStats(p).maxHp;
+  for(const [slot,base] of [['ring','wolf_ring'],['ring2','wolf_ring'],['amulet','iron_locket'],['armor','golden_chestplate'],['bracelet','frozen_bracelet']]) {
+    p.items.push({id:slot,base,q:0,props:[]});p.equip[slot]=slot;
+    (p.gearProgress??={})[base]={level:100,xp:10900};
+  }
+  const st=game.heroStats(p);assert.equal(st.maxHp,(hp+6)*3);assert.equal(st.armor,12);
+  assert.ok(30*game.dmgMulH(99)<st.maxHp/4);
+  p.gearProgress.frozen_bracelet.level=0;const dmg=game.heroStats(p).dmg;
+  p.equip.bracelet=null;assert.ok(dmg>game.heroStats(p).dmg);
+});
+
+test('Офелия, Гугу и Тайга: ограничение лечения и срабатываний',()=>{
+  const soul=new roster.HeroAbility({id:'ophelia',rank:1,spec:null});
+  for(let n=0;n<8;n++)assert.equal(soul.onKill(),.022);
+  assert.equal(soul.onKill(),0);soul.reset();assert.equal(soul.onKill(),.022);
+  const e=combatFixture();e.ability=new roster.HeroAbility({id:'gugu',rank:1,spec:null});
+  e.giveShield(20,4);e.hurt(10,'contact');assert.equal(e.hero.shield,10);assert.equal(e.ability.meter.charge,1/3);
+  const hero=new roster.HeroAbility({id:'taiga',rank:1,spec:'tempo'});
+  for(let n=0;n<3;n++)hero.element();
+  assert.equal(hero.pulse('needler').power,hero.pulse('bow').power*.8);
+  assert.equal(hero.pulse('needler').heal,hero.pulse('bow').heal);
+});
+
+test('Бронтар: край входа в полосу не засчитывает касание соседней зоны',()=>{
+  for(const x of [3.02,3.3,5.7,5.98]) {
+    const e=combatFixture();e.hero.x=x;e.enemies=[{hp:1}];
+    e.hazards=[0,6].map(x=>({kind:'rect',x,y:0,w:3,h:16,t:0,dmg:22,src:'bellToll'}));
+    e.updateHazards(1/30);assert.equal(e.hero.hp,x<3.25||x>5.75?98:120);
+  }
+});
+
+
+test('Углы и узкие проходы: обвал откладывается, если нет пути наружу',()=>{
+  const e=combatFixture(); e.hero.x=.32;e.hero.y=.32;
+  assert.equal(e.canEscape(1.7),true);
+  e.pillars=[{x:1.1,y:0,w:1,h:3},{x:0,y:1.1,w:1.1,h:1}];
+  assert.equal(e.canEscape(1.7),false);
+  Object.assign(e,{junctionClock:5,pulseClock:0,waveIdx:2,enemies:[{x:9,y:7,hp:1,r:.4,st:'pos'}]});e.spec.waves=[[],[]];
+  e.updateJunction(1/30);assert.equal(e.hazards.length,0);
+  e.pillars.pop();assert.equal(e.canEscape(1.7),true);
+  e.updateJunction(.3);assert.equal(e.hazards.length,1);
+});
+
+test('Стили боя: дистанция списывается один раз, стойка требует секунду, щит не дублируется',()=>{
+  const target={...enemy('salt',8,6),id:1,hp:100,max:100};
+  const {eng}=arena(target,6,6);
+  Object.assign(eng,{spec:{style:'dash'},stats:{weapon:'bow',weaponRank:0,dmg:30,crit:0,arrowSpeed:12},arrows:[],perks:new Set(),ability:{volley:()=>0},roomClock:2,addFx(){},styleShots:0,styleReady:0});
+  Object.assign(eng.hero,{still:.15,run:2,hp:100,max:100,shield:0});
+  eng.fire(target);eng.fire(target);assert.deepEqual(eng.arrows.map(a=>a.dmg),[42,30]);
+  eng.spec.style='focus';eng.fire(target);eng.hero.still=1;eng.fire(target);
+  assert.equal(eng.arrows[2].dmg,30);assert.ok(Math.abs(eng.arrows[3].dmg-37.2)<1e-6);
+  eng.spec.style='guard';for(let i=0;i<10;i++)eng.fire(target);assert.equal(eng.hero.shield,6);
+});
+
+test('Отмена касания снимает управление даже при запоздалом движении',()=>{
+  const e=combatFixture();e.stick={id:-1,on:false};e.pointerDown(9,0,0);e.pointerMove(9,30,20);
+  e.resetPointer();e.pointerMove(9,40,0);assert.equal(e.stick.on,false);assert.equal(e.stick.dx,0);
+  e.pointerDown(10,0,0);e.pointerUp(9);assert.equal(e.stick.id,10);e.pointerUp(10);assert.equal(e.stick.on,false);
 });
