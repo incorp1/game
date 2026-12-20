@@ -25,6 +25,36 @@ try {
 } finally { rmSync(out, { recursive: true, force: true }); }
 const { newProfile, importProfile, rollRoom, commitRoom, emptyReward, mergeReward } = game;
 
+test('Кольцо: дробное лечение, общий индикатор, амулет и запрет лечения', () => {
+  const hero = {hp: 50, max: 100};
+  const gearRanks = {vilebat_ring: 3};
+  const eng = Object.assign(Object.create(Engine.prototype), { hero, stats: {gearRanks, named: []}, perks: new Set(), enemies: [], kills: 0, enemyArmor: () => 1, addFx() {}, killFx() {}, spawnDrops() {} });
+  const kill = () => {
+    const mob = {type:'moth', hp:1, max:1};
+    eng.enemies.push(mob); eng.damageEnemy(mob, 1); eng.damageEnemy(mob, 1);
+  };
+  kill(); kill();
+  assert.ok(Math.abs(hero.hp - 51.4) < 1e-8); assert.equal(eng.healNotice.label, '+1,4');
+  eng.healNotice = undefined; hero.hp = 99.8; kill(); kill();
+  assert.equal(hero.hp, 100); assert.equal(eng.healNotice.label, '+0,2');
+  eng.healNotice = undefined; hero.hp = 10; eng.spec = {bargain:'silence'}; kill();
+  assert.equal(hero.hp,10); assert.equal(eng.healNotice, undefined);
+  eng.spec = {}; gearRanks.bloodthirsty_locket = 8; eng.stats.named = ['killHeal']; eng.ability = {onKill:()=>.01}; kill();
+  assert.ok(Math.abs(hero.hp - 18.04) < 1e-8);
+  hero.hp = 0; kill(); assert.equal(hero.hp,0);
+});
+
+test('Босс: порог кольца по редкости, периодический урон и отсутствие повторного лечения', () => {
+  for (const [q, gain] of [[2,0],[3,7],[10,10],[15,13.3]]) {
+    const boss = {type:'bull',hp:100,max:100};
+    const eng = Object.assign(Object.create(Engine.prototype), {hero:{hp:30,max:100},stats:{gearRanks:{vilebat_ring:q},named:[]},enemies:[boss],perks:new Set(),kills:0,enemyArmor:()=>1,addFx(){},killFx(){},spawnDrops(){}});
+    eng.damageEnemy(boss,49); assert.equal(eng.hero.hp,30);
+    if (q === 3) eng.damageEnemyQuiet(boss,1); else eng.damageEnemy(boss,2);
+    assert.equal(eng.hero.hp,30+gain);
+    boss.hp=65; eng.damageEnemy(boss,65); assert.equal(eng.hero.hp,30+gain);
+  }
+});
+
 test('Спрайт Атрея следует за надетым оружием, а другие герои сохраняют свой образ', () => {
   const p = newProfile();
   const sprite = () => roster.heroBattleSprite(p.activeHero, game.heroStats(p).weapon);

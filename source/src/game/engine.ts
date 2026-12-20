@@ -432,7 +432,7 @@ export class Engine {
     if (this.perks.has(id)) return;
     this.perks.add(id);
     if (id === 'vitality') { const gain = Math.max(1, Math.round(this.hero.max * BASIC_PERK_BONUS)); this.hero.max += gain; this.hero.hp += gain; }
-    if (id === 'satisfaction') this.hero.hp = Math.min(this.hero.max, this.hero.hp + this.recovery(this.hero.max * .30));
+    if (id === 'satisfaction') this.restoreHealth(this.hero.max * .30);
     if (id === 'priceOfPower') {
       const fraction = this.hero.hp / this.hero.max;
       this.hero.max = Math.max(1, Math.round(this.hero.max * .8));
@@ -441,7 +441,35 @@ export class Engine {
     if (id === 'hide') { this.hero.max += 24; this.hero.hp = Math.min(this.hero.max, this.hero.hp + 24); }
   }
   private recovery(amount: number) { return this.spec?.bargain === 'silence' && (!this.spec.extendedDeal || !this.cleared) ? 0 : amount * (1 + relicFraction(this.stats?.relic, 'heal')); }
-  heal(frac: number) { this.hero.hp = Math.min(this.hero.max, this.hero.hp + Math.round(this.recovery(this.hero.max * frac))); this.emitHud(); }
+  private healNotice?: { total: number; left: number; label: string };
+  private bossHealUsed = false;
+
+  private restoreHealth(amount: number, adjusted = false) {
+    const h = this.hero;
+    if (h.dead || h.hp <= 0 || h.hp >= h.max || !(amount > 0)) return 0;
+    // У сердца коэффициенты уже учтены при подборе.
+    const gain = Math.min(h.max - h.hp, adjusted ? amount : this.recovery(amount));
+    if (!(gain > 0)) return 0;
+    h.hp += gain;
+    const notice = this.healNotice ??= { total: 0, left: 0, label: '' };
+    if (notice.left < .32) notice.total = 0;
+    notice.total += gain;
+    notice.left = .88;
+    const rounded = Math.round(notice.total * 10) / 10;
+    notice.label = rounded ? '+' + String(rounded).replace('.', ',') : '+<0,1';
+    return gain;
+  }
+
+  heal(frac: number) { this.restoreHealth(this.hero.max * frac); this.emitHud(); }
+
+  private applyEnemyDamage(e: Enemy, damage: number) {
+    const before = e.hp;
+    e.hp -= damage;
+    if (this.bossHealUsed || !isBoss(e.type) || before <= e.max / 2 || e.hp > e.max / 2) return;
+    this.bossHealUsed = true;
+    const rank = this.gearRank('vilebat_ring');
+    if (rank >= 3) this.restoreHealth(this.hero.max * (rank >= 14 ? .133 : rank >= 9 ? .10 : .07));
+  }
   private schedulePotion(random: () => number) {
     this.potionRandom = random;
     this.potion = null;
@@ -455,7 +483,7 @@ export class Engine {
     if (silent) this.potionRegen = [];
     for (const regen of this.potionRegen ?? []) {
       const step = Math.min(dt, regen.left);
-      h.hp = Math.min(h.max, h.hp + regen.rate * step);
+      this.restoreHealth(regen.rate * step, true);
       regen.left -= step;
     }
     if (this.potionRegen) retain(this.potionRegen, (regen) => regen.left > 1e-8);
@@ -523,6 +551,8 @@ export class Engine {
     this.landedCrit = this.lostHealth = false;
     this.armorReadyAt = 0;
     this.counterWindowUntil = 0;
+    this.bossHealUsed = false;
+    this.healNotice = undefined;
     this.roomClock = 0; this.inspireUntil = 0; this.schedulePotion(rng(((spec.seed ?? 1) ^ 0x81a56e39) >>> 0)); this.junctionClock = 0; this.pulseClock = spec.extendedDeal && spec.bargain === 'collapse' ? keeperPulse.interval : 4;
     if (spec.extendedDeal && spec.bargain === 'silence') this.potionRegen = [];
     this.inkTrail = []; this.waveIdx = 0; this.kills = 0; this.cleared = false; this.clearT = 0;
@@ -822,6 +852,7 @@ export class Engine {
       if (!h.dead) this.updateHazards(dt);
     }
     if (h.dead) return;
+    if (this.healNotice && (this.healNotice.left -= dt) <= 0) this.healNotice = undefined;
     retain(this.fx, f => (f.t -= dt) > 0);
     this.delayed = this.delayed.filter((d) => { d.t -= dt; if (d.t <= 0 && !this.cleared) { d.fn(); return false; } return d.t > 0; });
     this.updateContact(dt);
@@ -1240,7 +1271,7 @@ export class Engine {
         }
         if (pulse.heal && this.roomClock >= this.meteorAt) {
           this.meteorAt = this.roomClock + 2;
-          this.hero.hp = Math.min(this.hero.max, this.hero.hp + this.recovery(this.hero.max * pulse.heal));
+          this.restoreHealth(this.hero.max * pulse.heal);
         }
       }
     }
@@ -1411,6 +1442,7 @@ export class Engine {
   }
 
   private damageEnemy(e: Enemy, dmg: number, crit = false, color?: string) {
+    if (e.hp <= 0 && !this.enemies.includes(e)) return;
     const relic = this.stats.relic;
     if (relic && dmg > 0) {
       const air = e.type === 'moth';
@@ -1442,24 +1474,24 @@ export class Engine {
     if (e.type === 'mother' && !this.enraged && e.hp > dmg && e.hp - dmg < e.max * motherThreshold(this.spec?.route)) {
       this.enraged = true; this.addFx(e.x,e.y-1.4,'ЯРОСТЬ','#ffae71'); if (this.sound) sfx('bell');
     }
-    e.hp -= dmg;
+    this.applyEnemyDamage(e, dmg);
     if (dmg > 0) {
       e.flash = 0.10;
       this.addFx(e.x, e.y - 0.6, `${Math.max(1, Math.round(dmg))}`, color ?? (crit ? '#f2b544' : '#ece6da'), e.id);
     }
     if (e.hp <= 0) {
       const bat = this.gearRank('vilebat_ring'), blood = this.gearRank('bloodthirsty_locket');
-      if (this.hero.hp > 0) {
-        let amount = bat < 3 ? 0 : isBoss(e.type) ? (bat >= 14 ? .133 : bat >= 9 ? .10 : .07) : (bat >= 14 ? .012 : bat >= 9 ? .009 : .007);
-        if (blood >= 0 && this.hero.hp < this.hero.max * (blood >= 7 ? .27 : .16)) amount += .02;
-        this.hero.hp = Math.min(this.hero.max, this.hero.hp + this.recovery(this.hero.max * amount * (blood >= 7 ? 1.2 : 1)));
-      }
+      let fraction = bat < 3 || isBoss(e.type) ? 0 : bat >= 14 ? .012 : bat >= 9 ? .009 : .007;
+      if (blood >= 0 && this.hero.hp < this.hero.max * (blood >= 7 ? .27 : .16)) fraction += .02;
       this.kills++;
       if (this.perks.has('inspire') && this.roomClock >= this.inspireUntil) {
         this.inspireUntil = this.roomClock + INSPIRE_SECONDS;
       }
       const soulHeal = this.ability?.onKill?.() ?? 0;
-      if (soulHeal) this.hero.hp = Math.min(this.hero.max, this.hero.hp + this.recovery(this.hero.max * soulHeal)); if (this.sound) sfx('kill'); this.killFx(e.x, e.y);
+      const flat = this.stats.named.includes('killHeal') ? 3 : 0;
+      this.restoreHealth((this.hero.max * (fraction + soulHeal) + flat) * (blood >= 7 ? 1.2 : 1));
+      if (this.sound) sfx('kill');
+      this.killFx(e.x, e.y);
       if (this.stats.named.includes('killShield')) this.giveShield(6, 1.5, 'kill');
       this.enemies = this.enemies.filter((o) => o !== e);
       // Летящие снаряды и выпущенные волны самостоятельны, подготовка отменяется.
@@ -1467,7 +1499,6 @@ export class Engine {
         if (hazard.owner === e && hazard.kind !== 'ring') hazard.cancelled = true;
       }
       this.spawnDrops(e);
-      if (this.hero.hp > 0 && this.stats.named.includes('killHeal')) { this.hero.hp = Math.min(this.hero.max, this.hero.hp + this.recovery(3)); }
     }
   }
 
@@ -1576,10 +1607,7 @@ export class Engine {
     if (d > 0) this.lostHealth = true;
     h.hp -= d;
     if (d > 0 && h.hp > 0 && h.hp <= h.max * .25 && !this.rescueUsed && this.gearRank('s-0-4') >= 0) {
-      this.rescueUsed = true;
-      const restored = Math.min(Math.ceil(h.max - h.hp), Math.round(this.recovery(h.max * .30)));
-      h.hp = Math.min(h.max, h.hp + restored);
-      this.addFx(h.x, h.y - 1.3, `+${restored}`, '#8fe1a0');
+      this.rescueUsed = this.restoreHealth(h.max * .30) > 0;
     }
     if (d > 0) { if (a) {
       a.hurtUntil = this.roomClock + 2.5;
@@ -1769,7 +1797,7 @@ export class Engine {
       }
     }
   }
-  private damageEnemyQuiet(e: Enemy, v: number) { e.hp -= v * this.enemyArmor(e); if (e.hp <= 0) this.damageEnemy(e, 0); }
+  private damageEnemyQuiet(e: Enemy, v: number) { if (e.hp > 0) this.applyEnemyDamage(e, v * this.enemyArmor(e)); if (e.hp <= 0 && this.enemies.includes(e)) this.damageEnemy(e, 0); }
 
   private attackMultiplier(e: Enemy) {
     return this.balance.damage * (e.aura ? this.balance.auraDamage : 1) * (e.elite ? 1.2 : 1);
@@ -2730,6 +2758,18 @@ export class Engine {
       g.save(); view.upright(g, f.x * C, f.y * C);
       const y = -32 - (0.8 - f.t) * C;
       g.textAlign = 'center'; g.strokeText(f.text, 0, y); g.fillText(f.text, 0, y); g.restore();
+    }
+    const heal = this.healNotice;
+    if (heal && !h.dead) {
+      g.save();
+      view.upright(g, Math.max(38, Math.min(W - 38, hx * C)), hy * C);
+      const y = view.y(hy * C) - view.y(0) < 96 ? 32 : -78 - 8 * (.88 - heal.left);
+      g.globalAlpha = Math.min(1, heal.left * 4);
+      g.font = '800 15px Rubik, sans-serif';
+      g.textAlign = 'center'; g.lineJoin = 'round'; g.lineWidth = 3;
+      g.strokeStyle = '#10261c'; g.fillStyle = '#94ffac';
+      g.strokeText(heal.label, 0, y); g.fillText(heal.label, 0, y);
+      g.restore();
     }
     g.globalAlpha = 1;
     g.restore();
