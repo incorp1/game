@@ -77,12 +77,13 @@ export function motherThreshold(route?: RunRoute) {
   return route === 'epic' ? .60 : route === 'heroic' ? .50 : .40;
 }
 export const ATTACK_NAMES: Record<string, string> = {
-  bellHammer: 'Удар молота Бронтара', junctionPulse: 'Обвал', epicMark: 'Разлом ауры',
+  bellHammer: 'Удар молота Бронтара', junctionPulse: 'Обвал', singleMark: 'Метка ауры', epicMark: 'Разлом ауры',
   contact: 'Касание врага', bossContact: 'Касание босса',
   salt: 'Кирка Солевика', moth: 'Чернильная капля', watcher: 'Рывок Щитоносца', root: 'Корень из-под пола',
   chime: 'Волна Камертона', motherFan: 'Пепельный веер Морвейны', motherRoot: 'Корни Морвейны', leafTrap: 'Лист-ловушка', bullFeint: 'Ложный рывок Варкана', bullCharge: 'Рывок Варкана', bullStomp: 'Топот Варкана', bullBack: 'Обратный рывок Варкана', echo: 'Эхо элиты', copper: 'Рикошет Медника', bellToll: 'Звон Бронтара',
 };
 export const LESSONS: Record<string, string> = {
+  singleMark: 'Одна метка фиксируется под ногами. Шагни за контур и стреляй.',
   epicMark: 'Круг фиксирует твою позицию. Выйди из него и не останавливайся, пока босс не поставит вторую метку.',
   junctionPulse: 'Выйди из заштрихованного круга, затем остановись для выстрела.',
   contact: 'Держи дистанцию: активные враги наносят урон при касании.',
@@ -90,8 +91,8 @@ export const LESSONS: Record<string, string> = {
   salt: 'Солевик поднимает кирку на 0,6 с. Сделай шаг назад — и у тебя 0,9 с на выстрел.',
   moth: 'Мольписец фиксирует направление при раскрытии крыльев. Уходи вбок, а не назад, или прячься за колонну.',
   watcher: 'Щитоносец фиксирует полосу за 0,85 с. Шагни вбок или укройся за опорой — от столкновения он уязвим 1,5 с.',
-  root: 'Корневик бьёт туда, где ты стоял. Короткий шаг в сторону, не беги через весь зал.',
-  binder: 'Переплётчик тянет нить к раненому союзнику 2 с. Прямое попадание в него прерывает лечение.',
+  root: 'Корневик фиксирует круг под тобой или впереди. Короткий шаг в сторону, не беги через весь зал.',
+  binder: 'Переплётчик тянет нить к раненому союзнику 2 с. Попади в него или пересеки нить для щита 10 на 3 с.',
   motherFan: 'Морвейна раскрывает листы-укрытия. В ярости выпускает второй веер с новым прицелом: останься за листом или смени сторону.',
   motherRoot: 'Если два круга появились вместе, уходи поперёк линии между ними. Двигайся до последней отметки, затем используй паузу для выстрелов.',
   leafTrap: 'Лист с трещиной исчезает до веера. Выбери другой или отойди от круга.',
@@ -99,7 +100,7 @@ export const LESSONS: Record<string, string> = {
   bullCharge: 'Варкан фиксирует линию за 1 с. Встань за опору — он застрянет на 1,8 с.',
   chime: 'Зелёный луч Камертона указывает на проход в волне.',
   bullStomp: 'В кольце топота есть разрыв шириной 2 клетки — он отмечен лучом заранее.',
-  bullBack: 'При 50% HP и ниже после первого рывка в паре Варкан идёт назад по фиолетовой полосе. После второго — топот.',
+  bullBack: 'Если к концу первого рывка осталось не более 50% HP, Варкан идёт назад по фиолетовой полосе. После второго — топот.',
   echo: 'Эхо повторяет атаку элиты через 1,3 с по штрихованному следу. Не возвращайся в него.',
   copper: 'Яркие отрезки показывают путь после отскока. С эпической аурой Медник отражает выстрел дважды.',
   bellToll: 'Зелёная полоса безопасна. Если видишь стрелку, сместись по ней после первого удара. После серии Бронтар снова идёт за тобой и отмечает удар молотом — не стой на месте.',
@@ -114,7 +115,8 @@ export interface RoomSpec {
   challengeVersion?: 2;
   kind: 'fight' | 'elite' | 'boss'; node: number; horizon: number;
   plan?: 'classic' | 'alternate'; bargain?: Bargain; extendedDeal?: boolean;
-  staged?: boolean; waves: { role?: Specialty; type: EType; mod?: 'echo' | 'sealed'; x?: number; y?: number }[][]; pillars: Rect[]; route?: RunRoute; seed?: number; name?: string;
+  scenario?: 'vein'|'siege'|'ambush'|'intercept'|'shatter'|'duel'|'trial';
+  victories?: number; empowered?: string; staged?: boolean; waves: { role?: Specialty; type: EType; mod?: 'echo' | 'sealed'; x?: number; y?: number }[][]; pillars: Rect[]; route?: RunRoute; seed?: number; name?: string;
 }
 
 interface Enemy extends RenderPosition {
@@ -129,7 +131,7 @@ interface Enemy extends RenderPosition {
   darkUntil?: number;
   exposedUntil?: number;
   exposureStacks?: number;
-  tacticAt?: number;
+  tacticAt?: number; windowUntil?: number;
   id: number; type: EType; x: number; y: number; r: number; hp: number; max: number;
   windup?: number; spawnTime?: number; st: 'spawn' | 'pos' | 'sig' | 'atk' | 'rec' | 'stun'; t: number; cd: number;
   fx: number; fy: number; dash: number; mod?: 'echo' | 'sealed'; elite: boolean;
@@ -141,7 +143,7 @@ type ElementBurst = 'boltArrow' | 'darkArrow' | 'holyArrow';
 interface Arrow { origin?: Enemy; rush?: boolean; x: number; y: number; vx: number; vy: number; dist: number; dmg: number; crit: boolean; pierce: number; hit: Set<number>; target: number; ranged: number; heroBonus?: number; chargedShot?: boolean; melee?: boolean; twoHand?: boolean; passesCover?: boolean; bounce?: number; homing?: boolean; perkBounce?: boolean; ricochet?: boolean; banked?: boolean; elementalOnly?: boolean; maxRange?: number; volleyBursts?: Set<ElementBurst>; stormStrike?: boolean }
 interface Shot { owner?: Enemy; x: number; y: number; vx: number; vy: number; dmg: number; src: string; bounce?: number; ribbon?: boolean }
 interface Hazard { cancelled?: boolean; repeatShot?: Shot; dashLength?: number; owner?: Enemy; warn?: number; w?: number; h?: number; label?: string; kind: 'arc' | 'circle' | 'ring' | 'rect'; x: number; y: number; r: number; dir: number; half: number; t: number; dmg: number; src: string; echo?: boolean; R?: number; gap?: number; fired?: boolean; threatened?: boolean }
-interface Fx { x: number; y: number; t: number; text: string; color: string; }
+interface Fx { targetId?: number; x: number; y: number; t: number; text: string; color: string; }
 
 export const PERK_RARITY = {
   common: { name: 'Обычное', color: '#d0c1af' }, rare: { name: 'Редкое', color: '#8fc5f6' }, epic: { name: 'Эпическое', color: '#dcb2f1' },
@@ -185,10 +187,10 @@ export const PERKS: Perk[] = [
   { id: 'resolve', name: 'Стойкость', desc: 'Ниже 40% здоровья получаешь на 20% меньше урона.', rarity: 'rare', role: 'defense', icon: 2 },
 ];
 
-export function perkOptions(taken: Set<string>, seed: number, node = 2) {
+export function perkOptions(taken: Set<string>, seed: number, node = 2, innate?: string, eyeGain = .1) {
   const random = rng(seed);
-  const hasElement = ELEMENT_IDS.some((id) => id !== 'holyArrow' && taken.has(id));
-  const pool = PERKS.filter((p) => !taken.has(p.id) && (hasElement || !['elementBoost', 'elementCrit'].includes(p.id)));
+  const hasElement = (!!innate && innate !== 'holyArrow') || ELEMENT_IDS.some((id) => id !== 'holyArrow' && taken.has(id));
+  const pool = PERKS.filter((p) => !taken.has(p.id) && (p.id !== 'eye' || eyeGain > 0) && (hasElement || !['elementBoost', 'elementCrit'].includes(p.id)));
   const epicChance = node >= 6 ? .28 : node >= 3 ? .18 : .09;
   const rareChance = node >= 5 ? .47 : .40;
   const pick = (choices: Perk[]) => {
@@ -322,6 +324,18 @@ export class Engine {
   }
   private spec!: RoomSpec; private pillars: Rect[] = [];
   private nova: { x: number; y: number; t: number; c: string }[] = []; private enemies: Enemy[] = []; private arrows: Arrow[] = []; private shots: Shot[] = []; private hazards: Hazard[] = []; private fx: Fx[] = [];
+  veinTaken = false;
+  private vein: Point | null = null;
+  private resonance?: PerkRole;
+  private nextShooter = 0;
+  private laneEntered = false;
+  private meteorAt = 0;
+  private goldUntil = 0;
+  private walking = false;
+  private walkedOnce = false;
+  onFirstStopShot?: () => void;
+  private linkHint = false;
+  private enraged = false;
   private heartsTaken = 0;
   private landedCrit = false;
   private lostHealth = false;
@@ -428,14 +442,14 @@ export class Engine {
   private updatePotion(dt: number) {
     const h = this.hero;
     if (h.dead) return;
-    if (this.spec?.bargain === 'silence') return;
+    const silent = this.spec?.bargain === 'silence';
+    if (silent) this.potionRegen = [];
     for (const regen of this.potionRegen ?? []) {
       const step = Math.min(dt, regen.left);
       h.hp = Math.min(h.max, h.hp + regen.rate * step);
       regen.left -= step;
     }
     if (this.potionRegen) retain(this.potionRegen, (regen) => regen.left > 1e-8);
-    if (this.cleared || !this.enemies.length) return;
     if (this.potion) {
       const p = this.potion;
       p.left -= dt;
@@ -445,12 +459,12 @@ export class Engine {
         if (this.stats?.weapon === 's-2-0') this.giveShield(Math.round(h.max * .15), 5, 'heart');
         this.heartsTaken = (this.heartsTaken ?? 0) + 1;
         const heartBoost = this.gearRank('counterattack_charm') >= 3 ? Math.min(1, this.heartsTaken * .1) : 0;
-        this.potionRegen.push({ left: 5, rate: h.max * .02 * (1 + .02*(this.stats?.training?.recovery ?? 0)) * (1 + Math.min(.6, this.gearBonus('heal')) + heartBoost) *
+        if (!silent) this.potionRegen.push({ left: 5, rate: h.max * .02 * (1 + .02*(this.stats?.training?.recovery ?? 0)) * (1 + Math.min(.6, this.gearBonus('heal')) + heartBoost) *
           (1 + relicFraction(this.stats?.relic, 'heal') + relicFraction(this.stats?.relic, 'redHeal')) });
-        this.addFx(h.x, h.y - .8, 'Лечение', '#a5e4ad');
+        this.addFx(h.x, h.y - .8, silent ? 'Сердце · без лечения' : 'Лечение', '#a5e4ad');
       }
     }
-    if (!(this.roomClock >= this.potionAt)) return;
+    if (this.cleared || !this.enemies.length || !(this.roomClock >= this.potionAt)) return;
     const cells: { x: number; y: number }[] = [];
     const far: typeof cells = [];
     for (let j = 0; j < Math.ceil(ROWS); j++) for (let i = 0; i < COLS; i++) {
@@ -488,8 +502,13 @@ export class Engine {
     this.spec = spec; this.contactCd = 0; this.hudLast = undefined; this.roomRandom = rng(spec.seed ?? 1); this.aimEnemy = null; this.aimReady = false; this.shakeT = 0; this.releaseT = 0; this.pillars = spec.pillars.map((p) => ({ ...p }));
     this.nova = []; this.impacts = []; this.enemies = []; this.arrows = []; this.weaponFollowup = []; this.repeats = []; this.darkMarks = []; this.shots = []; this.hazards = []; this.fx = [];
     this.comboTimes = {};
+    this.hero.soleCd = this.hero.reloadCd = this.dodgeCd = this.meteorAt = this.goldUntil = 0;
+    this.charged = this.walking = this.enraged = false;
     this.tempoReady = false; this.tempoCd = 0;
     Object.assign(this.arsenal, { heavySwings: 0, shots: 0, charge: 0, stacks: 0, stackUntil: 0, hasteUntil: 0, powerUntil: 0, hurtUntil: 0, guardUntil: 0, chain: 0, chainUntil: 0, shotStacks: 0, swordReady: false });
+    this.resonance = spec.empowered && this.perks.has(spec.empowered) ? PERKS.find(p=>p.id===spec.empowered)?.role : undefined;
+    this.veinTaken = this.laneEntered = false; this.nextShooter = 0;
+    this.vein = spec.scenario === 'vein' ? {x:1.4,y:7} : null;
     this.heartsTaken = 0;
     this.landedCrit = this.lostHealth = false;
     this.armorReadyAt = 0;
@@ -544,6 +563,7 @@ export class Engine {
     }
     this.auraIndex -= wave.length;
     this.waveIdx++;
+    if (this.waveIdx > 1) this.vein = null;
   }
 
   private spawnPoint(r: number, anchorX?: number, anchorY?: number, minimum = 1.55) {
@@ -720,6 +740,7 @@ export class Engine {
     const moveBonus = this.runBonuses().move;
     const inInk = this.inkTrail?.some(p => dist(h.x, h.y, p.x, p.y) < .59);
     const speed = (inInk ? 2.7 : 3.6) * Math.min(1.15 + moveBonus, this.stats.moveMul + moveBonus + (this.stats.weapon === 'demon' && this.stats.weaponRank === 14 ? .10 * (1 - h.hp / h.max) : 0) + (this.perks.has('swift') ? 0.08 : 0));
+    this.walking = false;
     const deadZone = h.still > 0 ? 8 : 5;
     if (s.on && mag > deadZone) {
       const k = stickPower(mag);
@@ -732,7 +753,7 @@ export class Engine {
       const ox = h.x, oy = h.y;
       this.moveCircle(h, h.vx * dt, h.vy * dt, HERO_RADIUS, this.enemies.filter((e) => e.hp > 0 && e.st !== 'spawn'), this.perks.has('throughWall'));
       const walked = dist(ox, oy, h.x, h.y);
-      if (walked > 1e-6) h.target = -1;
+      if (walked > 1e-6) { h.target = -1; this.walking = this.walkedOnce = true; }
       this.ability.walk(walked);
       if (this.stats.weapon === 'crossbow' && walked > 1e-6) this.arsenal.charge = addCrossbowCharge(this.arsenal.charge, dt);
       h.run += walked; h.still = 0; h.aim = Math.atan2(ty, tx);
@@ -740,6 +761,7 @@ export class Engine {
       if (h.still === 0 && h.run >= 2 && this.perks.has('sole') && h.soleCd <= 0) { const wing = this.perks.has('swift'); this.giveShield(wing ? 12 : 8, wing ? 2 : 1, 'sole');
         if (wing) this.nova.push({x:h.x,y:h.y,c:'#70efd9',t:.32}); h.soleCd = 4; }
       if (h.still === 0 && h.run >= 2 && this.perks.has('tempo') && this.tempoCd <= 0) this.tempoReady = true;
+      if (h.still === 0 && h.run >= 2 && (this.tempoReady || this.perks.has('sole') && h.soleCd === 4) && this.stats.weapon !== 'bow') h.run = 0;
       h.vx = h.vy = 0; h.still += dt; if (h.still > 0.2) h.run = 0;
     }
 
@@ -760,9 +782,11 @@ export class Engine {
     const close = w === 'demon' || w === 'sword' || w === 's-0-0';
     const candidate = close && !h.still ? this.pickTarget(this.enemies, true) : target;
     this.closeTarget = close && candidate && this.los(h.x, h.y, candidate.x, candidate.y) && dist(h.x, h.y, candidate.x, candidate.y) <= meleeArea(w, w === 'sword' && h.still >= .9).reach ? candidate : null;
-    this.aimReady = target !== null && h.cd <= 0;
+    this.aimReady = this.releaseT > 0;
     if (h.still >= (this.stats.weapon === 'staff' ? (this.stats.weaponRank ?? 0) >= 13 ? .036 : (this.stats.weaponRank ?? 0) >= 7 ? .06 : .12 : .12) && h.cd <= 0 && target) {
-      this.fire(target); if (this.sound) sfx('shot'); h.cd = this.stats.period / (this.ability.rate?.(h.hp/h.max) ?? 1) / (this.gearRank('invincible_bracelet') >= 14 && this.roomClock < 3.5 ? 1.21 : 1) * (this.gearRank('quickshot_bracelet') >= 0 && this.roomClock < (this.gearRank('quickshot_bracelet') >= 7 ? 3.5 : 1.5) ? .8 : 1) * (this.perks.has('string') ? 0.88 : 1) / ((this.perks.has('quick') ? 1.03 : 1) * this.weaponRate());
+      this.fire(target); h.run = 0; this.aimReady = true;
+      if (this.walkedOnce && this.onFirstStopShot) { this.onFirstStopShot(); this.onFirstStopShot = undefined; }
+      if (this.sound) sfx('shot'); h.cd = this.stats.period / (this.resonance === 'utility' ? 1.2 : 1) / (this.ability.rate?.(h.hp/h.max) ?? 1) / (this.gearRank('invincible_bracelet') >= 14 && this.roomClock < 3.5 ? 1.21 : 1) * (this.gearRank('quickshot_bracelet') >= 0 && this.roomClock < (this.gearRank('quickshot_bracelet') >= 7 ? 3.5 : 1.5) ? .8 : 1) * (this.perks.has('string') ? 0.88 : 1) / ((this.perks.has('quick') ? 1.03 : 1) * this.weaponRate());
     }
 
     if (this.repeats?.length) retain(this.repeats, (shot) => {
@@ -770,9 +794,9 @@ export class Engine {
       if (!this.cleared) this.arrows.push(shot.arrow);
       return false;
     });
-    if (this.spec?.bargain === 'collapse' && this.roomClock >= this.pulseClock && !this.cleared) {
+    if (this.spec?.bargain === 'collapse' && this.roomClock >= this.pulseClock && !this.cleared && !this.crowded()) {
       const pulse = this.spec.extendedDeal ? keeperPulse : { interval: 4, radius: 1.45, warning: 1.4, damage: 18 };
-      this.pulseClock += pulse.interval;
+      this.pulseClock = this.roomClock + pulse.interval;
       this.hazards.push({ kind:'circle', x:h.x, y:h.y, r:pulse.radius, t:pulse.warning, dir:0, half:0, dmg:pulse.damage, src:'junctionPulse' });
     }
     this.updateEnemies(dt);
@@ -788,7 +812,7 @@ export class Engine {
       if (!h.dead) this.updateHazards(dt);
     }
     if (h.dead) return;
-    this.fx = this.fx.filter((f) => (f.t -= dt) > 0).slice(-24);
+    retain(this.fx, f => (f.t -= dt) > 0);
     this.delayed = this.delayed.filter((d) => { d.t -= dt; if (d.t <= 0 && !this.cleared) { d.fn(); return false; } return d.t > 0; });
     this.updateContact(dt);
     this.updateDrops(dt);
@@ -798,13 +822,17 @@ export class Engine {
     }
     retain(this.meleeFx, (fx) => (fx.life -= dt) > 0);
     this.updatePotion(dt);
+    if (this.vein && this.waveIdx === 1 && dist(h.x,h.y,this.vein.x,this.vein.y) < .85) {
+      this.veinTaken = true; this.vein = null;
+      this.addFx(h.x,h.y-1,'+15 · в добычу','#ffdf80'); if (this.sound) sfx('coin');
+    }
     if (!this.cleared) {
       if (h.dead) return;
       if (this.spec.challengeVersion === 2) this.updateJunction(dt);
       else if (this.spec.reinforcement && this.waveIdx === 1) this.updateReinforcement();
       else if (this.enemies.length <= (this.spec.challenge || this.spec.staged ? 0 : 1) && this.waveIdx < this.spec.waves.length && this.enemies.every((e) => e.st !== 'spawn')) this.spawnWave();
       if (!this.enemies.length && this.waveIdx >= this.spec.waves.length) {
-        this.cleared = true; this.potion = null; this.shots = []; this.hazards = []; this.clearT = 0.85;
+        this.cleared = true; this.shots = []; this.hazards = []; this.clearT = 0.85;
       }
     } else if (this.clearT > 0) {
       this.clearT -= dt; if (this.clearT <= 0 || (this.drops.length === 0 && this.clearT < 0.42)) { this.clearT = 0; this.emitHud(); this.cb.onClear(this.kills, this.roomClock); }
@@ -826,7 +854,7 @@ export class Engine {
       this.addFx(this.hero.x, this.hero.y - 1.3, 'Вторая волна', '#ffd2a0');
     }
     if (!this.enemies.some((e) => e.st !== 'spawn')) return;
-    if (this.spec.bargain === 'collapse' || (this.pulseClock -= dt) > 0) return;
+    if (this.spec.bargain === 'collapse' || (this.pulseClock -= dt) > 0 || this.crowded()) return;
     this.pulseClock = this.waveIdx > 1 ? 3.2 : 4.5;
     this.hazards.push({ kind: 'circle', x: this.hero.x, y: this.hero.y, r: 1.7, dir: 0, half: 0, t: 1.15, dmg: 25, src: 'junctionPulse' });
   }
@@ -999,7 +1027,7 @@ export class Engine {
 
   private attackPower() {
     const a = this.arsenal, r = this.stats.weaponRank ?? 0;
-    const power = this.ability?.power?.(this.hero.hp / this.hero.max, this.spec?.node ?? 0, this.stats.weapon) ?? 1;
+    const power = this.ability?.power?.(this.hero.hp / this.hero.max, this.spec?.victories ?? this.spec?.node ?? 0, this.stats.weapon) ?? 1;
     if (!a) return this.stats.dmg * power * (1 + (this.perks.has('force') ? BASIC_PERK_BONUS : 0) + this.runBonuses().attack);
     const stacks = a.stackUntil > this.roomClock ? a.stacks : 0;
     const stormBoost = this.stats.weapon === 's-1-0' && r >= 7 && a.powerUntil > this.roomClock;
@@ -1009,7 +1037,7 @@ export class Engine {
       (this.kills ? relicFraction(relic, 'afterKill') : 0) +
       (this.lostHealth ? relicFraction(relic, 'afterHit') : 0);
     const heartPower = this.heartsTaken && this.gearRank('s-0-4') >= 5 ? 1.25 : 1;
-    return this.stats.dmg * power * (1 + conditional) * heartPower * (stormBoost ? 1.4 : 1) * (1 + (this.perks.has('force') ? BASIC_PERK_BONUS : 0) + this.runBonuses().attack) *
+    return this.stats.dmg * power * (this.resonance === 'attack' ? 1.18 : 1) * (1 + conditional) * heartPower * (stormBoost ? 1.4 : 1) * (1 + (this.perks.has('force') ? BASIC_PERK_BONUS : 0) + this.runBonuses().attack) *
       (1 + stacks * (r >= 13 ? .023 : .016) + (this.stats.weapon === 'sword' && r >= 4 ? Math.min(.20, a.swordHits * .02) : 0) + (this.stats.weapon === 'needler' && r >= 14 && a.powerUntil > this.roomClock ? a.shotStacks * .045 : 0) + (this.stats.weapon === 'scythe' && a.powerUntil > this.roomClock ? .14 : 0));
   }
 
@@ -1184,16 +1212,20 @@ export class Engine {
           this.damageEnemy(target, this.attackPower() * pulse.power, false, color);
           if (pulse.slow && target.hp > 0) target.frostUntil = this.roomClock + (isBoss(target.type) ? .25 : .75);
         }
-        if (pulse.heal) this.hero.hp = Math.min(this.hero.max, this.hero.hp + this.recovery(this.hero.max * pulse.heal));
+        if (pulse.heal && this.roomClock >= this.meteorAt) {
+          this.meteorAt = this.roomClock + 2;
+          this.hero.hp = Math.min(this.hero.max, this.hero.hp + this.recovery(this.hero.max * pulse.heal));
+        }
       }
     }
     if (a.stormStrike) this.applyArrowElements(e, a, new Set(['boltArrow']), false);
-    if (primary && e.hp > 0 && !this.openedGear && this.stats.gearRanks) {
+    if (primary && !this.openedGear && this.stats.gearRanks) {
       const gearElements = new Set<Element>();
       if (this.gearRank('frozen_bracelet') >= 0) gearElements.add('frostArrow');
       if (this.gearRank('thunder_bracelet') >= 0 || this.gearRank('s-1-1') >= 3 || this.gearRank('s-1-3') >= 3) gearElements.add('boltArrow');
       if (this.gearRank('blazing_bracelet') >= 0) gearElements.add('ember');
-      this.openedGear = this.applyArrowElements(e, a, gearElements, false);
+      this.openedGear = true;
+      this.applyArrowElements(e, a, gearElements, false);
       this.applyArrowElements(e, a);
     } else this.applyArrowElements(e, a);
     if (e.hp > 0 && this.perks.has('ember') && this.perks.has('poisonArrow') &&
@@ -1228,7 +1260,7 @@ export class Engine {
         const cfg = ELEMENTS[id];
         const ticks = cfg.duration / cfg.interval;
         const damage = scale(id) * cfg.total / ticks;
-        if (current && current.damage >= damage) continue;
+        if (current && current.damage > damage) continue;
         if (current) { current.damage = damage; current.remaining = ticks; }
         else (e.burns ??= []).push({ id, next: now + cfg.interval, remaining: ticks, damage });
         applied = true;
@@ -1237,7 +1269,7 @@ export class Engine {
         applied = true;
         const cfg = ELEMENTS[id]; timers[id] = now + cfg.cooldown;
         e.frostUntil = now + (isBoss(e.type) ? cfg.bossDuration : cfg.duration);
-        if (includePerks && this.perks.has('pierce') && this.perks.has('frostArrow') && this.comboReady('ice',2)) {
+        if (this.perks.has('pierce') && this.perks.has('frostArrow') && this.comboReady('ice',2)) {
           this.burst(e.x,e.y,'#9cecff',5);
           const behind = this.elementTargets(e,3,3,undefined, foe => {
             const dx=foe.x-e.x, dy=foe.y-e.y;
@@ -1324,7 +1356,7 @@ export class Engine {
     const rank = this.gearRank('vest_of_dexterity');
     if (rank < 3 || dist(this.hero.x, this.hero.y, e.x, e.y) >= 4) return;
     this.armorReadyAt = this.roomClock + 2;
-    const damage = this.attackPower() * (rank >= 9 ? .35 : .25) * (1 + relicFraction(this.stats?.relic, 'skill')) * (1 + Math.min(.6, this.gearBonus('boltArrow') + this.gearBonus('magic')));
+    const damage = this.attackPower() * (rank >= 9 ? .35 : .25) * (1 + relicFraction(this.stats?.relic, 'skill')) * (1 + .02 * (this.stats?.training?.rune ?? 0)) * (1 + Math.min(.6, this.gearBonus('boltArrow') + this.gearBonus('magic')));
     this.zaps.push({ x1: this.hero.x, y1: this.hero.y, x2: e.x, y2: e.y, t: .25, color: '#99ddff' });
     this.damageEnemy(e, damage, false, '#99ddff');
   }
@@ -1341,7 +1373,7 @@ export class Engine {
     const element = gold >= 3 ? 'ember' : poison >= 3 ? 'poisonArrow' : 'darkArrow';
     const fraction = gold >= 3 ? .18 : poison >= 3 ? (poison >= 9 ? .24 : .18) : (dark >= 9 ? .36 : .26);
     const color = gold >= 3 ? '#ffab64' : poison >= 3 ? '#bfe78e' : '#cb9cf7';
-    const power = this.attackPower() * fraction * (1 + relicFraction(this.stats?.relic, 'skill')) *
+    const power = this.attackPower() * fraction * (1 + .02*(this.stats?.training?.rune ?? 0)) * (1 + relicFraction(this.stats?.relic, 'skill')) *
       (1 + Math.min(.6, this.gearBonus(element) + this.gearBonus('magic')));
     this.armorReadyAt = this.roomClock + (gold >= 3 ? 1.5 : poison >= 3 ? 2 : 3);
     const nearby = gold >= 3 ? this.elementTargets(target, 1.5, 2) : dark >= 3 ? this.elementTargets(target, 2, 1) : [];
@@ -1377,10 +1409,14 @@ export class Engine {
     }
     dmg *= this.enemyArmor(e);
     if (crit && dmg > 0) this.landedCrit = true;
+    if ((e.windowUntil ?? 0) > this.roomClock) dmg *= 1.25;
+    if (e.type === 'mother' && !this.enraged && e.hp > dmg && e.hp - dmg < e.max * motherThreshold(this.spec?.route)) {
+      this.enraged = true; this.addFx(e.x,e.y-1.4,'ЯРОСТЬ','#ffae71'); if (this.sound) sfx('bell');
+    }
     e.hp -= dmg;
     if (dmg > 0) {
       e.flash = 0.10;
-      this.addFx(e.x, e.y - 0.6, `${Math.max(1, Math.round(dmg))}`, color ?? (crit ? '#f2b544' : '#ece6da'));
+      this.addFx(e.x, e.y - 0.6, `${Math.max(1, Math.round(dmg))}`, color ?? (crit ? '#f2b544' : '#ece6da'), e.id);
     }
     if (e.hp <= 0) {
       const bat = this.gearRank('vilebat_ring'), blood = this.gearRank('bloodthirsty_locket');
@@ -1461,8 +1497,8 @@ export class Engine {
     const h = this.hero; if (h.inv > 1e-8 || h.dead || this.cleared) return;
     const w = this.stats.weapon, r = this.stats.weaponRank ?? 0, a = this.arsenal;
     const agile = this.gearRank('agile_locket');
-    const dodge = this.stats.dodge + this.runBonuses().dodge + (h.still === 0 ? this.gearBonus('movingDodge') : 0) + (agile >= 0 && h.hp < h.max * .2 ? agile >= 7 ? .24 : .08 : 0) + (w === 'needler' && a?.stackUntil > this.roomClock ? a.stacks * (r >= 13 ? .009 : .006) : 0) +
-      (w === 'demon' ? (r >= 5 && h.still === 0 ? .10 : 0) + (r === 14 ? .10 * (1 - h.hp / h.max) : 0) : 0);
+    const dodge = this.stats.dodge + this.runBonuses().dodge + (this.walking ? this.gearBonus('movingDodge') : 0) + (agile >= 0 && h.hp < h.max * .2 ? agile >= 7 ? .24 : .08 : 0) + (w === 'needler' && a?.stackUntil > this.roomClock ? a.stacks * (r >= 13 ? .009 : .006) : 0) +
+      (w === 'demon' ? (r >= 5 && this.walking ? .10 : 0) + (r === 14 ? .10 * (1 - h.hp / h.max) : 0) : 0);
     if (src !== 'junctionPulse' && dodge && Math.random() < evadeRate(dodge, this.spec.horizon, this.spec.kind === 'boss')) {
       h.inv = .35;
       this.ability?.onDodge?.();
@@ -1490,10 +1526,11 @@ export class Engine {
     if (projectile && bulletproof >= 0 && h.hp < h.max * (bulletproof >= 7 ? .25 : .2)) protection += bulletproof >= 7 ? .30 : .10;
     if (contact && this.gearRank('iron_locket') >= 0 && h.hp < h.max * .2) protection += .10;
     if (shadow >= 7 && this.enemies.filter((e) => e.hp > 0).length >= 5) protection += shadow >= 13 ? .16 : .10;
-    if (gold >= 7 && a && a.hurtUntil - .5 > this.roomClock) protection += gold >= 13 ? .35 : .25;
+    if (gold >= 7 && this.goldUntil > this.roomClock) d *= gold >= 13 ? .65 : .75;
     d *= 1 - Math.min(.35, protection);
     if (h.still > 0) d *= 1 - .006*(this.stats.training?.block ?? 0);
     if (contact) d *= 1 - .01*(this.stats.training?.contact ?? 0);
+    if (this.resonance === 'defense') d *= .82;
     if (this.perks.has('padding')) d *= .97;
     if (h.hp < h.max * .40 && this.perks.has('resolve')) d *= .8;
     const reduction = d > 0 ? this.ability.defend() : 0;
@@ -1517,7 +1554,7 @@ export class Engine {
       a.hurtUntil = this.roomClock + 2.5;
       if (this.stats.weapon === 's-1-0') a.powerUntil = this.roomClock + 5;
       if (w === 'demon' && r >= 4) a.painCrit = Math.min(.45, a.painCrit + .45 * Math.min(d, h.max) / h.max);
-    } h.inv = 1.5; if (this.sound) sfx('hurt');   this.dmgBy[src] = (this.dmgBy[src] ?? 0) + d;
+    } this.goldUntil = this.roomClock + 3.5; h.inv = 1.5; if (this.sound) sfx('hurt');   this.dmgBy[src] = (this.dmgBy[src] ?? 0) + d;
     }
     if (d > 0) this.addFx(h.x, h.y - 0.7, `−${d}`, '#ff836c'); if (this.shake && d > 0) this.shakeT = 0.15;
     if (d > 0 && attacker && attacker.hp > 0) {
@@ -1560,7 +1597,9 @@ export class Engine {
   }
 
   private rangedActive() {
+    if (this.spec?.scenario === 'siege' && this.roomClock < this.nextShooter) return 2;
     let count = this.shots.length;
+    if (this.spec?.scenario === 'siege' && this.enemies.some(o=>o.st==='sig')) return 2;
     for (const e of this.enemies) if ((e.type === 'moth' || e.type === 'copper') && e.st === 'sig') count++;
     return count;
   }
@@ -1628,6 +1667,12 @@ export class Engine {
     }
   }
 
+  private openWindow(e: Enemy, seconds:number) {
+    e.windowUntil = this.roomClock + seconds;
+    this.addFx(e.x,e.y-1,'КОНТРАТАКА +25%','#ffdb84');
+    if (this.sound) sfx('opening');
+  }
+
   private interruptLink(e: Enemy) {
     const ally = this.enemies.find(o => o.id === e.link);
     if (!ally) return;
@@ -1636,6 +1681,8 @@ export class Engine {
     if (t <= .08 || t >= .92 || dist(this.hero.x,this.hero.y,e.x+t*dx,e.y+t*dy) > HERO_RADIUS+.12) return;
     e.link = 0; e.st = 'rec'; e.t = .8; e.cd = 6;
     this.giveShield(10,3,'intercept');
+    ally.windowUntil = e.windowUntil = this.roomClock + 1.6;
+    if (this.sound) sfx('intercept');
     this.addFx(this.hero.x,this.hero.y-1,'ПЕРЕХВАТ · +10','#9debd3');
   }
 
@@ -1659,7 +1706,10 @@ export class Engine {
         });
         if (e.hp <= 0) continue;
       }
-      if ((e.frostUntil ?? 0) > this.roomClock && !isBoss(e.type) && (e.st === 'pos' || e.st === 'rec')) continue;
+      if ((e.frostUntil ?? 0) > this.roomClock && !isBoss(e.type) && (e.st === 'pos' || e.st === 'rec')) {
+        e.flash = Math.max(0,(e.flash ?? 0)-dt); e.slow = Math.max(0,(e.slow ?? 0)-dt);
+        e.cd -= dt / (e.aura ? this.balance.cooldown : 1); continue;
+      }
       if (e.st !== 'pos') this.freeEnemy(e);
       e.slow = Math.max(0, (e.slow ?? 0) - dt);
       e.t -= dt; e.cd -= dt / (e.aura ? this.balance.cooldown : 1); e.flash = Math.max(0, (e.flash ?? 0) - dt);
@@ -1670,7 +1720,7 @@ export class Engine {
         case 'stun': if (e.t <= 0) { e.st = 'rec'; e.t = 0.4; } break;
         case 'rec': if (e.t <= 0) e.st = 'pos'; break;
         case 'pos': {
-          if (this.spec?.staged && !e.cast && e.cd <= 0) {
+          if ((this.spec?.staged || this.spec?.challenge) && !e.cast && e.cd <= 0) {
             const casting = this.enemies.filter(o => o.st === 'sig' || o.cast).length;
             const imminent = this.hazards.filter(z => !z.cancelled && z.owner?.st !== 'sig' && (z.kind === 'ring' ? !z.fired && Math.abs(dist(h.x,h.y,z.x,z.y)-z.R!) < 3 : z.t <= 1.3)).length;
             if (casting + imminent >= 2) e.cd = .2;
@@ -1709,10 +1759,14 @@ export class Engine {
     return true;
   }
 
+  private crowded() {
+    return this.hazards.some(z=>!z.cancelled && z.t>0 && z.t<1.45) || this.enemies.filter(e=>e.st==='sig' || e.cast).length >= 2;
+  }
+
   private epicTactic(e: Enemy) {
     if (this.spec?.route !== 'epic' || !e.aura) return false;
     const boss = isBoss(e.type);
-    if (e.cd > 0 || this.roomClock < (e.tacticAt ?? (boss ? 7 : 4)) || (!boss && this.hero.still < .65)) return false;
+    if ((!boss && this.crowded()) || e.cd > 0 || this.roomClock < (e.tacticAt ?? (boss ? 7 : 4)) || (!boss && this.hero.still < .65)) return false;
     e.tacticAt = this.roomClock + (boss ? 12 : 8);
     const mark = (label: string) => this.hazards.push({ owner: e, kind: 'circle', x: this.hero.x, y: this.hero.y,
       r: boss ? 1.26 : 1.05, dir: 0, half: 0, t: boss ? 1.12 : 1, dmg: (boss ? 19 : 14) * this.attackMultiplier(e),
@@ -1773,7 +1827,7 @@ export class Engine {
       case 'watcher':
         if (nx || ny) { e.fx = nx; e.fy = ny; }
         if (d > 3.55 && this.heroicFlank(e, nx, ny, d, 1.5 * move, dt)) break;
-        if (sight && d < 4.5 && e.cd <= 0) {
+        if ((sight || (this.spec?.scenario === 'shatter' && this.pillars.some(p=>p.expires))) && d < 4.5 && e.cd <= 0) {
           e.dash = Math.max(1, d + 0.35);
           sig(0.85);
         } else if (d > 3.5 || !sight) chase(1.5);
@@ -1785,10 +1839,11 @@ export class Engine {
           e.attacks++; e.cd = 4;
           const partner = this.enemies.find(o=>o.type==='salt' && !o.role && o.st==='pos');
           const distance = partner ? dist(hx,hy,partner.x,partner.y) || 1 : 1;
-          const x = partner ? hx+(hx-partner.x)*1.25/distance : hx;
-          const y = partner ? hy+(hy-partner.y)*1.25/distance : hy;
-          const open = partner && x>1 && x<COLS-1 && y>1 && y<ROWS-1 && !this.inPillar(x,y,.5);
-          this.hazards.push({ owner:e, kind:'circle', x:open?x:hx, y:open?y:hy, r:(open?1:.8)*area, dir:0,half:0,t:open?1.45:1,dmg:20*am,src:'root' });
+          const predict = this.spec?.scenario && this.walking && e.attacks % 2 === 1;
+          const x = predict ? hx + this.hero.vx*.36 : partner ? hx+(hx-partner.x)*1.25/distance : hx;
+          const y = predict ? hy + this.hero.vy*.36 : partner ? hy+(hy-partner.y)*1.25/distance : hy;
+          const open = (partner || predict) && x>1 && x<COLS-1 && y>1 && y<ROWS-1 && !this.inPillar(x,y,.5);
+          this.hazards.push({ owner:e, kind:'circle', x:open?x:hx, y:open?y:hy, r:(open?1:.8)*area, label:open && predict ? '»' : undefined, dir:0,half:0,t:open?1.45:1,dmg:20*am,src:'root' });
           this.afterAttack(e, { kind: 'circle', x: this.hero.x, y: this.hero.y, r: 0.8 * area, dir: 0, half: 0, t: 1, dmg: 20 * am, src: 'root' });
         }
         break;
@@ -1797,11 +1852,11 @@ export class Engine {
         if (!sight) chase(1.4);
         else if (want) drift(nx * want, ny * want, 1.4);
         if (e.cd <= 0) {
-          const ally = this.enemies.filter((o) => o !== e && o.st !== 'spawn' && o.type !== 'binder' && o.hp < o.max)
+          const ally = this.enemies.filter((o) => o !== e && o.st !== 'spawn' && o.type !== 'binder' && (o.hp < o.max || (this.spec?.scenario === 'intercept' && !e.attacks)))
             .sort((a, b) => dist(a.x, a.y, e.x, e.y) - dist(b.x, b.y, e.x, e.y))[0];
           if (ally && this.los(e.x,e.y,ally.x,ally.y)) {
             e.link = ally.id; sig(2);
-            this.addFx(e.x,e.y-1,'ПЕРЕСЕКИ СВЯЗЬ','#97f2d7');
+            if (!this.linkHint) { this.linkHint = true; this.addFx(e.x,e.y-1,'Пересеки нить → щит','#97f2d7'); }
           } else e.cd = 1;
         }
         break;
@@ -1834,14 +1889,19 @@ export class Engine {
             const strike = (lane: number, t: number, label: string) => this.hazards.push({ owner: e,
               kind: 'rect', x: lane * width, y: 0, w: width, h: ROWS, r: 0, dir: 0, half: 0,
               t, dmg: 22 * am, src: 'bellToll', label });
+            this.laneEntered = false;
             this.safe = { x: free * width, next: current * width, t: total };
             struck.forEach(lane => strike(lane, start, '1'));
             this.delayed.push({ t: start, fn: () => {
               if (!this.enemies.includes(e)) return;
+              this.laneEntered = Math.floor(this.hero.x/width) === free;
               this.safe = { x: current * width, t: total - start };
               strike(free, shift, '2');
               struck.forEach(lane => { if (lane !== current) strike(lane, shift + .75, '3'); });
             } });
+            this.delayed.push({t:total,fn:()=>{
+              if (this.laneEntered && Math.floor(this.hero.x/width) === current && this.enemies.includes(e)) this.openWindow(e,1.5);
+            }});
             sig(total + .06);
             break;
           }
@@ -1979,6 +2039,7 @@ export class Engine {
           this.addFx(e.x, e.y - 1.1, 'ВТОРОЙ ВЕЕР', '#ffd2a0');
         } else {
           e.charges++; e.st = 'rec'; e.t = 1.35; e.cd = e.t;
+          if (this.spec?.plan === 'alternate') this.openWindow(e,e.t);
           this.afterAttack(e, null);
         }
         break;
@@ -1992,16 +2053,18 @@ export class Engine {
       case 'bell':
         e.st = 'stun'; e.t = e.attacks % 2 === 0 ? 1.15 : 0.8; e.cd = e.t + (e.hp <= e.max / 2 ? 1.1 : 1.6); this.addFx(e.x, e.y - 1.2, 'ОКНО ДЛЯ ВЫСТРЕЛА', '#f2b544'); this.afterAttack(e, null); break;
       case 'copper':
+        this.nextShooter = this.roomClock + .55;
         this.shots.push({ owner: e, x: e.x, y: e.y, vx: e.fx * 3.5 * shotSpeed, vy: e.fy * 3.5 * shotSpeed, dmg: 18 * em, src: 'copper', bounce: this.rebounds(e), ribbon: false });
         e.st = 'rec'; e.t = 0.6; e.cd = 2.6 + Math.random(); this.afterAttack(e, null); break;
       case 'moth':
+        this.nextShooter = this.roomClock + .55;
         this.shots.push({ owner: e, x: e.x, y: e.y, vx: e.fx * 4 * shotSpeed, vy: e.fy * 4 * shotSpeed, dmg: 16 * em, src: 'moth', ribbon: this.ribbon() });
         e.st = 'rec'; e.t = 0.5; e.cd = 2.2 + Math.random(); this.afterAttack(e, null); break;
       case 'watcher': case 'bull':
         if (e.type === 'watcher') {
           const moth = this.enemies.find(o=>o.type==='moth' && o.st==='pos');
           if (moth) {
-            moth.exposedByDash = this.roomClock + 1.65;
+            moth.windowUntil = moth.exposedByDash = this.roomClock + 1.65;
             this.addFx(moth.x,moth.y-1,'ОТКРЫТ','#ffdb84');
           }
         }
@@ -2033,7 +2096,10 @@ export class Engine {
       this.hurt((e.type === 'bull' ? 30 : 24) * em, e.type === 'bull' ? (e.reverse ? 'bullBack' : 'bullCharge') : 'watcher', e);
     }
     if (wall && !reachesHero) {
-      if (e.type === 'watcher') { e.st = 'stun'; e.t = 1.5; e.cd = 2.5; this.addFx(e.x, e.y - 0.8, 'УЯЗВИМ!', '#f2b544'); return; }
+      if (e.type === 'watcher') {
+        if (wall.pillar?.expires) this.pillars = this.pillars.filter(p=>p!==wall.pillar);
+        if (this.sound) sfx('opening');
+        e.st = 'stun'; e.t = 1.5; e.cd = 2.5; this.addFx(e.x, e.y - 0.8, 'УЯЗВИМ!', '#f2b544'); return; }
       const hitP = wall.pillar;
       if (hitP) {
         const tough = this.spec?.route === 'heroic' || this.spec?.route === 'epic';
@@ -2043,7 +2109,7 @@ export class Engine {
         else {
           this.pillars = this.pillars.filter(p => p !== hitP);
           if (tough && this.pillars.length === 1) this.pillars[0].cracked = false;
-        } e.st = 'stun'; e.t = 1.8; this.addFx(e.x, e.y - 1, 'ОГЛУШЁН!', '#f2b544'); }
+        } e.st = 'stun'; e.t = 1.8; if (this.sound) sfx('opening'); this.addFx(e.x, e.y - 1, 'ОГЛУШЁН!', '#f2b544'); }
       else { e.st = 'rec'; e.t = 1.25; this.addFx(e.x, e.y - 1, 'ОКНО ДЛЯ ВЫСТРЕЛА', '#f2b544'); }
       this.endCharge(e); return;
     }
@@ -2132,7 +2198,7 @@ export class Engine {
       if (z.t > 0) return true;
       if (z.kind !== 'rect') this.attackImpact(z.x, z.y, z.r, z.src, z.kind === 'arc', z.dir, z.half);
       if ((z.kind === 'rect' || z.src === 'bellHammer') && this.sound) sfx('bell');
-      if (exposed) this.hurt(z.dmg, z.src, z.owner);
+      if (exposed) this.hurt(z.dmg, z.src === 'epicMark' && z.owner && !isBoss(z.owner.type) ? 'singleMark' : z.src, z.owner);
       else if (z.threatened && this.dodgeCd <= 0 && this.stats.named.includes('dodgeShield')) {
         this.giveShield(8, 2, 'dodge'); this.dodgeCd = 6; this.addFx(h.x, h.y - 0.8, '◇ +8', '#a8d7fb');
       }
@@ -2164,7 +2230,18 @@ export class Engine {
     if (k === 'flame') { this.burst(x, y, '#ff8a3d', 5); this.burst(x, y, '#ffd36b', 4); this.nova.push({ x, y, t: 0.25, c: '#ff8a3d' }); return; }
     this.burst(x, y, c, 6); this.burst(x, y, '#ffffff', 3); this.nova.push({ x, y, t: 0.4, c });
   }
-  private addFx(x: number, y: number, text: string, color: string) { this.fx.push({ x, y, t: 0.8, text, color }); }
+  private addFx(x: number, y: number, text: string, color: string, targetId?: number) {
+    if (targetId !== undefined) {
+      const previous = this.fx.find(f => f.targetId === targetId && f.t > .62);
+      if (previous) { previous.text = String(+previous.text + +text); return; }
+    }
+    if (this.fx.length >= 24) {
+      const number = this.fx.findIndex(f => f.targetId !== undefined);
+      if (number < 0 && targetId !== undefined) return;
+      this.fx.splice(Math.max(0, number),1);
+    }
+    this.fx.push({ x, y, t: targetId === undefined ? 1.15 : .8, text, color, targetId });
+  }
 
   // ——— Отрисовка ———
   private getArenaLayer() {
@@ -2264,7 +2341,7 @@ export class Engine {
       const sx = lane * C, width = COLS * C / 4;
       g.fillStyle = 'rgba(111,191,115,0.14)'; g.fillRect(sx + inset, 0, width - 2 * inset, ROWS * C);
       g.strokeStyle = '#6fbf73'; g.lineWidth = 2; g.setLineDash([6, 4]); g.strokeRect(sx + inset, 2, width - 2 * inset, ROWS * C - 4); g.setLineDash([]);
-      g.fillStyle = '#8fdf93'; g.font = '700 11px Rubik, sans-serif'; g.textAlign = 'center'; g.fillText('↓ УКРЫТИЕ ↓', sx + 1.5 * C, ROWS * 0.72 * C);
+      g.fillStyle = '#8fdf93'; g.font = '700 11px Rubik, sans-serif'; g.textAlign = 'center'; g.fillText('↓ ПРОХОД ВОЛНЫ ↓', sx + 1.5 * C, ROWS * 0.72 * C);
       for (const y of [0.32, 0.55, 0.83]) { const cy = ROWS * y * C, cx = sx + 1.5 * C; g.beginPath(); g.moveTo(cx - 7, cy - 3); g.lineTo(cx, cy + 4); g.lineTo(cx + 7, cy - 3); g.stroke(); }
     }
     }
@@ -2297,11 +2374,18 @@ export class Engine {
       if (z.kind === 'circle') g.arc(z.x * C, z.y * C, Math.max(0, z.r * C), 0, Math.PI * 2);
       else if (z.kind === 'arc') { g.moveTo(z.x * C, z.y * C); g.arc(z.x * C, z.y * C, Math.max(0, z.r * C), z.dir - z.half, z.dir + z.half); g.closePath(); }
       else if (z.kind === 'ring') {
-        g.lineWidth = z.r * C * 2; g.strokeStyle = 'rgba(255,67,87,0.48)';
-        const gapA = Math.asin(Math.min(1, (z.src === 'chime' ? 1.55 : 1) / Math.max(z.R!, .01)));
-        g.arc(z.x * C, z.y * C, Math.max(0, z.R! * C), z.gap! + gapA, z.gap! + Math.PI * 2 - gapA); g.stroke(); g.lineWidth = 1.5; continue;
+        // Вырез — прямая полоса той же ширины, что в проверке столкновения.
+        const width = (z.src === 'chime' ? 1.55 : 1) * C;
+        const radius = z.R! * C, size = radius + z.r*C + 2;
+        g.save(); g.translate(z.x*C,z.y*C); g.rotate(z.gap!);
+        g.beginPath(); g.rect(-size,-size,size*2,size*2); g.rect(0,-width,size,width*2); g.clip('evenodd');
+        g.lineWidth = z.r*C*2; g.strokeStyle='rgba(255,67,87,0.48)';
+        g.beginPath(); g.arc(0,0,radius,0,Math.PI*2); g.stroke(); g.restore(); continue;
       }
       g.fill(); g.stroke();
+      if (z.src === 'root' && z.label === '»') {
+        g.save(); g.setLineDash([4,3]); g.lineWidth=2; g.strokeStyle='#ffd483'; g.stroke(); g.restore();
+      }
       if (z.src === 'epicMark') {
         g.fillStyle = '#f4d6ff'; g.font = '700 15px Rubik, sans-serif'; g.textAlign = 'center';
         g.fillText(z.label ?? '✦', z.x * C, z.y * C + 5);
@@ -2388,6 +2472,12 @@ export class Engine {
       }
       g.restore();
     };
+    if (this.vein) {
+      g.save(); view.upright(g,this.vein.x*C,this.vein.y*C);
+      g.font = 'bold 16px Rubik'; g.textAlign = 'center'; g.fillStyle = '#ffda79';
+      g.strokeStyle = '#34220a'; g.lineWidth = 4;
+      g.strokeText('✦ 15',0,0); g.fillText('✦ 15',0,0); g.restore();
+    }
     if (this.potion) {
       const { x, y, left } = this.potion;
       g.save();
@@ -2440,7 +2530,7 @@ export class Engine {
       g.beginPath(); g.ellipse(hx*C, hy*C, 15, 8, 0, 0, Math.PI*2); g.stroke(); g.restore();
       const outfit = ok(this.equippedHeroSprite) ? this.equippedHeroSprite : SPR[this.ability.build.id];
       if (ok(outfit)) {
-        const bob = h.still === 0 ? Math.sin(ts / 78) * 1.4 : 0;
+        const bob = this.walking ? Math.sin(ts / 78) * 1.4 : 0;
         g.save(); view.upright(g, hx * C, hy * C);
         const flip = Math.cos(facing) < 0;
         drawBattleSprite(g, outfit, 0, bob, 49, flip);
@@ -2568,6 +2658,16 @@ export class Engine {
     }
     g.globalAlpha = 1;
     g.strokeStyle = '#121014';
+    g.save(); g.strokeStyle='#ff927c'; g.lineWidth=1.6;
+    for (const z of this.hazards) {
+      if (z.cancelled || z.t <= 0 || z.t > .25 || z.kind === 'ring') continue;
+      g.beginPath();
+      if (z.kind==='rect') g.rect(z.x*C,z.y*C,z.w!*C,z.h!*C);
+      else if (z.kind==='arc') { g.moveTo(z.x*C,z.y*C); g.arc(z.x*C,z.y*C,z.r*C,z.dir-z.half,z.dir+z.half); g.closePath(); }
+      else g.arc(z.x*C,z.y*C,z.r*C,0,Math.PI*2);
+      g.stroke();
+    }
+    g.restore();
     for (const f of this.fx) {
       g.globalAlpha = Math.min(1, f.t * 3); g.fillStyle = f.color;
       g.font = '900 15px Rubik, sans-serif';
@@ -2634,7 +2734,7 @@ export class Engine {
         else for (const offset of e.type === 'mother' ? [-.5,-.25,0,.25,.5] : [0]) {
         const dir = a + offset;
         const reach = 3.5;
-        const wall = firstWall(e.x,e.y,Math.cos(dir)*reach,Math.sin(dir)*reach,this.pillars,0);
+        const wall = firstWall(e.x,e.y,Math.cos(dir)*reach,Math.sin(dir)*reach,this.pillars,SHOT_RADIUS);
         guide(g,x,y,dir,r,reach*C*(wall?.t ?? 1),charge,color);
       }
     }
@@ -2703,6 +2803,9 @@ export class Engine {
       g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
       if (e.type === 'bull') { g.fillStyle = '#ece6da'; g.beginPath(); g.moveTo(x - r, y - r * 0.5); g.lineTo(x - r * 1.4, y - r * 1.2); g.lineTo(x - r * 0.6, y - r * 0.8); g.moveTo(x + r, y - r * 0.5); g.lineTo(x + r * 1.4, y - r * 1.2); g.lineTo(x + r * 0.6, y - r * 0.8); g.fill(); }
     }
+    if ((e.windowUntil ?? 0) > this.roomClock) {
+      g.strokeStyle='#ffdb84'; g.lineWidth=2; g.beginPath(); g.ellipse(x,y,r+5,r*.6,0,0,Math.PI*2); g.stroke();
+    }
     if (e.st === 'stun') { g.save(); view.upright(g, x, y); g.fillStyle = '#f2b544'; g.font = '700 11px Rubik'; g.textAlign = 'center'; g.fillText('★', 0, -r * 3 - 6); g.restore(); }
     if (!isBoss(e.type)) {
       g.save(); view.upright(g, x, y);
@@ -2751,7 +2854,29 @@ const POOLS: Record<Biome, EType[][]> = {
   bronze: [['copper', 'salt'], ['copper', 'moth', 'watcher'], [], ['copper', 'root', 'watcher'], ['copper', 'binder', 'moth'], [], ['watcher', 'copper', 'root', 'binder'], ['copper', 'moth', 'salt', 'root']],
 };
 
-export function makeRoom(node: number, horizon: number, route: RunRoute = 'standard', runSeed = 0, legacyJunction = false, previousChallenge = false, legacyCombat = false): RoomSpec {
+// Один порядок на попытку; старые походы не получают новые волны задним числом.
+export const resonanceText = {attack:'атака +18%',defense:'входящий урон −18%',utility:'стрельба +20%'};
+
+export function journeyRoom(base: RoomSpec, attempt?: number, trial?: string): RoomSpec {
+  const {node, horizon} = base;
+  if (!attempt || horizon < 2 || base.kind !== 'fight') return base;
+  if (node === 8 && trial) return { ...base, name:'Испытание резонанса', scenario:'trial', staged:true, pillars:[],
+    waves:[[{type:'watcher',mod:'sealed',x:6,y:6},{type:'moth',x:6,y:3},{type:'root',mod:'echo',x:2,y:4}]] };
+  if (node === 4) return {...base, scenario:'duel', name:base.name ?? 'Дуэль'};
+  const index = [1,2,5,7].indexOf(node);
+  if (index < 0) return base;
+  const offset = (attempt - 1 + horizon) % 4;
+  const scenario = (['intercept','shatter','vein','siege'] as const)[(index+offset)%4];
+  const room = {...base, scenario, staged:true, pillars:[] as Rect[]};
+  switch (scenario) {
+    case 'intercept': return {...room,name:'Перехват',waves:[[{type:'binder',x:2,y:6},{type:'watcher',x:10,y:6}],[{type:'salt'},{type:'moth'}]]};
+    case 'shatter': return {...room,name:'Хрупкая опора',waves:[[{type:'watcher',x:6,y:5},{type:'root',role:'sculptor',x:3,y:4}],[{type:'moth'},{type:'watcher'}]]};
+    case 'vein': return {...room,name:'Жила · +15 монет',pillars:[{x:3,y:8,w:1.5,h:1}],waves:[[{type:'root',x:9,y:5},{type:'salt',x:5,y:4}],[{type:'copper'},{type:'salt'},{type:'moth'}]]};
+    case 'siege': return {...room,name:'Осада',pillars:[{x:5,y:8,w:2,h:1}],waves:[[{type:'moth',x:2,y:4},{type:'copper',x:10,y:4}],[{type:'root'},{type:'watcher'}]]};
+  }
+}
+
+export function makeRoom(node: number, horizon: number, route: RunRoute = 'standard', runSeed = 0, legacyJunction = false, previousChallenge = false, legacyCombat = false, planOverride?: 'classic'|'alternate'): RoomSpec {
   const kind = NODE_KINDS[node - 1]; const biome = biomeOf(horizon);
   const seed = (runSeed + horizon * 997 + node * 131) >>> 0;
   const random = rng(seed);
@@ -2764,7 +2889,7 @@ export function makeRoom(node: number, horizon: number, route: RunRoute = 'stand
     if (horizon >= 13) b.pillars.forEach((pillar, i) => {
       pillar.y += ((horizon + i) % 3 - 1) * .65;
     });
-    const plan = horizon > 1 && !legacyCombat && random() < .5 ? 'alternate' : 'classic';
+    const plan = horizon > 1 && !legacyCombat ? planOverride ?? (random() < .5 ? 'alternate' : 'classic') : 'classic';
     if (b.boss === 'bull' && plan === 'alternate') b.pillars.forEach((pillar,i)=>{ pillar.cracked = i%2 === Number(flip); });
     const name = plan === 'alternate' ? { bull:'Хрупкие опоры', mother:'Лист-ловушка', bell:'Смена полос' }[b.boss as 'bull'|'mother'|'bell'] : undefined;
     return { ...meta, kind, plan, name, waves: [[{ type: b.boss }]], pillars: b.pillars };

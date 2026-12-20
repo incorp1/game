@@ -241,12 +241,12 @@ export function heroEffect(build: HeroBuild) {
     ward: 'Три блока за комнату. После блока — 0,4 с неуязвимости.', double: 'Движение +10%. При выстреле есть шанс выпустить вторую стрелу.',
     flare: 'Вспышка поражает соседей и выпускает лучи света.', barrage: 'Может выпустить веер из 2 стрел, ниже 45% здоровья — из 4.',
     bubble: `После 15 с с уроном +${bonus(20)}% получает 2 с неуязвимости и +25% к темпу.`,
-    growth: `Урон +${bonus(5.2)}% за комнату, до +${bonus(42)}%.`, thunder: 'Молния замедляет врагов.',
-    meteor: 'Огненный метеор восстанавливает 3,5% здоровья.', staff: 'Посох поражает цель и ближайших врагов.',
+    growth: `Урон +${bonus(4)}% за выигранный бой, до +${bonus(32)}%.`, thunder: 'Молния замедляет врагов.',
+    meteor: 'Огненный метеор восстанавливает 3,5% здоровья не чаще раза в 2 с.', staff: 'Посох поражает цель и ближайших врагов.',
     dragon: 'Луи поджигает цель и бьёт соседнего врага.', storm: 'Гнев Олимпа наносит цепной урон молнией.',
     strike: `Раз в 4 с заряжает следующий залп: +${Math.round(90 * strength)}% урона.`,
-    bulwark: `После 1,25 с непрерывного движения следующий удар слабее на ${format(Math.min(55,30*strength))}%.`,
-    evade: 'На расстоянии менее 3 клеток урон ×1,5. Любой уворот усиливает атаку на 0,55 с.',
+    bulwark: `После 1,25 с непрерывного движения следующий удар слабее на ${format(Math.min(65,30*strength))}%.`,
+    evade: 'На расстоянии менее 3 клеток урон ×1,5. Отдельный шанс уклонения до 22%. Любой уворот усиливает атаку на 0,55 с.',
   };
   const pulse = PULSES[kind];
   return effects[kind] + (pulse ? ` Каждое ${n}-е попадание: ${bonus(100*pulse[1])}% атаки.` : '');
@@ -326,7 +326,7 @@ export class HeroAbility {
   }
   power(hp: number, room: number, weapon: string) {
     if (this.kind === 'rage') return 1 + (1-hp)*rageFactor(this.build);
-    const n = this.kind === 'growth' ? Math.min(.42, room * .052) : this.kind === 'shadow' && this.time % 8 < 4 ? .24 : this.kind === 'bubble' && this.time % 17 < 15 ? .20 : this.kind === 'soul' ? this.souls * .025 : this.kind === 'blade' && ['demon','sword'].includes(weapon) ? .17 : this.kind === 'evade' && this.flash > 0 ? .20 : 0;
+    const n = this.kind === 'growth' ? Math.min(.32, room * .04) : this.kind === 'shadow' && this.time % 8 < 4 ? .24 : this.kind === 'bubble' && this.time % 17 < 15 ? .20 : this.kind === 'soul' ? this.souls * .025 : this.kind === 'blade' && ['demon','sword'].includes(weapon) ? .17 : this.kind === 'evade' && this.flash > 0 ? .20 : 0;
     return 1 + n * this.strength;
   }
   extras(hp: number) {
@@ -346,7 +346,7 @@ export class HeroAbility {
   defend() {
     if (this.kind === 'ward' && this.blocks < 3) { this.blocks++; this.flash = .55; return 100; }
     if (this.kind === 'bubble' && this.time % 17 >= 15) return 100;
-    if (this.kind === 'bulwark' && this.steps >= 1.25) { this.steps = 0; this.flash = .55; return Math.min(55, 30 * this.strength); }
+    if (this.kind === 'bulwark' && this.steps >= 1.25) { this.steps = 0; this.flash = .55; return Math.min(65, 30 * this.strength); }
     if (this.kind === 'evade' && Math.random() < Math.min(.22,.11 * this.strength)) { this.flash = .55; return 100; }
     return 0;
   }

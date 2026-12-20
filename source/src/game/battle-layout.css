@@ -36,3 +36,13 @@
 .battle-screen .battle-stick{background:radial-gradient(circle,#224b7930 48%,#14518750 70%);border:3px solid #fff9;box-shadow:0 0 0 2px #15395544,inset 0 0 0 2px #30446c42}
 .battle-screen .battle-stick-idle{opacity:.62}
 .battle-screen .battle-stick-idle i,.battle-screen .battle-thumb{border-radius:50%;border:2px solid #c4f5ff;background:radial-gradient(circle at 35% 22%,#87f5ff,#289cfc 43%,#1956d1 82%);box-shadow:inset 0 -4px 0 #1536a977,0 3px 5px #19314c66}
+
+@media(max-width:390px){
+  .perk-panel .perk-cards{grid-template-columns:1fr!important;gap:7px}
+  .perk-panel .perk-card{grid-template-columns:56px 1fr;grid-template-rows:auto auto auto;gap:2px 6px;text-align:left;padding:6px 8px;justify-items:start}
+  .perk-card>.rune-art{grid-row:1/4;grid-column:1;justify-self:center}
+  .perk-card>small,.perk-card>b,.perk-card>.perk-card-desc{grid-column:2}
+  .perk-panel .perk-card>b{min-height:0;font-size:14px;display:block;background:none;color:var(--perk-cap);padding:0}
+  .perk-panel .perk-card-desc{font-size:13px;padding:0;line-height:1.25}
+  .perk-panel .perk-card-desc small{font-size:11px;margin-top:2px}
+}

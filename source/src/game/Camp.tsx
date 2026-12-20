@@ -351,7 +351,7 @@ function GearMastery({ p, item, act }: { p: Profile; item: Item; act?: Act }) {
   const { xp, level } = gearProgress(p, item.base);
   const next = GEAR_UPGRADES[level];
   const previous = GEAR_UPGRADES[level - 1]?.xp ?? 0;
-  const stat = { weapon: 'Атака', bracelet: 'Атака', armor: 'Защита', ring: 'Здоровье', amulet: 'Здоровье' }[baseOf(item.base).slot];
+  const stat = { weapon: 'Атака', bracelet: 'Прибавка к атаке × Арсенал', armor: 'Общая защита', ring: 'Общее здоровье', amulet: 'Общее здоровье' }[baseOf(item.base).slot];
   return <section className="gear-mastery" aria-label="Улучшение вида экипировки">
     <div className="gear-mastery-heading"><strong>Уровень</strong><b>◆ {level} / {GEAR_UPGRADES.length}</b></div>
     {next ? <>

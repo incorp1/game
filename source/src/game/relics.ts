@@ -263,12 +263,7 @@ export function relicBonuses(p: RelicState): RelicBonuses {
     const { value } = resonanceProgress(p, set);
     if (value > 0) total[set.key] = (total[set.key] ?? 0) + value;
   }
-  // При малой коллекции прирост близок к номиналу; жёсткой отсечки нет.
-  for (const key of Object.keys(total) as Bonus[]) {
-    const raw = total[key]!;
-    const cap = BONUS[key][1];
-    total[key] = cap * raw / (cap + raw);
-  }
+  // Все вклады суммируются линейно; ограничения конкретных механик — в бою.
   return total;
 }
 export const relicFraction = (stats: RelicBonuses | undefined, key: Bonus) => (stats?.[key] ?? 0) / 100;

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const out = mkdtempSync(join(tmpdir(), 'kpm-heroes-'));
 const root = fileURLToPath(new URL('..', import.meta.url));
-let shopModule, expedition, game, roster, relicModule, weapons, combatBalance, Engine, makeRoom, milestones, collectNotices, availableUpgradeCounts, perkOptions, missRate, evadeRate, PERKS, ENEMY_BASE_HP, runUpgradeBonuses, RUN_UPGRADES;
+let shopModule, expedition, game, roster, relicModule, weapons, combatBalance, Engine, journeyRoom, makeRoom, milestones, collectNotices, availableUpgradeCounts, perkOptions, missRate, evadeRate, PERKS, ENEMY_BASE_HP, runUpgradeBonuses, RUN_UPGRADES;
 try {
   const result = spawnSync(process.execPath, ['node_modules/typescript/bin/tsc', 'src/game/model.ts', 'src/game/engine.ts', 'src/game/notices.ts', '--target', 'ES2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out], { cwd: root, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -19,7 +19,7 @@ try {
   roster = (await import(join(out, 'heroes.js'))).default;
   shopModule = (await import(join(out, "relic-chest.js"))).default;
   relicModule = (await import(join(out, 'relics.js'))).default;
-  ({ Engine, makeRoom, perkOptions, missRate, evadeRate, PERKS, ENEMY_BASE_HP } = (await import(join(out, 'engine.js'))).default);
+  ({ Engine, journeyRoom, makeRoom, perkOptions, missRate, evadeRate, PERKS, ENEMY_BASE_HP } = (await import(join(out, 'engine.js'))).default);
   ({ runUpgradeBonuses, RUN_UPGRADES } = (await import(join(out, 'run-upgrades.js'))).default);
   ({ milestones, collectNotices, availableUpgradeCounts } = (await import(join(out, 'notices.js'))).default);
 } finally { rmSync(out, { recursive: true, force: true }); }
@@ -261,8 +261,8 @@ test('Реликвии: сборка, личные осколки, монеты,
   assert.deepEqual(relicBonuses(restored), relicBonuses(p));
 });
 
-test('Реликвии: у полной коллекции каждый эффект ниже потолка, но ещё растёт', async () => {
-  const { RELICS, BONUS, relicBonuses } = await relicModule;
+test('Реликвии: у полной коллекции сохраняется вклад каждой реликвии и резонанса', async () => {
+  const { RELICS, relicEffects, RESONANCES, resonanceProgress, relicBonuses } = await relicModule;
   const p = newProfile();
   const sword = RELICS.find(({ id }) => id === 'giant-greatsword');
   const maxed = { shards: 0, level: 30, stars: 8 };
@@ -272,7 +272,12 @@ test('Реликвии: у полной коллекции каждый эффе
   const complete = relicBonuses(p);
   assert.ok(complete.attack > before.attack);
   assert.ok(complete.boss > before.boss);
-  for (const [key, value] of Object.entries(complete)) assert.ok(value > 0 && value < BONUS[key][1], key);
+  const expected = {};
+  for (const relic of RELICS) for (const {key,value} of relicEffects(relic,30,8,p)) {
+    if (value > 0) expected[key] = (expected[key] ?? 0) + value;
+  }
+  for (const set of RESONANCES) expected[set.key] = (expected[set.key] ?? 0) + resonanceProgress(p,set).value;
+  for (const [key,value] of Object.entries(expected)) assert.ok(Math.abs(complete[key]-value)<1e-8,key);
 });
 
 test('Реликвии: добыча сохраняется только при закрытии этажа и не дублируется', async () => {
@@ -2123,4 +2128,46 @@ test('Распределение на 50 000 открытий с гаранти�
   assert.ok(Math.abs(sums[i]/counts[i]-[15,12.5,10,20][i])<.45);
  }
  console.log('Частоты и средние порции',counts,sums.map((s,i)=>s/counts[i]));
+});
+
+
+test('Сохранение: повреждение основного слота и переполнение хранилища',t=>{
+  const original = Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+  t.after(()=>{ if (original) Object.defineProperty(globalThis,'localStorage',original); else delete globalThis.localStorage; });
+  const data = new Map();
+  const storage = { getItem:key=>data.get(key)??null, setItem:(key,value)=>data.set(key,value) };
+  Object.defineProperty(globalThis,'localStorage',{value:storage,configurable:true});
+  const p = newProfile(); p.coins=921; assert.ok(game.saveProfile(p));
+  const key = [...data.keys()][0]; p.coins=1440; assert.ok(game.saveProfile(p));
+  data.set(key,'{'); assert.equal(game.loadProfile().coins,921);
+  storage.setItem=()=>{throw Error('Нет места')}; assert.equal(game.saveProfile(p),false);
+  assert.equal(game.loadProfile().coins,921);
+});
+
+test('Новые походы: четыре разные задачи, меняющиеся первые встречи и оба плана',()=>{
+  for (let h=2;h<=99;h++) for (const route of ['standard','heroic','epic']) {
+    const room=(n,i)=>journeyRoom(makeRoom(n,h,route,42,false,false,false,i%2?'alternate':'classic'),i);
+    for (let attempt=1;attempt<=4;attempt++) {
+      const tasks=[1,2,5,7].map(n=>room(n,attempt));
+      assert.equal(new Set(tasks.map(r=>r.scenario)).size,4);
+      assert.equal(new Set(tasks.map(r=>JSON.stringify(r.waves.map(w=>w.map(e=>e.type))))).size,4);
+      for(const n of [1,2]) assert.notEqual(room(n,attempt).scenario,room(n,attempt+1).scenario);
+      assert.notEqual(room(9,attempt).plan,room(9,attempt+1).plan);
+      assert.equal(journeyRoom(room(8,attempt),attempt,'force').scenario,'trial');
+      assert.deepEqual(journeyRoom(makeRoom(2,h,route,42)),makeRoom(2,h,route,42));
+    }
+  }
+});
+
+test('Сердце после зачистки под печатью даёт бонусы без лечения',()=>{
+  const e=Object.assign(Object.create(Engine.prototype),{spec:{bargain:'silence'},cleared:true,hero:{hp:40,max:100,x:2,y:3},potion:{x:2,y:3,left:2},potionRegen:[],stats:{weapon:'s-2-0'},fx:[],shields:[]});
+  e.updatePotion(.1); assert.equal(e.hero.hp,40); assert.equal(e.heartsTaken,1); assert.equal(e.hero.shield,15); assert.equal(e.potionRegen.length,0);
+});
+
+test('Ледокол срабатывает от врождённой заморозки один раз за откат',()=>{
+  const e=Object.assign(Object.create(Engine.prototype),{roomClock:2,stats:{},perks:new Set(['pierce','frostArrow']),attackPower:()=>100,damageEnemy:()=>{},burst:()=>{},elementTargets:()=>[{}]});
+  let count=0; e.zap=()=>count++;
+  const target={type:'salt',hp:100}; const shot={ranged:0,hit:new Set([1]),vx:1,vy:0};
+  e.applyArrowElements(target,shot,new Set(['frostArrow']),false); e.applyArrowElements(target,shot); assert.equal(count,1);
+  e.roomClock=4; e.applyArrowElements(target,shot); assert.equal(count,2);
 });

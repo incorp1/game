@@ -113,11 +113,13 @@ function recordRouteClear(p: Profile, route: RunRoute, depth: number) {
   }
 }
 import { bargainFor, type Bargain } from './expedition';
-export interface RunSave { keeperVersion?: 2; bargain?: Bargain; openingOptions?: string[]; battleStats?: HeroStats; heroRevived?: boolean; combatSeconds?: number; gearBases?: string[]; angelUsed?: boolean; weaponProgress?: { swordHits: number; painCrit: number }; combatVersion?: 2; pending?: PendingRoom[]; inv?: number; hero?: HeroBuild; heroFocus?: HeroId; junction?: 'elite' | 'rest'; route?: RunRoute; seed?: number; h: number; node: number; cleared: boolean; perks: string[]; hp: number; max: number; flask?: number; potionRegen?: { left: number; rate: number }[]; roll: Roll | null; total: Reward }
+export interface RunSave {
+  journey?: number; damage?: Record<string,number>; restCards?: string[]; trial?: string; keeperVersion?: 2; bargain?: Bargain; openingOptions?: string[]; battleStats?: HeroStats; heroRevived?: boolean; combatSeconds?: number; gearBases?: string[]; angelUsed?: boolean; weaponProgress?: { swordHits: number; painCrit: number }; combatVersion?: 2; pending?: PendingRoom[]; inv?: number; hero?: HeroBuild; heroFocus?: HeroId; junction?: 'elite' | 'rest'; route?: RunRoute; seed?: number; h: number; node: number; cleared: boolean; perks: string[]; hp: number; max: number; flask?: number; potionRegen?: { left: number; rate: number }[]; roll: Roll | null; total: Reward }
 
 import { grantRelicDrop, normalizeRelics, relicBonuses, relicFraction, rollRelicDrop, type RelicBonuses, type RelicDrop, type RelicState } from './relics';
 
 export interface Profile extends RelicState {
+  attempts?: Record<number,number>; practiceSeed?: Record<number,number>; practicePlan?: Record<number,'classic'|'alternate'>; learnedMove?: boolean;
   v: 1;
   activeHero: HeroId; heroArchive?: HeroArchive; heroMastery?: Partial<Record<HeroId, HeroProgress>>;
   keeperChest?: Item[];
@@ -208,10 +210,13 @@ export function replaceProfile(target: Profile, next: Profile) {
 
 const KEY = 'kpm_profile_v1';
 export function loadProfile(): Profile {
-  try {
-    const raw = localStorage.getItem(KEY);
-    if (raw) { const p = JSON.parse(raw); if (p && p.v === 1) { const m = migrate({ ...newProfile(), ...p, gearProgressVersion: p.gearProgressVersion }); bindRng(m); return m; } }
-  } catch { /* повреждённое сохранение — новый профиль */ }
+  for (const key of [KEY, KEY + ':backup']) {
+    try {
+      const raw = localStorage.getItem(key);
+      const profile = raw && importProfile(raw);
+      if (profile) { bindRng(profile); return profile; }
+    } catch { /* Попробуем второй слот. */ }
+  }
   const n = newProfile(); bindRng(n); return n;
 }
 const LEGACY_GEAR: Record<string, string> = { jacket: 'golden_chestplate', boots: 'shield_bracelet', ring: 'bear_ring', amulet: 'iron_locket' };
@@ -332,7 +337,21 @@ function migrate(p: Profile): Profile {
   return p;
 }
 export function saveProfile(p: Profile) {
-  try { localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* нет места */ }
+  let ok = false;
+  try {
+    const text = JSON.stringify(p);
+    const old = localStorage.getItem(KEY);
+    if (old !== text && old) {
+      try {
+        const previous = JSON.parse(old);
+        if (previous.v === 1 && Array.isArray(previous.items) && typeof previous.coins === 'number') localStorage.setItem(KEY + ':backup', old);
+      } catch { /* Не заменяем рабочую копию повреждённой. */ }
+    }
+    if (old !== text) localStorage.setItem(KEY, text);
+    ok = localStorage.getItem(KEY) === text;
+  } catch { /* В памяти остаётся актуальное состояние. */ }
+  if (typeof window !== 'undefined' && window.dispatchEvent) window.dispatchEvent(new CustomEvent('profile-write', {detail: ok ? null : p}));
+  return ok;
 }
 export function importProfile(text: string): Profile | null {
   try {
@@ -547,9 +566,9 @@ export const TALENTS = {
   inspire: { name:'Подъём', max:20, step:.5, unit:'% здоровья при выборе умения в походе' },
   glory: { name:'Слава', max:1, step:1, unit:' умение на выбор в начале похода' },
   patrol: { name:'Дозор', max:15, step:2, unit:'% монет за поход без бонуса первой победы' },
-  equipment: { name:'Арсенал', max:10, step:2, unit:'% базовых показателей снаряжения' },
+  equipment: { name:'Арсенал', max:10, step:2, unit:'% базы вещей и прибавки атаки браслета' },
   hero: { name:'Герой', max:10, step:1, unit:'% атаки и базового здоровья героя' },
-  rune: { name:'Руны', max:15, step:2, unit:'% урона стихий умений' },
+  rune: { name:'Руны', max:15, step:2, unit:'% урона стихий стрел и брони' },
 } as const;
 export type Talent = keyof typeof TALENTS;
 export const TALENT_IDS = Object.keys(TALENTS) as Talent[];
