@@ -1,3 +1,4 @@
+import { More, Effect } from './QuickInfo';
 import { DivineForge, EquipmentShop, GearArt } from './EquipmentShop';
 import { ASCENDED_BY_ID, SIGNATURES } from './ascended';
 import { GEAR_LABEL, gearEffectText, type GearBonus } from './gear-catalog';
@@ -176,7 +177,7 @@ export default function Camp({ profile, onStart }: { profile: Profile; onStart: 
         </div>
       )}
       {pwa.update && (
-        <button onClick={applyUpdate} className="mx-2.5 mb-1.5 rounded-md bg-[#f2b544] px-3 py-2 text-[12.5px] font-semibold text-[#0e1319]">Доступна новая версия — обновить (прогресс сохранится)</button>
+        <button onClick={applyUpdate} className="mx-2.5 mb-1.5 rounded-md bg-[#f2b544] px-3 py-2 text-[12.5px] font-semibold text-[#0e1319]">Обновить игру · Прогресс сохранится</button>
       )}
       <main ref={main} className="camp-main flex-1 space-y-1.5 overflow-y-auto px-2 pb-2">
         {tab === 'run' && <RunTab p={p} onStart={onStart} act={act} />}
@@ -233,7 +234,7 @@ function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
   const route = routeUnlocked(p, p.route, p.horizon) ? p.route : 'standard';
   const selected = ROUTES[route];
   const bonus = ROUTE_BOSS_BONUS[route];
-  const requirement = !routeUnlocked(p, 'heroic', p.horizon) ? `Героический: пройди этаж ${p.horizon} на обычном.`
+  const requirement = !routeUnlocked(p, 'heroic', p.horizon) ? `Для героического: пройди обычный этаж ${p.horizon}.`
     : !routeUnlocked(p, 'epic', p.horizon) ? `Эпический: пройди этаж ${p.horizon} на героическом.` : null;
   const selectFloor = (h: number) => act(() => {
     p.horizon = h;
@@ -242,7 +243,7 @@ function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
   }, '');
   const startNew = () => {
     if (!saved) { onStart(false); return; }
-    if (window.confirm('Начать новый поход? Текущий поход завершится, а добыча этого похода не будет начислена.')) {
+    if (window.confirm('Начать заново? Добыча текущего похода сгорит.')) {
       act(() => { p.run = null; onStart(false); return null; });
     }
   };
@@ -285,14 +286,14 @@ function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
         </div>
         <div className="route-summary" aria-live="polite">
           <span><TriangleAlert size={13} aria-hidden="true" /><b>Риск</b>{selected.risk}</span>
-          <strong><Gift size={13} aria-hidden="true" /><b>Награда</b>{route === 'standard' ? 'Базовая добыча' : `За босса: +${bonus.coins} монет`}</strong>
+          <strong><Gift size={13} aria-hidden="true" /><b>Награда</b>{route === 'standard' ? 'Обычная' : `За босса: +${bonus.coins} монет`}</strong>
         </div>
         {requirement && <p className="mt-1 text-[13px] text-[#dae2ea]">{requirement}</p>}
       </div>
       {laws.length > 0 && <div className="expedition-laws game-info-row"><span>{laws.map((id) => LAWS[id].name).join(' · ')}</span><GameTip label="Как действуют законы этажа">{laws.map((id) => <p key={id}><b>{LAWS[id].name}:</b> {LAWS[id].desc}</p>)}</GameTip></div>}
       <button className={saved ? 'btn-sec w-full' : 'btn-primary w-full'} onClick={startNew}>{saved ? 'Начать новый поход' : 'В бой'}</button>
     </section>
-    {p.lastLesson && LESSONS[p.lastLesson] && <Card><div className="game-info-row text-xs text-[#e9beb1]"><b>Совет после боя</b><GameTip label="Совет после боя">{LESSONS[p.lastLesson]}</GameTip></div></Card>}
+    {p.lastLesson && LESSONS[p.lastLesson] && <Card><div className="game-info-row text-xs text-[#e9beb1]"><b>Как выжить</b><GameTip label="Совет после боя">{LESSONS[p.lastLesson]}</GameTip></div></Card>}
   </>;
 }
 
@@ -326,7 +327,7 @@ function FloorMap({ current, unlocked, onSelect }: { current: number; unlocked: 
         if (selected) { e.preventDefault(); selected.focus(); }
       }}>
         <div className="inv-sheet-head"><Dialog.Title className="font-display">Карта этажей</Dialog.Title><Dialog.Close className="btn-sec" aria-label="Закрыть карту">×</Dialog.Close></div>
-        <Dialog.Description className="floor-map-hint">Победи босса последнего открытого этажа, чтобы пройти глубже.</Dialog.Description>
+        <Dialog.Description className="floor-map-hint">Победи босса на последнем открытом этаже.</Dialog.Description>
         <div className="floor-chapter-progress"><div><b>{isAtlas(current) ? 'Атлас' : 'Текущая глава'} · {chapterName}</b><span>Открыто {chapterOpen}/{chapterSize}</span></div>
           <progress aria-label="Открыто этажей в текущей главе" value={chapterOpen} max={chapterSize} />
         </div>
@@ -359,11 +360,11 @@ function GearMastery({ p, item, act }: { p: Profile; item: Item; act?: Act }) {
     {next ? <>
       <div className="gear-mastery-heading"><span>Опыт</span><span>{xp} / {next.xp}</span></div>
       <progress max={next.xp - previous} value={Math.min(xp, next.xp) - previous} aria-label="Опыт до следующего улучшения" />
-    </> : <p>Достигнут максимальный уровень.</p>}
+    </> : <p>Максимальный уровень</p>}
 
     <p>{stat}: <strong>+{level + (baseOf(item.base).slot==='bracelet'?3:0)}%</strong>{next && <> → <strong>+{level + (baseOf(item.base).slot==='bracelet'?4:1)}%</strong></>}</p>
     {baseOf(item.base).slot==='bracelet' && <p>База 3% + 1% за уровень. Арсенал усиливает всю прибавку.</p>}
-    {['ring','amulet'].includes(baseOf(item.base).slot) && <p>За первые 100 уровней колец и амулета вместе — по 1% здоровья, далее по 0,5%.</p>}
+    {['ring','amulet'].includes(baseOf(item.base).slot) && <p>Кольца и амулет: +1% HP за уровень до 100 суммарно, затем +0,5%.</p>}
     {next && act && <>
       <button className="btn-primary mt-2 min-h-11 w-full" disabled={xp < next.xp || p.coins < next.coins} onClick={() => act(() => upgradeGear(p, item.base), 'Вид экипировки улучшен')}>Улучшить · <Cost c={[["coin", next.coins]]} /></button>
       <p role="status">{xp < next.xp ? `Не хватает опыта: ${next.xp - xp}` : p.coins < next.coins ? `Не хватает монет: ${next.coins - p.coins}` : 'Опыт не расходуется при улучшении.'}</p>
@@ -441,9 +442,7 @@ function ActiveBonuses({it}: {it: Item}) {
   </div>)}</div>;
 }
 
-function StatText({text}: {text:string}) {
-  return <>{text.split(/([+−×-]?\d+(?:[.,]\d+)?%?)/g).map((part,i)=>i%2 ? <strong key={i}>{part}</strong> : part)}</>;
-}
+function StatText({text}: {text:string}) { return <Effect text={text}/>; }
 
 function GearCardBody({ it, p, act }: { it: Item; p: Profile; act: Act }) {
   const b = baseOf(it.base);
@@ -463,7 +462,7 @@ function GearCardBody({ it, p, act }: { it: Item; p: Profile; act: Act }) {
       </div>
       <div><p className="gear-detail-meta">{SLOT_NAMES[b.slot]}{isEquipped(p, it.id) && <small>Надето</small>}</p><p className="gear-detail-desc">{b.desc}</p></div>
     </div>
-    {SIGNATURES[it.base] && <p className="mt-2 text-xs text-[#f6d7a6]">{SIGNATURES[it.base]}</p>}
+    {SIGNATURES[it.base] && <div className="field-tip"><Effect text={SIGNATURES[it.base]}/></div>}
     <div className="item-switch" role="group" aria-label="Сведения о предмете">
       <button aria-pressed={!showPath} onClick={()=>setShowPath(false)}>Свойства</button>
       <button aria-pressed={showPath} onClick={()=>setShowPath(true)}>Все редкости</button>
@@ -477,7 +476,7 @@ function GearCardBody({ it, p, act }: { it: Item; p: Profile; act: Act }) {
       {(it.alt ? inscription : inscription?.slice(0,1))?.map(([,name,desc],i)=><div key={name} className="inscription-line"><strong>{name}</strong> · {desc}
         {it.alt && <button className="gear-inscription" aria-pressed={(it.ins??0)===i} onClick={()=>act(()=>setInscription(p,it.id,i),'')}>{(it.ins??0)===i?'Активна':'Выбрать'}</button>}
       </div>)}
-      {upcoming && next !== undefined && <div className="stat-tier next-tier" style={gemStyle(next)}><b>Далее<small>{Q_NAMES[next]}</small></b><ul>{upcoming.effects.map(text=><li key={text}><StatText text={text === 'Нет новых гарантированных эффектов.' ? 'Без нового эффекта' : text}/></li>)}</ul></div>}
+      {upcoming && next !== undefined && <More title={`Далее · ${Q_NAMES[next]}`}><div className="stat-tier next-tier" style={gemStyle(next)}><ul>{upcoming.effects.map(text=><li key={text}><StatText text={text === 'Нет новых гарантированных эффектов.' ? 'Без нового эффекта' : text}/></li>)}</ul></div></More>}
       <GearMastery p={p} item={it} act={act} />
     </>}
   </>;
@@ -551,7 +550,7 @@ function GearTab({ p, act, initialItem = null }: { p: Profile; act: Act; initial
       {outcome && <p className="inv-fusion-result" role="status">{outcome}</p>}
       {bag.length ? <div className="inv-grid">{bag.map((item) => <button key={item.id} type="button" className="inv-item rarity-cell" data-plus={rarityPlus(item.q) > 0} data-frame={rarityFrame(item.q)} style={rarityStyle(item.q)} aria-label={`${itemName(item)}, ${Q_NAMES[item.q]}`} onClick={() => openItem(item.id)}>
         <ItemImg base={item.base} s={39} /><GearXpMark p={p} item={item} />
-      <RarityMarks q={item.q} /></button>)}</div> : <p className="inv-empty">{filter === 'all' ? 'Новые предметы появятся здесь после боя или получения трофея.' : 'В этой категории пока пусто.'}</p>}
+      <RarityMarks q={item.q} /></button>)}</div> : <p className="inv-empty">{filter === 'all' ? 'Вещи выпадают в бою.' : 'В этой категории пока пусто.'}</p>}
     </div>
     <Dialog.Root open={!!it} onOpenChange={(open) => { if (!open) closeItem(); }}>
       {it && <Dialog.Portal>
@@ -628,7 +627,7 @@ function FusionDialog({ p, bag, act }: { p: Profile; bag: Item[]; act: Act }) {
               <span><strong>{itemName(item)}</strong><small><span style={{ color: Q_COLORS[item.q] }}>{Q_NAMES[item.q]}</span> → <span style={{ color: Q_COLORS[nextItemQuality(item) ?? item.q] }}>{Q_NAMES[nextItemQuality(item) ?? item.q]}</span></small></span>
               <span className="inv-fusion-uses" aria-label={`Доступно: ${uses}`}>×{uses}</span>
             </button></li>
-          ))}</ul> : <p className="inv-empty">Пока нет готовых объединений. Открой карточку предмета, чтобы увидеть его рецепт.</p>}
+          ))}</ul> : <p className="inv-empty">Нет пар для слияния. Рецепт — в карточке вещи.</p>}
         </div>
         {!recipe && count > 0 && <div className="inv-actions">
           {confirmAll && <button type="button" className="btn-sec" onClick={() => setConfirmAll(false)}>Отмена</button>}
@@ -706,11 +705,11 @@ function FusionPanel({ p, item, onCancel, onConfirm }: { p: Profile; item: Item;
       </label>}
     </div>
     <FusionChanges p={p} item={item} />
-    <p className="fusion-caption">Копии исчезнут. Основная вещь сохранит улучшения.</p>
+    <p className="fusion-caption">Копии исчезнут · Улучшения сохранятся</p>
     <div className="inv-actions">
       <button type="button" className="btn-sec" onClick={onCancel}>Назад</button>
       <button type="button" className="btn-primary" disabled={materials.length !== rule.count || !hasStones} onClick={() => onConfirm(materials.map((copy) => copy.id))}>
-        {!hasStones ? 'Не хватает камней' : materials.length < rule.count ? 'Не хватает материалов' : 'Подтвердить объединение'}
+        {!hasStones ? 'Не хватает камней' : materials.length < rule.count ? 'Не хватает материалов' : 'Объединить'}
       </button>
     </div>
   </div>;
@@ -724,7 +723,7 @@ function ForgeTab({ p, act }: { p: Profile; act: Act }) {
     <DivineForge p={p} act={act} />
     <section aria-label="Улучшение экипировки">
       <h3 className="font-display text-sm">Улучшение экипировки</h3>
-      <p className="forge-hint">Уровень общий для всех копий. Опыт даёт победа над боссом.</p>
+      <p className="forge-hint">Уровень общий для копий · Опыт за босса</p>
       {item ? <>
         <div className="forge-gear-picker" role="group" aria-label="Надетая экипировка">
           {gear.map((choice) => {
@@ -740,7 +739,7 @@ function ForgeTab({ p, act }: { p: Profile; act: Act }) {
         </div>
         <p className="text-sm font-semibold" style={{ color: Q_COLORS[item.q] }}>{itemName(item)}</p>
         <GearMastery p={p} item={item} act={act} />
-      </> : <p className="mt-2 text-sm text-[#c1c6cc]">Надень предмет, чтобы улучшить его в кузнице.</p>}
+      </> : <p className="mt-2 text-sm text-[#c1c6cc]">Для улучшения надень предмет.</p>}
     </section>
   </section>;
 }
@@ -772,10 +771,9 @@ function TrainingPanel({ p, act }: { p: Profile; act: Act }) {
             </Popover.Trigger>
             <Popover.Portal><Popover.Content className="talent-tip" aria-label={info.name} side="top" sideOffset={7} collisionPadding={10} onOpenAutoFocus={(event) => event.preventDefault()}>
               <div><strong>{info.name}</strong><span>Ур. {rank} / {info.max}</span></div>
+              <p><b>{rank ? talentBonus(key, rank) : 'Без бонуса'}</b>{!maxed && <> → {talentBonus(key, rank+1)}</>}</p>
               <p>За уровень: {talentBonus(key, 1)}</p>
-              <p>Сейчас: <b>{rank ? talentBonus(key, rank) : 'нет бонуса'}</b></p>
-              {!maxed && <p>Далее: {talentBonus(key,rank+1)}</p>}
-              {!maxed && !weight && <p>{pool.length ? 'Сначала подтянутся другие таланты.' : `Нужен ранг ${next}.`}</p>}
+              {!maxed && !weight && <p>{pool.length ? 'Сначала — отстающие таланты.' : `Нужен ранг ${next}.`}</p>}
               <Popover.Arrow className="talent-tip-arrow" />
             </Popover.Content></Popover.Portal>
           </Popover.Root></li>;
@@ -804,26 +802,21 @@ function SettingsPanel({ p, act }: { p: Profile; act: Act }) {
   return (<>
     <Card>
       <Title>Настройки</Title>
-      {([['shake', 'Тряска'], ['sound', 'Звук'], ['chestAnimation', 'Анимация сундука']] as const).map(([k, n]) => (
+      {([['shake', 'Тряска экрана'], ['sound', 'Звук'], ['chestAnimation', 'Анимация сундука']] as const).map(([k, n]) => (
         <label key={k} className="flex items-center justify-between py-1 text-[12.5px]">{n}<input type="checkbox" checked={p[k]} onChange={(e) => act(() => { p[k] = e.target.checked; return null; })} /></label>
       ))}
     </Card>
     <Card>
       <Title>Сохранение</Title>
-      <div className="grid grid-cols-2 gap-1.5">
-        <button className="btn-sec !min-h-[38px] text-[12px]" onClick={() => {
+      <div className="save-pair"><button className="btn-sec !min-h-[38px] text-[12px]" onClick={() => {
           const s = JSON.stringify(p); setText(s); navigator.clipboard?.writeText(s).catch(() => undefined);
           const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([s], { type: 'application/json' }));
           a.download = `mayaki-${new Date().toISOString().slice(0, 10)}.json`; a.click();
-        }}>Экспорт в файл</button>
-        <button className="btn-sec !min-h-[38px] text-[12px]" onClick={() => act(() => { const n = importProfile(text); if (!n) return 'Ошибочный импорт: профиль не изменён'; replaceProfile(p, n); return null; }, 'Импортировано')}>Импорт</button>
-      </div>
-      <label className="btn-sec mt-1.5 flex !min-h-[38px] w-full cursor-pointer items-center justify-center text-[12px]">Импорт из файла
+        }}>Скачать</button> <label className="btn-sec mt-1.5 flex !min-h-[38px] w-full cursor-pointer items-center justify-center text-[12px]">Загрузить файл
         <input type="file" accept=".json,application/json,text/plain" className="hidden" onChange={(e) => {
           const f = e.target.files?.[0]; if (!f) return;
           void f.text().then((t) => act(() => { const n = importProfile(t); if (!n) return 'Ошибочный импорт: профиль не изменён'; replaceProfile(p, n); return null; }, 'Импортировано'));
-        }} /></label>
-      <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder="Сохранение для импорта" className="mt-1 min-h-11 w-full rounded-md bg-[#23282e] px-1.5 py-1 text-base leading-tight" />
+        }} /></label></div><More title="Вставить код сохранения"><textarea value={text} onChange={(e) => setText(e.target.value)} placeholder="Вставь код сохранения" className="mt-1 min-h-11 w-full rounded-md bg-[#23282e] px-1.5 py-1 text-base leading-tight" /> <button className="btn-sec !min-h-[38px] text-[12px]" onClick={() => act(() => { const n = importProfile(text); if (!n) return 'Ошибочный импорт: профиль не изменён'; replaceProfile(p, n); return null; }, 'Импортировано')}>Применить код</button></More>
       <button className="mt-1 w-full py-1.5 text-[11.5px] text-[#d9543f]" onClick={() => { if (confirm('Начать заново? Прогресс будет удалён.')) act(() => { replaceProfile(p, newProfile()); setText(''); return null; }, 'Новый стрелок'); }}>Начать заново</button>
     </Card>
   </>);
@@ -848,11 +841,11 @@ function BestiaryTab({ p, onStart }: { p: Profile; onStart: Start }) {
             <div className="text-[10.5px] text-[#d9543f]">♥ {b.hp}</div>
           </button>
           <div><NoticeMark match={`training:${biomeOf(b.h)}`} /></div>
-          <button aria-label="Тренировка" className="btn-sec mt-1 w-full !min-h-[34px] text-[13px]" disabled={!b.seen} onClick={() => onStart(true, false, b.h)}>{b.seen ? '⚔' : '🔒'}</button>
+          <button aria-label="Тренировка" className="btn-sec mt-1 w-full !min-h-[34px] text-[13px]" disabled={!b.seen} onClick={() => onStart(true, false, b.h)}>{b.seen ? 'Тренировка' : 'Закрыто'}</button>
         </Card>
       ))}
     </div>
-    {tip && <Card className="!p-2">{tip.map((t) => <p key={t} className="text-[11.5px] leading-snug text-[#a0a5ab]">{t}</p>)}</Card>}
+    {tip && <Card className="!p-2"><b className="text-sm text-amber-200">{ENAMES[open as keyof typeof ENAMES]} · Тактика</b>{tip.filter(Boolean).map(t => <div className="field-tip" key={t}><Effect text={t}/></div>)}</Card>}
     <div className="grid grid-cols-3 gap-1.5">
       {list.map(([k, hp]) => (
         <button key={k} onClick={() => setOpen(open === k ? null : k)} className={`rounded-lg bg-[#191e24] p-1.5 text-center ${open === k ? 'ring-1 ring-[#f2b544]' : ''}`}>
@@ -887,7 +880,7 @@ function DropTable({ profile, b, depth, route }: { profile: Profile; b: Biome; d
         <Popover.Portal><Popover.Content className="inv-resource-tip" sideOffset={5} collisionPadding={10}><strong>Редкость выпавшей вещи</strong>{gearQualityWeights(row.quality, depth).map((x, q) => x > 0 && <p key={q} style={{ color: Q_COLORS[q] }}>{Q_NAMES[q]} · {pct(x / 100)}</p>)}</Popover.Content></Popover.Portal>
       </Popover.Root>}</div>
     </section>)}
-    <p className="floor-loot-note">Победи босса, чтобы забрать добычу.</p>
+    <p className="floor-loot-note">Добыча — только за победу над боссом.</p>
   </div>;
 }
 
@@ -952,7 +945,7 @@ function SkinShop({ p, act }: { p: Profile; act: Act }) {
   const affordable = p.coins >= s.price.coins;
   const cost = `${s.price.coins} монет`;
   return <section className="market-skins" style={{ borderColor: rc }}>
-    <div className="market-intro-skin"><div><p className="market-kicker">КОЛЛЕКЦИЯ СТРЕЛ</p><h2 className="font-display" style={{ color: rc }}>{s.name}</h2></div><span>Коллекция · +{collectionHp(p)} здоровья</span></div>
+    <div className="market-intro-skin"><div><p className="market-kicker">ОБЛИКИ СТРЕЛ</p><h2 className="font-display" style={{ color: rc }}>{s.name}</h2></div><span>Коллекция · +{collectionHp(p)} здоровья</span></div>
     <div className="market-preview" style={{ borderColor: rc }}><SkinPreview s={s} /></div>
     <div className="market-skin-list" role="group" aria-label="Выбрать облик">{SKINS.map((k) => <button key={k.id} aria-pressed={sel === k.id} onClick={() => { setSel(k.id); confirm(false); }} style={{ borderBottomColor: RAR[k.rar][1] }}>
       <span aria-hidden="true" style={{ color: k.c }}>➶</span><b>{k.name}</b>{p.trail === k.id && <small>Надет</small>}<NoticeMark match={`skin:${k.id}`} compact />

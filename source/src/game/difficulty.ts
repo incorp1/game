@@ -2,9 +2,9 @@ export type Route = 'standard' | 'heroic' | 'epic';
 export type RunRoute = Route | 'ricochet' | 'siege';
 
 export const ROUTES = {
-  standard: { name: 'Обычный', risk: 'Знакомые комнаты' },
-  heroic: { name: 'Героический', risk: 'Ближние враги обходят с фланга. Босса выгоднее бить после атаки.' },
-  epic: { name: 'Эпический', risk: 'Аура метит стоящего героя. На боссе выходи из двух кругов подряд.' },
+  standard: { name: 'Обычный', risk: 'Базовый' },
+  heroic: { name: 'Героический', risk: 'Враги заходят сбоку. Бей босса после атаки.' },
+  epic: { name: 'Эпический', risk: 'Не стой под меткой. Босс ставит 2 круга подряд.' },
 } as const;
 export const routeName = (route: RunRoute) => route === 'ricochet' ? 'Каменное эхо' : route === 'siege' ? 'Осада' : ROUTES[route].name;
 

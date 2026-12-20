@@ -1,3 +1,4 @@
+import { Effect } from './QuickInfo';
 import * as Dialog from '@radix-ui/react-dialog';
 import { NoticeMark } from './NoticeMark';
 import { HeroStatsDialog } from './HeroStatsDialog';
@@ -40,9 +41,9 @@ function HeroDetail({ p, id, act, onShop }: { p: Profile; id: HeroId; act: Act; 
   const rank = () => act(() => rankUpHero(p, id), `Получен ранг ${build.rank + 1}`);
   const equip = () => act(() => equipHero(p, id), `Выбран: ${hero.name}`);
   const cta = id === 'urasil' && !open ? null : canUnlock ? { text: 'Открыть героя', action: () => act(() => unlockHero(p, id), `Открыт: ${hero.name}`) }
-    : !open ? { text: 'К сундуку героев', action: hunt }
+    : !open ? { text: 'Сундук героев', action: hunt }
     : canRank ? { text: `Получить ранг ${build.rank + 1}`, action: rank }
-    : !equipped ? { text: 'Выбрать для боя', action: equip }
+    : !equipped ? { text: 'Взять в бой', action: equip }
     : !maxed && shards < cost ? { text: 'К сундуку героев', action: hunt } : null;
   return <article className="hr-detail" style={{ '--hero-accent': rarity.color } as CSSProperties}>
     <header className="hero-stage">
@@ -53,7 +54,7 @@ function HeroDetail({ p, id, act, onShop }: { p: Profile; id: HeroId; act: Act; 
       <div className="hero-stage-skill">
         <span>{hero.gradeS ? 'S · ' : ''}{hero.role}</span><h3 className="font-display">{hero.name}</h3>
         <div aria-label={`Ранг ${build.rank} из ${MAX_HERO_RANK}`} className="hero-stars"><span aria-hidden="true">{'★'.repeat(build.rank)}{'☆'.repeat(MAX_HERO_RANK - build.rank)}</span></div>
-        <b>{hero.skill}</b><p>{heroEffect(build)}</p><div className="hr-stats"><span>АТАКА <b>×{stats.damage.toFixed(3).replace('.', ',')}</b></span><span>ЗДОРОВЬЕ <b>{120 + stats.hp}</b></span></div>
+        <b>{hero.skill}</b><div className="field-tip"><Effect text={heroEffect(build)}/></div><div className="hr-stats"><span>АТАКА <b>×{stats.damage.toFixed(3).replace('.', ',')}</b></span><span>ЗДОРОВЬЕ <b>{120 + stats.hp}</b></span></div>
       </div>
     </header>
     {open && <div className="hr-panel hr-level"><div><b>Уровень {level} / {HERO_MAX_LEVEL}</b>
@@ -61,16 +62,16 @@ function HeroDetail({ p, id, act, onShop }: { p: Profile; id: HeroId; act: Act; 
       {level < HERO_MAX_LEVEL && p.maxHorizon < heroLevelFloor(level + 1) && <small>С этажа {heroLevelFloor(level + 1)}</small>}
     </div>{level < HERO_MAX_LEVEL && <button type="button" className="btn-sec" disabled={p.coins < levelPrice || p.maxHorizon < heroLevelFloor(level + 1)} onClick={() => act(() => levelUpHero(p, id), 'Уровень повышен')}>Улучшить · {levelPrice} монет</button>}</div>}
     <div className="hr-panel">
-      <div className="hr-mission"><Gem size={17} /><b>{!open ? 'До открытия' : maxed ? 'Максимальный ранг' : `До ранга ${build.rank + 1}`}</b></div>
-      {!open && id === 'urasil' ? <p>Откроется после победы на втором обычном этаже.</p> : !maxed && cost > 0 && <Progress label="Осколки" value={shards} goal={cost} />}
+      <div className="hr-mission"><Gem size={17} /><b>{!open ? 'До открытия' : maxed ? 'Макс. ранг' : `До ранга ${build.rank + 1}`}</b></div>
+      {!open && id === 'urasil' ? <p>Пройди этаж 2 · Обычный</p> : !maxed && cost > 0 && <Progress label="Осколки" value={shards} goal={cost} />}
       {open && !maxed && <Progress label="Мастерство" value={xp - rankStart} goal={goal - rankStart} />}
 
-      {open && !maxed && <p className="hr-hint">Атака +1,2 п. п.{heroAbilityScales(id) && ' · Сила навыка +7,5%'}{xp < goal && ' · Мастерство за победы в комнатах'}</p>}
+      {open && !maxed && <p className="hr-hint">Атака +1,2 п. п.{heroAbilityScales(id) && ' · Сила навыка +7,5%'}{xp < goal && ' · Мастерство за комнаты'}</p>}
       {cta && <button type="button" className="btn-primary w-full" onClick={cta.action}>{cta.text}</button>}
       {open && !equipped && canRank && <button type="button" className="btn-sec w-full" onClick={equip}>Выбрать для боя</button>}
       {open && !maxed && shards < cost && cta?.action !== hunt && <button type="button" className="hr-text-button" onClick={hunt}><Target size={15} /> К сундуку героев</button>}
     </div>
-    {heroNeedsShards(p, id) && <div className="hr-panel hr-level"><div><b>Целевая добыча</b><small>1 осколок за победу с этажа {hero.gradeS ? 35 : 7}</small></div><button type="button" className="btn-sec" disabled={heroFocus(p) === id} onClick={() => act(() => setHeroFocus(p, id), 'Цель выбрана')}>{heroFocus(p) === id ? 'Выбрано' : 'Назначить'}</button></div>}
+    {heroNeedsShards(p, id) && <div className="hr-panel hr-level"><div><b>Цель похода</b><small>+1 осколок за победу · с этажа {hero.gradeS ? 35 : 7}</small></div><button type="button" className="btn-sec" disabled={heroFocus(p) === id} onClick={() => act(() => setHeroFocus(p, id), 'Цель выбрана')}>{heroFocus(p) === id ? 'Выбрано' : 'Назначить'}</button></div>}
     {open && <details className="hr-disclosure"><summary>Возвышение и храбрость<ChevronDown size={16} /></summary><div className="hr-disclosure-body">
       {(['sun', 'courage'] as const).map((kind) => {
         const recipe = ascensionRecipe(p, id, kind), done = recipe.step > recipe.max;
@@ -78,7 +79,7 @@ function HeroDetail({ p, id, act, onShop }: { p: Profile; id: HeroId; act: Act; 
       })}
     </div></details>}
     {open && <details className="hr-disclosure"><summary>Специализация {build.rank < SPEC_RANK && '· с ранга 3'}<ChevronDown size={16} /></summary>
-      <div className="hr-disclosure-body"><p>Бесплатная смена между походами.</p>
+      <div className="hr-disclosure-body"><p>Смена между походами · бесплатно</p>
       {(['power', 'tempo'] as const).map((spec, i) => <label key={spec} className="hr-branch">
         <input type="radio" name="hero-spec" checked={build.spec === spec} disabled={build.rank < SPEC_RANK} onChange={() => act(() => specializeHero(p, id, spec), hero.specs[i])} />
         <span><b>{hero.specs[i]}</b><small>{heroSpecEffect(build, spec)}</small></span>

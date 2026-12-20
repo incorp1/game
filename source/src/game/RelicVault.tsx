@@ -1,3 +1,4 @@
+import { Values } from './QuickInfo';
 import { useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Coins, Gem, LockKeyhole, X } from 'lucide-react';
@@ -27,7 +28,7 @@ export default function RelicVault({ profile: p, act }: { profile: Profile; act:
     <details className="relic-bonuses">
       <summary>Бонусы коллекции</summary>
       {bonuses.length ? <dl>{bonuses.map(([key, value]) => <div key={key}><dt>{BONUS[key][0]}</dt><dd>{amountText(value, key)}</dd></div>)}</dl>
-        : <p>Бонусы действуют сразу после сборки.</p>}
+        : <p>Активны после сборки</p>}
     </details>
     <details className="relic-bonuses">
       <summary>Бонусы комплектов</summary>
@@ -38,7 +39,7 @@ export default function RelicVault({ profile: p, act }: { profile: Profile; act:
       })}</dl>
     </details>
     <div className="relic-toolbar"><span>КОЛЛЕКЦИЯ</span><button type="button" aria-pressed={onlyOwned} onClick={() => setOnlyOwned(!onlyOwned)}>Только собранные</button></div>
-    {onlyOwned && !owned && <p className="relic-empty">Ищи осколки с 3-го этажа.</p>}
+    {onlyOwned && !owned && <p className="relic-empty">Осколки · с этажа 3</p>}
     {groups.map(({ short, color, cards }) => {
       const acquired = cards.filter((item) => relicProgress(p, item.id).level >= 0);
       const visible = onlyOwned ? acquired : cards;
@@ -97,13 +98,13 @@ function RelicDetail({ relic, profile, act }: { relic: Relic; profile: Profile; 
       <div className="relic-plinth" style={{ borderColor: rarity.color }}><RelicIcon relic={relic} size={78} /></div>
       <small style={{ color: rarity.color }}>{rarity.name}</small>
       <Dialog.Title className="font-display">{relic.name}</Dialog.Title>
-      <Dialog.Description>{owned ? `Уровень +${progress.level} / +${relicLevelCap(progress.stars)} · ★ ${progress.stars} / ${Math.max(rarity.stars, progress.stars)}` : `Не собрана · добыча с ${rarity.floor}-го этажа`}</Dialog.Description>
+      <Dialog.Description>{owned ? `Уровень +${progress.level} / +${relicLevelCap(progress.stars)} · ★ ${progress.stars} / ${Math.max(rarity.stars, progress.stars)}` : `Не собрана · с этажа ${rarity.floor}`}</Dialog.Description>
     </header>
     {owned && <div className="relic-tracks" role="group" aria-label="Способ улучшения">
       <button type="button" aria-pressed={track === 'level'} onClick={() => { setStatus(''); setTrack('level'); }}>Усиление</button>
       <button type="button" aria-pressed={track === 'star'} onClick={() => { setStatus(''); setTrack('star'); }}>Звёзды</button>
     </div>}
-    {notes.map(note => <p className="relic-note" key={note}>{note}</p>)}
+    {notes.map(note => <p className="relic-note" key={note}><Values text={note}/></p>)}
     <dl className="relic-effects">{effects.map(({ key, value, label: effect }, i) => value > 0 || (next?.[i].value ?? 0) > 0 ? <div key={effect}>
       <dt><small>{effect}</small>{BONUS[key][0]}</dt><dd>{amountText(value, key)}{next && next[i].value > value && <b> → {amountText(next[i].value, key)}</b>}</dd>
     </div> : null)}</dl>
@@ -118,7 +119,7 @@ function RelicDetail({ relic, profile, act }: { relic: Relic; profile: Profile; 
         act(() => { const error = upgradeRelic(profile, relic.id, track); setStatus(error ?? success); return error; }, success);
       }}>{label}</button>
       {!affordable && <p className="relic-note">{progress.shards < cost.shards ? `Не хватает осколков: ${number(cost.shards - progress.shards)}` : `Не хватает монет: ${number(cost.coins - profile.coins)}`}</p>}
-    </> : <p className="relic-note">{track === 'level' && progress.level < 30 ? 'Добавьте звезду, чтобы поднять предел уровня.' : 'Достигнут максимум.'}</p>}
+    </> : <p className="relic-note">{track === 'level' && progress.level < 30 ? 'Нужна звезда для роста уровня' : 'Максимум'}</p>}
     {status && <p className="relic-feedback" role="status">{status}</p>}
   </>;
 }

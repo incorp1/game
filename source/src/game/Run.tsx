@@ -1,3 +1,4 @@
+import { Values, More } from './QuickInfo';
 import { routeName, type RunRoute } from './difficulty';
 import { GameTip } from './GameTip';
 import './battle-layout.css';
@@ -297,7 +298,7 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
   const openedRoute = !nextWasOpen && nextRoute && routeUnlocked(p, nextRoute, horizon) ? nextRoute : null;
   const junctionLoot = floorLoot(horizon, route, battleStats.relic).junction;
   const hpPct = (hud.hp / hud.max) * 100;
-  const riskText = hpPct <= 50 ? 'Мало здоровья: лучше выбрать привал.' : 'Сердце исчезает через 4 с. Подбери его для лечения.';
+  const riskText = hpPct <= 50 ? 'Мало HP · Лучше на привал' : '';
   const kind = node === 6 && junction.current === 'elite' ? 'elite' : NODE_KINDS[node - 1];
 
   return (
@@ -334,7 +335,7 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
       <div ref={arena} className="relative min-h-0 flex-1 overflow-hidden">
         <canvas ref={cv} className="battle-canvas absolute inset-0 block h-full w-full" />
       </div>
-      {node === 1 && !training && !learnedMove && <div className="pointer-events-none absolute inset-x-0 top-[21%] bg-black/60 py-1 text-center text-xs text-white">Тяни палец, чтобы двигаться. Отпусти — герой стреляет.</div>}
+      {node === 1 && !training && !learnedMove && <div className="pointer-events-none absolute inset-x-0 top-[21%] bg-black/60 py-1 text-center text-xs text-white">Веди пальцем — беги · Отпусти — стреляй</div>}
       <div ref={idleStick} hidden={ov.k !== 'none'} className="battle-stick battle-stick-idle" aria-hidden="true"><i /></div>
       <div ref={stickUi} hidden aria-hidden="true" className="pointer-events-none absolute z-10">
         <div className="battle-stick" />
@@ -346,15 +347,15 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
           <div className={`w-full max-h-full overflow-y-auto text-[#e8edf3] ${ov.k === 'perk' ? 'perk-panel' : ov.k === 'end' && ov.win && !training ? 'battle-result' : 'max-w-[360px] rounded-lg border border-[#363b41] bg-[#191e24] p-2.5'}`}>
             {ov.k === 'pause' && (<>
               {activeDeal && <p className="text-sm text-amber-200">{extended ? bargains[activeDeal].risk : bargains[activeDeal].legacyRisk}</p>}
-              {combinations.map((combo,i)=>combo.pair.every(id=>taken.current.has(id)) && <div className="active-link" key={combo.id}><Rune index={51+i}/><span><b>{combo.name}</b> · {combo.effect}</span></div>)}
-              <h2 className="font-display text-xl">Пауза</h2>
+                            <h2 className="font-display text-xl">Пауза</h2>
+              {combinations.some(c=>c.pair.every(id=>taken.current.has(id))) && <More title="Активные связки">{combinations.map((combo,i)=>combo.pair.every(id=>taken.current.has(id)) && <div className="active-link" key={combo.id}><Rune index={51+i}/><span><b>{combo.name}</b> · {combo.effect}</span></div>)}</More>}
               {style.current && <p className="mt-2 text-xs text-amber-200"><b>{STYLE[style.current].name}</b> · {STYLE[style.current].desc}</p>}
               <details className="learned-perks"><summary className="py-2">Усиления ({taken.current.size})</summary>
-                {PERKS.filter(o=>taken.current.has(o.id)).map(o=><p key={o.id}><b>{o.name}</b> · {o.desc}{trial.current===o.id && node===9 && ' · Резонанс: ' + resonanceText[o.role]}</p>)}
+                {PERKS.filter(o=>taken.current.has(o.id)).map(o=><p key={o.id}><b>{o.name}</b> · <Values text={o.desc}/>{trial.current===o.id && node===9 && ' · Резонанс: ' + resonanceText[o.role]}</p>)}
               </details>
               <div className="mt-2 rounded border border-[#363b41] p-2 text-xs text-[#c1c6cc]"><div className="game-info-row"><b style={{ color: hero.color }}>{hero.name} · ранг {build.rank}</b><GameTip label="Эффект героя">{heroEffect(build)}{battleStats.weapon==='needler' && ' Пила: урон навыков за каждое 3-е или 4-е попадание −20%.'}</GameTip></div></div>
               {confirmExit ? <>
-                <p className="mt-3 text-sm text-amber-200">Завершить поход? Прогресс этажа и вся его добыча будут потеряны.</p>
+                <p className="mt-3 text-sm text-amber-200">Выйти? Прогресс этажа и добыча сгорят.</p>
                 <button className="btn-primary mt-2 w-full" onClick={() => setConfirmExit(false)}>Остаться</button>
                 <button className="btn-sec mt-2 w-full" onClick={() => { p.run = null; saveProfile(p); onExit(p); }}>Завершить без наград</button>
               </> : <>
@@ -364,7 +365,7 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
             </>)}
             {ov.k === 'trial' && <section className="keeper-deal">
               <Rune index={59}/><h2 className="font-display">Испытание резонанса</h2>
-              <p>Вместо дозора — Щитоносец с двумя помощниками и эхо атак. Выбери усиление на бой с боссом. Оно откроется за победу.</p>
+              <p>Щитоносец, 2 помощника и эхо атак. Победи — получишь выбранный бонус на боссе.</p>
               {PERKS.filter(o=>taken.current.has(o.id)).map(({id,role})=><button className="btn-primary mt-2 w-full" key={id} onClick={()=>{ trial.current=id; showRoom(8); }}>{perkName(id)} · {resonanceText[role]}</button>)}
               <button className="btn-sec mt-2 w-full" onClick={()=>showRoom(8)}>Обычная комната</button>
             </section>}
@@ -372,35 +373,35 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
               <Rune index={{silence:57,peril:58,collapse:59}[ov.deal]}/>
               <p>Сделка смотрителя · {Math.ceil(hud.hp)}/{hud.max} HP</p>
               <h2 className="font-display">{bargains[ov.deal].name}</h2>
-              <p className="terms">{bargains[ov.deal].risk}</p>
-              <p className="prize">За победу над боссом<br/><b>{bargains[ov.deal].reward}</b></p>
+              <p className="terms"><Values text={bargains[ov.deal].risk}/></p>
+              <p className="prize">За босса<br/><b>{bargains[ov.deal].reward}</b></p>
               <button className="btn-primary" onClick={()=>{accepted.current=ov.deal; advance(keeperOfferRoom);}}>Принять сделку</button>
-              <button className="btn-sec" onClick={()=>{accepted.current=undefined; advance(keeperOfferRoom);}}>Дальше без сделки</button>
+              <button className="btn-sec" onClick={()=>{accepted.current=undefined; advance(keeperOfferRoom);}}>Отказаться</button>
             </section>}
             {ov.k === 'junction' && (<>
               <div className="text-xs font-semibold uppercase tracking-wider text-[#a0a5ab]">Комната 6 из 9</div>
               <h2 className="font-display text-xl">Развилка</h2>
               <div className="mt-3 rounded-lg border border-[#49574a] bg-[#202820] p-3">
-                <p className="text-sm text-[#d3dfcf]">Восстанови до {restHealAmount} HP или выбери умение.</p>
-                <button className="btn-primary mt-2 w-full" onClick={() => { junction.current = 'rest'; snap(6, false); setOv({ k: 'rest' }); }}>Выбрать привал</button>
+                <p className="text-sm text-[#d3dfcf]">До +{restHealAmount} HP или умение</p>
+                <button className="btn-primary mt-2 w-full" onClick={() => { junction.current = 'rest'; snap(6, false); setOv({ k: 'rest' }); }}>Привал</button>
               </div>
               <div className="mt-2 rounded-lg border border-[#7f5147] bg-[#21262c] p-3">
                 <p className="text-xs font-semibold uppercase tracking-wider text-[#ffad98]">Высокий риск</p>
-                <p className="mt-1 text-sm">Жди подкрепление. Выходи из круга обвала.</p>
+                <p className="mt-1 text-sm">Подкрепление · Выходи из круга обвала</p>
                 <p className="mt-1 text-xs text-[#d5dae0]">Усиление · экипировка {Math.round(junctionLoot.gearChance * 100)}%</p>
-                <p className="mt-2 text-xs text-[#ffad98]">{riskText}</p>
-                <button className="btn-sec mt-2 w-full" onClick={() => { junction.current = 'elite'; showRoom(6); }}>Принять бой с элитой</button>
+                {riskText && <p className="mt-2 text-xs text-[#ffad98]">{riskText}</p>}
+                <button className="btn-sec mt-2 w-full" onClick={() => { junction.current = 'elite'; showRoom(6); }}>Бой с элитой</button>
               </div>
             </>)}
             {ov.k === 'rest' && (<>
               <h2 className="font-display text-xl">Отдых</h2>
               <p className="mt-1 text-sm text-[#a0a5ab]">Выбери одно:</p>
-              <button className="btn-primary mt-2 w-full" disabled={hud.hp >= hud.max && perkOptions(taken.current, seed).length > 0} onClick={restHeal}>❤ Восстановить до {restHealAmount} HP</button>
-              <button className="btn-sec mt-2 w-full" disabled={!perkOptions(taken.current, seed).length} onClick={restPerk}>✦ Ещё одно умение</button>
+              <button className="btn-primary mt-2 w-full" disabled={hud.hp >= hud.max && perkOptions(taken.current, seed).length > 0} onClick={restHeal}>❤ До +{restHealAmount} HP</button>
+              <button className="btn-sec mt-2 w-full" disabled={!perkOptions(taken.current, seed).length} onClick={restPerk}>✦ Выбрать умение</button>
             </>)}
             {ov.k === 'perk' && <section aria-labelledby="perk-heading">
-              <header className="perk-banner"><Sparkles size={18} aria-hidden="true" /><h2 id="perk-heading" className="font-display">{ov.opening ? 'Слава · первое умение' : chooseStyle ? 'Стиль боя' : 'Усиление забега'}</h2><Sparkles size={18} aria-hidden="true" /></header>
-              <p className="perk-instruction">{chooseStyle ? 'Карта и её стиль действуют до конца похода' : 'Выбери усиление до конца похода'}</p>
+              <header className="perk-banner"><Sparkles size={18} aria-hidden="true" /><h2 id="perk-heading" className="font-display">{ov.opening ? 'Слава · первое умение' : chooseStyle ? 'Стиль боя' : 'Усиление'}</h2><Sparkles size={18} aria-hidden="true" /></header>
+              <p className="perk-instruction">{chooseStyle ? 'Умение + стиль · До конца похода' : 'Выбери одно · До конца похода'}</p>
               <div className="perk-cards" style={{ gridTemplateColumns: `repeat(${ov.opts.length || 1}, minmax(0, 1fr))` }}>
                 {ov.opts.map((o,i) => { const tactic = chooseStyle ? STYLE_ORDER[i] : undefined; const rarity = PERK_RARITY[o.rarity]; const combo=linksFor(taken.current,o.id)[0];
                   const partner = combinations.find(c=>c.pair.some(id=>id===o.id))?.pair.find(id=>id!==o.id); return (
@@ -415,7 +416,7 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
                   }}>
                     <small>{rarity.name}</small><b>{o.name}</b>
                     <Rune index={artIndex(o.id)}/>
-                    <span className="perk-card-desc">{tactic && <span className="fight-style"><strong>{STYLE[tactic].name}</strong> · {STYLE[tactic].desc}</span>}{o.id === 'eye' ? 'Крит +' + +(100*eyeBonus()).toFixed(1) + ' п. п. сейчас' : o.desc}{combo ? <span className="resonance"><b>{combo.name}</b>{combo.effect}</span> : partner && <small className="block">Связка: {perkName(partner)}</small>}{elementHint(o.id) && <small className="block text-amber-200">{elementHint(o.id)}</small>}</span>
+                    <span className="perk-card-desc">{tactic && <span className="fight-style"><strong>{STYLE[tactic].name}</strong> · <Values text={STYLE[tactic].desc}/></span>}{o.id === 'eye' ? 'Крит +' + +(100*eyeBonus()).toFixed(1) + ' п. п. сейчас' : <Values text={o.desc}/>}{combo ? <span className="resonance"><b>{combo.name}</b>{combo.effect}</span> : partner && <small className="block">Связка: {perkName(partner)}</small>}{elementHint(o.id) && <small className="block text-amber-200">{elementHint(o.id)}</small>}</span>
                   </button>
                 ); })}
               </div>
@@ -436,7 +437,7 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
               </header>
               {(openedFloor || openedRoute) && <p className="battle-result-unlock">{[openedFloor && `Открыт этаж ${p.maxHorizon}`, openedRoute && `Открыт режим «${routeName(openedRoute)}»`].filter(Boolean).join(' · ')}</p>}
               {total.beacon && <p className="battle-result-unlock">{total.beacon}</p>}
-              {!!total.equipmentXp && <p className="text-xs text-center text-[#b6ddcd]">Экипировка · +{total.equipmentXp} опыта суммарно</p>}
+              {!!total.equipmentXp && <p className="text-xs text-center text-[#b6ddcd]">Снаряжение · +{total.equipmentXp} опыта</p>}
               {total.forgeHint && <p className="text-xs text-center text-[#ffdb9b]">{total.forgeHint}</p>}
               {total.bargainReward && <p className="battle-result-unlock">{total.bargainReward}</p>}
               {p.keeperChest?.length ? <KeeperChest items={p.keeperChest} choose={id=>{
@@ -454,12 +455,12 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
               <h2 className="font-display text-2xl" style={{ color: ov.win ? '#f2b544' : '#d9543f' }}>
                 {training ? (ov.win ? `${BIOMES[biome].boss} повержен(а)` : 'Тренировка окончена') : ov.win ? 'Победа!' : 'Поражение'}
               </h2>
-              {!training && <p className="mt-1 text-sm text-[#c1c6cc]">{`${node - 1} из 9 комнат пройдено · добыча не начислена`}</p>}
+              {!training && <p className="mt-1 text-sm text-[#c1c6cc]">{`${node - 1} из 9 комнат · Без добычи`}</p>}
               {!ov.win && ov.src && LESSONS[ov.src] && <div className="mt-3 rounded-md border border-[#804b41] bg-[#21262c] px-3 py-2 text-sm">
                 <b className="text-[#ffad98]">{ATTACK_NAMES[ov.src]}</b><p className="mt-1 text-[#d5dae0]">{LESSONS[ov.src]}{ov.src === 'motherFan' || ov.src === 'motherRoot' ? ` Ярость — ниже ${phase}% здоровья.` : ''}</p>
               </div>}
               <button className="btn-primary mt-2 w-full" onClick={() => onExit(p)}>На базу</button>
-              {(training || (!ov.win && node === 9)) && <button className="btn-sec mt-2 w-full" onClick={() => { if (training) retryTraining(); else onTrain(horizon, route); }}>{training ? 'Повторить' : 'Повторить план босса'} · {routeName(route)}<small className="block">Без наград и усилений похода</small></button>}
+              {(training || (!ov.win && node === 9)) && <button className="btn-sec mt-2 w-full" onClick={() => { if (training) retryTraining(); else onTrain(horizon, route); }}>{training ? 'Повторить' : 'Тренировка с боссом'} · {routeName(route)}<small className="block">Без наград и усилений похода</small></button>}
               <details className="mt-3 border-t border-[#363b41] text-xs text-[#c1c6cc]">
                 <summary className="flex min-h-11 cursor-pointer items-center gap-2 font-semibold"><span aria-hidden="true">＋</span> Подробнее о бое</summary>
                 <p className="mt-1">Больше всего урона: {worst()}</p>

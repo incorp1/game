@@ -34,24 +34,24 @@ export function RelicShop({ p, act, onCollection }: Props) {
         <div><p className="market-kicker">ХРАНИЛИЩЕ МАЯКОВ</p><h2 className="font-display">Сундук реликвий</h2><p className="asc-subtitle">Осколки одной реликвии</p></div>
       </div>
       {guarantee > 0 && <div className="market-guarantee">
-        <div><b>{rows[top].rarity.name} реликвия · осколки</b><span>{forced ? 'В следующем сундуке' : `Гарантия через ${guarantee - misses} откр.`}</span></div>
+        <div><b>{rows[top].rarity.name} · осколки</b><span>{forced ? 'Следующий' : `Макс. через ${guarantee - misses} откр.`}</span></div>
         <div className="market-track" style={{gridTemplateColumns:`repeat(${guarantee},1fr)`}} aria-hidden="true">{Array.from({length:guarantee},(_,i)=><i key={i} className={i<misses?'filled':''}/>)}</div>
       </div>}
-      {confirm ? <div className="grid grid-cols-2 gap-2"><button className="btn-sec" onClick={()=>setConfirm(false)}>Отмена</button><button className="btn-primary" disabled={!!unavailable} onClick={buy}>Открыть · {RELIC_PRICE}</button></div> : <button className="btn-primary w-full" disabled={!!unavailable} onClick={()=>setConfirm(true)}>{unavailable || `Купить сундук · ${RELIC_PRICE} монет`}</button>}
+      {confirm ? <div className="grid grid-cols-2 gap-2"><button className="btn-sec" onClick={()=>setConfirm(false)}>Отмена</button><button className="btn-primary" disabled={!!unavailable} onClick={buy}>Открыть · {RELIC_PRICE}</button></div> : <button className="btn-primary w-full" disabled={!!unavailable} onClick={()=>setConfirm(true)}>{unavailable || `Открыть · ${RELIC_PRICE} монет`}</button>}
     </article>
     <div aria-live="polite">{reward && progress && rarity && <div key={reward.sequence} className={`market-reward relic-prize ${p.chestAnimation?'market-reveal':''}`} style={{'--rarity':rarity.color} as CSSProperties}>
       <div className="market-prize-art"><RelicIcon relic={reward.relic} size={52}/>{p.chestAnimation && <img className="market-lid" src="./assets/ui/shop-chest.webp" alt="" width={56} height={56}/>}</div>
       <div><small>{rarity.name}</small><b>{reward.relic.name}</b><strong>+{reward.amount} оск. · {progress.level < 0 ? progress.shards >= rarity.unlock ? 'Можно собрать' : `${progress.shards}/${rarity.unlock}` : `Всего: ${progress.shards}`}</strong></div>
       <button className="btn-sec" onClick={onCollection}>Реликвии ›</button>
     </div>}</div>
-    <section className="relic-odds"><h3>Шансы следующего открытия</h3>
+    <section className="relic-odds"><h3>Шансы сейчас</h3>
       {rows.slice().reverse().map(row => <div key={row.tier} style={{color:row.rarity.color}}>
         <b>{row.rarity.name}</b><span>{p.maxHorizon<row.rarity.floor ? `С ${row.rarity.floor}-го этажа` : !row.pool.length ? 'Собрано' : `${row.stacks.join(' / ')} оск.`}</span><b>{percent(row.chance)}</b>
       </div>)}
-      <details><summary>Как распределяются осколки</summary>
-        <p>Три количества в строке выпадают с шансами {STACK_CHANCES.map(percent).join(' / ')} соответственно. Внутри редкости все доступные реликвии равновероятны.</p>
-        <p>Сундук выдаёт не больше, чем нужно до полного развития. Если осколков уже достаточно, реликвия исключается. Шансы оставшихся редкостей пересчитываются.</p>
-        <p>При двух и более редкостях гарантия действует на старшую: эпическая — за 5 открытий, легендарная — за 10, высшая — за 25. Выпадение старшей редкости или её смена начинает отсчёт заново.</p>
+      <details><summary>Правила и гарантии</summary>
+        <p>Шансы порций слева направо: {STACK_CHANCES.map(percent).join(' / ')} . Внутри редкости шансы равны.</p>
+        <p>Лишних осколков нет. Собрал запас до максимума — реликвия исключается, шансы меняются.</p>
+        <p>От 2 редкостей гарантия на старшую: эпическая — 5, легендарная — 10, высшая — 25. Сброс при её выпадении или смене.</p>
       </details>
     </section>
     <label className="market-motion"><input type="checkbox" checked={p.chestAnimation} onChange={e=>{const checked=e.target.checked; act(()=>{p.chestAnimation=checked;return null;},'Настройки сохранены');}}/> Анимация сундука</label>

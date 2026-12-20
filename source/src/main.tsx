@@ -4,6 +4,7 @@ import './index.css';
 import './game/graphite.css';
 import './game/refinement.css';
 import './game/reading.css';
+import './game/quick-info.css';
 import './touch';
 import { loadRuntimeConfig } from './lib/config.ts';
 

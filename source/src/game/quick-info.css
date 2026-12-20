@@ -1,0 +1,15 @@
+.quick-more{margin:4px 0;min-width:0;font:500 13px/1.38 Rubik,sans-serif;color:#d6dce4;text-align:left;overflow-wrap:anywhere}
+.quick-more>summary{display:flex;align-items:center;gap:8px;min-height:40px;cursor:pointer;color:#ffd58b;font-size:13px;font-weight:600;list-style:none;touch-action:manipulation}
+.quick-more>summary::-webkit-details-marker{display:none}
+.quick-more>summary:after{content:'';width:7px;height:7px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);margin:0 6px 3px auto}
+.quick-more[open]>summary:after{transform:rotate(225deg);margin-bottom:-3px}
+.quick-more>summary:focus-visible{outline:2px solid #ffce79;outline-offset:1px}
+.quick-more>div{border-left:2px solid #756046;padding:2px 0 4px 9px}
+.field-tip{font:500 13px/1.4 Rubik,sans-serif;color:#dae2eb;margin-top:5px;text-align:left}
+.field-tip+.field-tip{border-top:1px solid #39404c;padding-top:6px}
+body .value-number{color:#ffda93;font-size:inherit;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+body .save-pair{display:grid;grid-template-columns:1fr 1fr;gap:6px;align-items:stretch}
+body .save-pair>label{margin:0}
+body .save-pair>*{min-height:42px!important}
+body .perk-panel .perk-card-desc .value-number{display:inline;background:none;padding:0;font:inherit;font-weight:700;color:#ffda93}
+@media(max-width:430px){body .perk-panel .perk-cards{display:grid;grid-template-columns:1fr!important;gap:8px}body .perk-panel .perk-card{display:grid;grid-template-columns:54px minmax(0,1fr);grid-template-rows:auto auto auto;text-align:left;justify-items:start;gap:2px 9px;min-height:94px;padding:8px 10px}body .perk-card>.rune-art{grid-row:1/4;grid-column:1;align-self:center;justify-self:center;width:50px;height:50px}body .perk-card>small,body .perk-card>b,body .perk-card>.perk-card-desc{grid-column:2}body .perk-panel .perk-card>b{display:block;min-height:0;font-size:15px;color:var(--perk-cap);padding:0;background:none}body .perk-panel .perk-card-desc{font-size:13px;line-height:1.32;padding:0}body .perk-panel .perk-card-desc small{font-size:12px;margin-top:3px}}

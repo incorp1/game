@@ -1,3 +1,4 @@
+import { More, Values } from './QuickInfo';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Heart, LockKeyhole, Shield, Swords, Wind, X, Zap } from 'lucide-react';
 import type { CSSProperties, ReactNode } from 'react';
@@ -63,10 +64,9 @@ export function HeroStatsDialog({ p, id, restoreFocus }: { p: Profile; id: HeroI
         </section>
         <section className="hero-stat-skill" aria-labelledby="hero-stat-skill-title" data-locked={!open}>
           <h3 id="hero-stat-skill-title">{!open && <LockKeyhole size={13} aria-hidden="true" />}{hero.skill}</h3>
-          <p>{heroEffect(build)}</p>
+          <p><Values text={heroEffect(build)}/></p>
         </section>
-        <section aria-labelledby="hero-stat-growth-title">
-          <h3 className="hero-stat-subtitle" id="hero-stat-growth-title">Развитие героя</h3>
+        <More title="Как развивать героя">
           <ul className="hero-stat-stages">
             <Stage name="Уровень" note={`${build.level ?? 1}/${HERO_MAX_LEVEL}`} locked={!open}>{levelPreview(build)}</Stage>
             <Stage name="Ранг" note={`${build.rank}/${MAX_HERO_RANK}`} locked={!open}>
@@ -82,7 +82,7 @@ export function HeroStatsDialog({ p, id, restoreFocus }: { p: Profile; id: HeroI
               До +{number.format(100 * (max.damage - heroBase({ ...full, sun: 0 }).damage))} п. п. к множителю атаки.
             </Stage>
           </ul>
-        </section>
+        </More>
       </div>
     </Dialog.Content>
   </Dialog.Portal>;
