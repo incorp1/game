@@ -83,7 +83,13 @@ export default function Camp({ profile, onStart }: { profile: Profile; onStart: 
   const [shopPage, setShopPage] = useState<'chest' | 'equipment' | 'relics' | 'skins'>('equipment');
   const [rewardItem, setRewardItem] = useState<string | null>(null);
   const [gearPreview] = useState(() => window.location.hash === '#gear-card');
-  const [tab, setTab] = useState<Tab>(() => window.location.hash === '#heroes' ? 'hero' : window.location.hash === '#equipment-shop' ? 'shop' : window.location.hash === '#relics' ? 'relic' : gearPreview ? 'gear' : 'run');
+  const [tab, setTab] = useState<Tab>(() => {
+    const hash = window.location.hash;
+    if (hash === '#heroes' || (import.meta.env.DEV && !hash)) return 'hero';
+    if (hash === '#equipment-shop') return 'shop';
+    if (hash === '#relics') return 'relic';
+    return gearPreview ? 'gear' : 'run';
+  });
   const [avatarPage, setAvatarPage] = useState<'training' | 'settings' | 'notices' | null>(null);
   const [, force] = useState(0);
   const [msg, setMsg] = useState('');

@@ -20,8 +20,8 @@ export default function Index() {
     return () => window.removeEventListener('profile-write', report);
   }, []);
   return (
-    <div className="fixed inset-0 flex justify-center bg-[#0b0a0c]">
-      <div className="relative h-full w-full max-w-[430px] overflow-hidden" style={{ paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' }}>
+    <div className="game-viewport fixed inset-0 flex justify-center bg-[#0b0a0c]">
+      <div className="relative w-full max-w-[430px] overflow-hidden" style={{ paddingTop: 'env(safe-area-inset-top)', paddingBottom: run ? 'env(safe-area-inset-bottom)' : 0 }}>
         {run
           ? <Run key={run.key} profile={profile} training={run.training} trainingHorizon={run.horizon} trainingRoute={run.route} onTrain={(horizon, route) => setRun({ route, training: true, resume: false, horizon, key: run.key + 1 })} resume={run.resume ? profile.run : null} onExit={(p) => { setProfile({ ...p }); setRun(null); }} />
           : <Camp profile={profile} onStart={(training, resume = false, horizon) => setRun({ training, resume, horizon, key: Date.now() })} />}

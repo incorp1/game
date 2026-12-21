@@ -101,6 +101,9 @@
 }
 
 html, body, #root { height: 100%; overscroll-behavior: none; }
+@supports (height: 100dvh) {
+  .game-viewport { bottom: auto; height: 100dvh; }
+}
 body { font-family: Rubik, system-ui, sans-serif; background: #070c12; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
 .font-display { font-family: 'Russo One', Rubik, sans-serif; }
 .btn-primary { min-height: 44px; border-radius: 6px; background: #f2b544; color: #0e1319; font-weight: 600; padding: 0 7px; line-height: 1.25; transition: transform .12s ease-out; }
