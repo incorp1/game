@@ -10,7 +10,7 @@ const remap = (id: unknown) => typeof id === 'string' ? LEGACY[id as LegacyHeroI
 export type HeroSpec = 'power' | 'tempo';
 export interface HeroBuild { id: HeroId; rank: number; level?: number; sun?: number; courage?: number; spec: HeroSpec | null }
 export interface HeroRecord extends HeroBuild { xp: number; shards: number; open: boolean }
-export interface HeroArchive { focus: HeroId; entries: Partial<Record<HeroId, HeroRecord>> }
+export interface HeroArchive { entries: Partial<Record<HeroId, HeroRecord>> }
 export interface HeroProgress { xp: number; spec: HeroSpec | null }
 
 const RANK_XP = [0, 12, 36, 80, 150, 245, 550, 1100, 2300] as const;
@@ -64,10 +64,21 @@ const isId = (x: unknown): x is HeroId => HERO_IDS.some((id) => id === x);
 const cleanSpec = (x: unknown): HeroSpec | null => x === 'power' || x === 'tempo' ? x : null;
 const int = (x: unknown, min: number, max: number) => typeof x === 'number' && Number.isFinite(x) ? Math.max(min, Math.min(max, Math.floor(x))) : min;
 const blank = (id: HeroId): HeroRecord => ({ id, open: id === STARTER.id, level: 1, rank: 1, xp: 0, shards: 0, spec: null });
-const archive = (p: Profile): HeroArchive => (p.heroArchive ??= { focus: 'atreus', entries: {} });
-export const heroFocus = (p: Profile): HeroId => p.heroArchive?.focus ?? 'atreus';
+const archive = (p: Profile): HeroArchive => (p.heroArchive ??= { entries: {} });
 export const heroProgress = (p: Profile, id: HeroId): HeroRecord => p.heroArchive?.entries[id] ?? blank(id);
 export const heroOpen = (p: Profile, id: HeroId) => heroProgress(p, id).open;
+// Сотые доли процентного пункта. Восемь звёзд дают 625, вся коллекция — 20 000.
+const STAR_CRIT = [35, 45, 55, 65, 80, 95, 115, 135];
+export const nextStarCrit = (rank: number) => (STAR_CRIT[rank - 1] ?? 0) / 100;
+export function collectionCrit(p: Profile) {
+  let points = 0;
+  for (const id of HERO_IDS) {
+    const hero = p.heroArchive?.entries[id];
+    if (!hero?.open) continue;
+    for (let i = 0; i < hero.rank - 1 && i < STAR_CRIT.length; i++) points += STAR_CRIT[i];
+  }
+  return Math.min(20000, points) / 100;
+}
 export const rankGoal = (rank: number) => RANK_XP[rank] ?? MAX_HERO_XP;
 export const rankShardCost = (rank: number, id?: HeroId) => (id && HEROES[id].gradeS ? [20, 30, 50, 80, 120, 180, 260, 400][rank - 1] : RANK_SHARDS[rank - 1]) ?? 0;
 export const heroArt = (id: HeroId) => `./assets/spr/hero-${id}.webp`;
@@ -108,19 +119,17 @@ export function migrateHeroes(p: Profile) {
     }
     entries[id] = record;
   }
-  const focus = remap(previous?.focus), active = remap(p.activeHero);
-  p.heroArchive = { focus: isId(focus) ? focus : 'atreus', entries };
+  const active = remap(p.activeHero);
+  p.heroArchive = { entries };
   delete p.heroMastery;
   p.activeHero = isId(active) && heroOpen(p, active) ? active : STARTER.id;
   if (p.run) {
     const build = readHeroBuild(p.run.hero);
     p.run.hero = heroOpen(p, build.id) ? build : { ...STARTER };
-    const focus = remap(p.run.heroFocus);
-    p.run.heroFocus = isId(focus) ? focus : p.heroArchive.focus;
+    delete p.run.heroFocus;
   }
 }
 
-export function setHeroFocus(p: Profile, id: HeroId) { archive(p).focus = id; return null; }
 export function unlockHero(p: Profile, id: HeroId) {
   const record = heroProgress(p, id);
   if (id === 'urasil' && p.maxHorizon < 3) return 'Пройди второй этаж на обычной сложности.';

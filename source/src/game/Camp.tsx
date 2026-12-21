@@ -16,7 +16,7 @@ import { HeroShop } from './HeroShop';
 import HeroRoster from './HeroRoster';
 import { NoticeContext, NoticeMark } from './NoticeMark';
 import { availableUpgradeCounts, collectNotices, milestones } from './notices';
-import { HEROES, heroBattleSprite } from './heroes';
+import { HEROES, heroArt, heroBattleSprite } from './heroes';
 import * as Dialog from '@radix-ui/react-dialog';
 import './inventory.css';
 import './gear-detail.css';
@@ -229,7 +229,7 @@ export default function Camp({ profile, onStart }: { profile: Profile; onStart: 
           const count = k === 'run' ? 0 : queued.filter((notice) => notice.tab && mainTab(notice.tab) === k).length;
           return (
           <button key={k} aria-label={count ? `${n}, новых: ${count}` : n} aria-current={selected ? 'page' : undefined} onClick={() => openTab(k)}
-            className={`flex min-h-[52px] flex-col items-center justify-center gap-0.5 ${selected ? 'text-[#f2b544]' : 'text-[#acb1b7]'}`}>
+            className={`flex min-h-[44px] flex-col items-center justify-center gap-0 ${selected ? 'text-[#f2b544]' : 'text-[#acb1b7]'}`}>
             <span className={`relative rounded-md p-0.5 ${selected ? 'bg-[#f2b544]/15' : 'opacity-70'}`}><i aria-hidden="true" className={`nav-art nav-${k}`} />{count > 0 && <span aria-hidden="true" className="absolute -right-2 -top-0.5 rounded-full bg-[#f2b544] px-1 text-[9px] font-bold leading-4 text-[#0e1319]">{count > 9 ? '9+' : count}</span>}</span>
             <span className="text-[11px] font-semibold leading-none">{n}</span>
           </button>
@@ -729,10 +729,21 @@ function FusionPanel({ p, item, onCancel, onConfirm }: { p: Profile; item: Item;
 }
 
 function ForgeTab({ p, act }: { p: Profile; act: Act }) {
+  const [engraving, showEngraving] = useState(false);
+  return <section className="space-y-2" aria-label="Кузница">
+    <div className="forge-switch" role="group" aria-label="Раздел кузницы">
+      <button aria-pressed={!engraving} onClick={() => showEngraving(false)}>Экипировка</button>
+      <button aria-pressed={engraving} onClick={() => showEngraving(true)}>Гравировка <NoticeMark match="engraving:" compact /></button>
+    </div>
+    {engraving ? <EngravingCard p={p} act={act} /> : <ForgeGear p={p} act={act} />}
+  </section>;
+}
+
+function ForgeGear({ p, act }: { p: Profile; act: Act }) {
   const [selected, setSelected] = useState('');
   const gear = equippedGearItems(p);
   const item = gear.find((choice) => choice.id === selected) ?? gear[0];
-  return <section className="space-y-3" aria-label="Кузница">
+  return <section className="space-y-3" aria-label="Улучшение экипировки">
     <DivineForge p={p} act={act} />
     <section aria-label="Улучшение экипировки">
       <h3 className="font-display text-sm">Улучшение экипировки</h3>
@@ -807,7 +818,7 @@ function TrainingPanel({ p, act }: { p: Profile; act: Act }) {
 }
 
 function HeroTab({ p, act, onShop }: { p: Profile; act: Act; onShop: () => void }) {
-  return <HeroRoster p={p} act={act} onShop={onShop}><EngravingCard p={p} act={act} /></HeroRoster>;
+  return <HeroRoster p={p} act={act} onShop={onShop} />;
 }
 
 function SettingsPanel({ p, act }: { p: Profile; act: Act }) {
@@ -973,26 +984,24 @@ function SkinShop({ p, act }: { p: Profile; act: Act }) {
 
 /** Журнал мастерства: после 30-го уровня опыт открывает гравировки — руны вокруг героя в бою. */
 function EngravingCard({ p, act }: { p: Profile; act: Act }) {
-  const open = engravingsOpen(p); const maxed = p.level >= 30;
-  const pct = maxed ? (p.mastery % 1000) / 10 : (p.level / 30) * 100;
-  return (
-    <Card>
-      <Title right={`${open}/${ENGRAVINGS.length}`}>Гравировки <NoticeMark match="engraving:" /></Title>
-      <div className="mb-1.5 flex items-center gap-2 text-[11px] text-[#a0a5ab]">
-        <span>{maxed ? '✦' : '🔒 30'}</span>
-        <div className="h-1.5 flex-1 rounded bg-[#23282e]"><div className="h-full rounded bg-[#b27ad9]" style={{ width: `${open >= ENGRAVINGS.length ? 100 : pct}%` }} /></div>
-        <span>{maxed ? (open >= ENGRAVINGS.length ? '✓' : `${p.mastery % 1000}/1000`) : `ур. ${p.level}/30`}</span>
-      </div>
-      <div className="grid grid-cols-4 gap-1.5">
-        <button onClick={() => act(() => setEngraving(p, null), '✓')} className={`flex h-14 flex-col items-center justify-center rounded-md bg-[#23282e] text-[10px] text-[#63686e] ${!p.engraving ? 'ring-2 ring-[#f2b544]' : ''}`}><span className="text-[18px]">○</span>Нет</button>
-        {ENGRAVINGS.slice(0, 7).map((e, i) => { const ok = i < open; return (
-          <button key={e.id} aria-label={e.name} onClick={() => act(() => setEngraving(p, e.id), ok ? `✓ ${e.name}` : `🔒 ✦ ${(i + 1) * 1000}`)}
-            className={`flex h-14 flex-col items-center justify-center rounded-md bg-[#23282e] text-[9.5px] leading-tight ${p.engraving === e.id ? 'ring-2 ring-[#f2b544]' : ''}`}>
-            <span className="text-[18px]" style={{ color: ok ? e.c : '#464b51', textShadow: ok ? `0 0 6px ${e.c}` : undefined }}>{ok ? e.rune : '🔒'}</span>
-            <span className={ok ? '' : 'text-[#63686e]'}>{ok ? e.name : `✦ ${(i + 1) * 1000}`}</span>
-          </button>); })}
-      </div>
-      {ENGRAVINGS.length > 7 && open >= 8 && <button onClick={() => act(() => setEngraving(p, ENGRAVINGS[7].id), `✓ ${ENGRAVINGS[7].name}`)} className={`mt-1.5 w-full rounded-md bg-[#23282e] py-1.5 text-[12px] ${p.engraving === ENGRAVINGS[7].id ? 'ring-2 ring-[#f2b544]' : ''}`} style={{ color: ENGRAVINGS[7].c }}>{ENGRAVINGS[7].rune} {ENGRAVINGS[7].name}</button>}
-    </Card>
-  );
+  const open = engravingsOpen(p);
+  const [preview, inspect] = useState(p.engraving ?? ENGRAVINGS[0].id);
+  const index = Math.max(0, ENGRAVINGS.findIndex(e => e.id === preview));
+  const rune = ENGRAVINGS[index];
+  const active = rune.id === p.engraving;
+  const equipped = ENGRAVINGS.find(e => e.id === p.engraving);
+  return <Card>
+    <Title right={open + '/' + ENGRAVINGS.length}>Гравировка <NoticeMark match="engraving:" /></Title>
+    <p className="text-xs text-[#cbd5dc]">Руны вращаются вокруг героя в бою. На характеристики не влияют.</p>
+    <div className="rune-stage" style={{color: rune.c}} aria-hidden="true">
+      <img src={heroArt(p.activeHero)} alt="" width="88" height="88" />
+      <div key={rune.id}>{[0,1,2,3].map(i => <span key={i} style={{transform:'rotate(' + i*90 + 'deg) translateY(-51px)'}}>{rune.rune}</span>)}</div>
+    </div>
+    <div className="text-center text-sm mb-2" aria-live="polite"><b style={{color:rune.c}}>{rune.name}</b> · {active ? 'Надета' : 'Примерка'}</div>
+    <div className="rune-grid">{ENGRAVINGS.map((e,i) => <button key={e.id} aria-label={e.name} aria-pressed={index===i} onClick={() => inspect(e.id)}>
+      <span style={{color:e.c}}>{e.rune}</span><small>{i >= open ? (i+1)*1000 : p.engraving === e.id ? 'Надета' : 'Открыта'}</small>
+    </button>)}</div>
+    <p className="text-center text-xs text-[#cbd5dc] my-2">{p.level < 30 ? 'После ур. 30 — новая руна за каждую 1 000 мастерства' : 'Мастерство: ' + p.mastery.toLocaleString('ru-RU')}{!active && equipped && ' · Надета: ' + equipped.name}</p>
+    <button className="btn-primary w-full" disabled={index >= open} onClick={() => act(() => setEngraving(p, active ? null : rune.id), active ? 'Гравировка снята' : rune.name)}>{index >= open ? 'Нужно мастерства: ' + (index+1)*1000 : active ? 'Снять' : 'Надеть'}</button>
+  </Card>;
 }

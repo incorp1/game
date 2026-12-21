@@ -77,7 +77,12 @@
   object-position: center;
   background: radial-gradient(ellipse at center, #435564, #18222d);
 }
-.hero-gallery.hr .hr-thumb[data-locked=true] img{opacity:.78}
+.hero-gallery.hr .hr-thumb[data-locked=true] img{opacity:.83;filter:grayscale(.7)}
+.hero-gallery.hr .hr-thumb[data-locked=true]:not([aria-pressed=true]){border-color:#555c63;background:#252a30;color:#bec6ce}
+.hero-gallery .star-count{position:absolute;right:3px;top:calc(var(--portrait-size) - 19px);padding:1px 4px;border-radius:4px;font:600 11px/15px Rubik,sans-serif;color:#ffda82;background:#10151dea}
+.camp-main .hero-gallery .hr-head{display:flex;align-items:center;justify-content:space-between;gap:4px;line-height:18px}
+.camp-main .hero-gallery .hr-head span{font-size:clamp(10px,3vw,12px)}
+.camp-main .hero-gallery .hr-head h2{position:absolute;clip:rect(0,0,0,0)}
 .hero-gallery.hr .hr-thumb[aria-pressed=true]{outline:2px solid #7cf0df;border-color:#7cf0df;background:#23474e}
 .hero-gallery.hr .hr-thumb b{font-size:12px;padding:3px 1px}
 .hero-gallery.hr .hr-thumb small{grid-row:4;margin:0;font-size:11px;color:#edf2fa}

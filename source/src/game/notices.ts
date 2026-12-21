@@ -48,7 +48,7 @@ export function milestones(p: Profile): Notice[] {
     if (r.open && r.rank < MAX_HERO_RANK && r.xp >= rankGoal(r.rank) && r.shards >= rankShardCost(r.rank, id)) add(`rank:${id}:${r.rank + 1}`, `${HEROES[id].short}: доступен ранг ${r.rank + 1}`, 'Повысь ранг на вкладке «Герои».', 'hero');
   }
   const engravings = engravingsOpen(p);
-  if (engravings) add(`engraving:${engravings}`, 'Доступна новая гравировка', 'Найди её на вкладке «Герои».', 'hero');
+  if (engravings) add(`engraving:${engravings}`, 'Доступна новая гравировка', 'Кузница → Гравировка', 'forge');
   for (const skin of SKINS) if (skin.feat && skinFeatOk(p, skin)) add(`skin:${skin.id}`, `Доступен облик «${skin.name}»`, 'Найди его в разделе «Облики стрел» на вкладке «Магазин».', 'shop');
   return result;
 }

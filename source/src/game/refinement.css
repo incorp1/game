@@ -14,7 +14,19 @@ body .inventory-tabs,body .expedition-route{padding:0;border:0;background:none;g
 body .inventory-tabs button{padding:4px 2px;font-size:12px;gap:2px}
 body .inventory-tabs button[aria-pressed=true],body .item-switch button[aria-pressed=true]{background:linear-gradient(#426861,#274c49);color:#dbfff6;box-shadow:inset 0 1px #a2f6d8,inset 0 -2px #162f2c}
 body .inv-grid{gap:6px}body .inv-grid .rarity-cell{background:radial-gradient(ellipse at top,#ffffff2c,#151c24cc),var(--gear-rarity);border:1px solid var(--gear-rarity);box-shadow:var(--raised)}
-.nav-art{display:block;width:28px;height:28px;background:url('/assets/ui/badges.webp') no-repeat;background-size:200% 200%;mix-blend-mode:screen}
+.forge-switch,.rune-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.rune-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+.forge-switch button,.rune-grid button{min-height:44px;border-radius:7px;border:1px solid #414b55;background:#232b34;color:#d2dbe0;font-size:13px;font-weight:600}
+.forge-switch button[aria-pressed=true],.rune-grid button[aria-pressed=true]{background:#203d3b;border-color:#78deca;color:#92f0d9}
+.rune-grid span{display:block;font:22px/26px serif}
+.rune-grid small{display:block;font-size:11px}
+.rune-stage{display:grid;place-items:center;height:132px;background:radial-gradient(ellipse at center,#364351,transparent 70%)}
+.rune-stage img,.rune-stage div{grid-area:1/1;object-fit:contain}
+.rune-stage div{display:grid;place-items:center;width:104px;height:104px;border-radius:50%;border:1px solid;box-shadow:0 0 8px currentColor,inset 0 0 5px currentColor}
+.rune-stage span{grid-area:1/1;font:18px/22px serif;background:#202832;border-radius:50%;width:22px;text-align:center}
+@media(prefers-reduced-motion:no-preference){.rune-stage div{animation:rune-spin 18s linear infinite}}
+@keyframes rune-spin{to{transform:rotate(360deg)}}
+.nav-art{display:block;width:24px;height:24px;background:url('/assets/ui/badges.webp') no-repeat;background-size:200% 200%;mix-blend-mode:screen}
 .nav-gear{background-position:100% 0}.nav-bestiary{background-position:0 100%}.nav-shop{background-position:100% 100%}
 body .camp-nav button>span:first-child{mix-blend-mode:screen}
 body .route-options{gap:5px}body .route-options button,body .route-options button:disabled,body .route-options button[aria-pressed=true]{background:linear-gradient(#08121b3d,#080f19dd),url('/assets/ui/modes.webp') center var(--row,0%) / 100% 300% no-repeat;color:white;border:none;min-height:62px;padding:5px 1px;box-shadow:var(--raised);text-shadow:0 1px 3px #000,0 0 5px #000;opacity:1}

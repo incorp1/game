@@ -2,14 +2,14 @@ import { Values, More } from './QuickInfo';
 import { routeName, type RunRoute } from './difficulty';
 import { GameTip } from './GameTip';
 import './battle-layout.css';
-import { Award, Check, Crown, GitFork, BookOpen, Gem, Pause, Skull, Sparkles, Swords, Trophy } from 'lucide-react';
+import { Award, Check, Crown, GitFork, BookOpen, Pause, Skull, Sparkles, Swords, Trophy } from 'lucide-react';
 import * as Popover from '@radix-ui/react-popover';
 import { RelicIcon } from './RelicVault';
 import { KeeperChest, Rune } from './KeeperChest';
 import { activeBargain, keeperOfferRoom, bargainFor, bargains, combinations, linksFor, type Bargain } from './expedition';
 import { itemQualityRank, claimKeeperItem } from './model';
 import { RELIC_BY_ID, RELIC_RARITIES, relicFraction } from './relics';
-import { ELEMENT, HEROES, heroBuild, heroEffect, heroFocus, readHeroBuild } from './heroes';
+import { ELEMENT, HEROES, heroBuild, heroEffect, readHeroBuild } from './heroes';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Engine, H, W, motherThreshold, stickPower, COLS, setRows, PERKS, PERK_RARITY, ATTACK_NAMES, LESSONS, STYLE, STYLE_ORDER, ROWS, resonanceText, journeyRoom, makeRoom, NODE_KINDS, perkOptions, type Hud, type RoomSpec } from './engine';
 import { sfx, unlockAudio } from './sfx';
@@ -51,7 +51,6 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
   const nodeRef = useRef(node);
   const taken = useRef(new Set<string>(resume?.perks.filter((id) => PERKS.some((perk) => perk.id === id)) ?? []));
   const p = profile;
-  const [focus] = useState(() => resume?.heroFocus ?? heroFocus(profile));
   const [gearBases] = useState(() => resume?.battleStats && resume.gearBases ? resume.gearBases : equippedGearBases(profile));
   const [build] = useState(() => resume && !training ? readHeroBuild(resume.hero) : heroBuild(p, p.activeHero));
   const hero = HEROES[build.id];
@@ -100,7 +99,7 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
   /** Снимок на границе комнаты: приёмы, здоровье и предопределённый дроп. */
   const snap = (n: number, cleared: boolean, openingOptions?: string[]) => {
     if (training) return; const e = eng.current!;
-    p.run = { tactics, style:style.current, arenaRows:ROWS, journey:attempt, trial:trial.current, damage:{...e.dmgBy}, keeperVersion: extended ? 2 : undefined, bargain: accepted.current, openingOptions, battleStats, heroRevived: e.heroRevived, combatSeconds: combatSeconds.current, gearBases, heroFocus: focus, combatVersion: legacyCombat ? undefined : 2, hero: build, h: horizon, route, seed, junction: junction.current, pending: pending.current, inv: e.hero.inv, angelUsed: e.angelUsed, weaponProgress: e.weaponProgress, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, potionRegen: e.potionRegen.map((effect) => ({ ...effect })), roll: cleared || (n === 6 && junction.current !== 'elite') ? null : roll.current, total: resume?.total ?? emptyReward() };
+    p.run = { tactics, style:style.current, arenaRows:ROWS, journey:attempt, trial:trial.current, damage:{...e.dmgBy}, keeperVersion: extended ? 2 : undefined, bargain: accepted.current, openingOptions, battleStats, heroRevived: e.heroRevived, combatSeconds: combatSeconds.current, gearBases, combatVersion: legacyCombat ? undefined : 2, hero: build, h: horizon, route, seed, junction: junction.current, pending: pending.current, inv: e.hero.inv, angelUsed: e.angelUsed, weaponProgress: e.weaponProgress, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, potionRegen: e.potionRegen.map((effect) => ({ ...effect })), roll: cleared || (n === 6 && junction.current !== 'elite') ? null : roll.current, total: resume?.total ?? emptyReward() };
     saveProfile(p);
   };
   const startRoom = (spec: RoomSpec, saved?: Roll | null) => {
@@ -438,6 +437,7 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
               {(openedFloor || openedRoute) && <p className="battle-result-unlock">{[openedFloor && `Открыт этаж ${p.maxHorizon}`, openedRoute && `Открыт режим «${routeName(openedRoute)}»`].filter(Boolean).join(' · ')}</p>}
               {total.beacon && <p className="battle-result-unlock">{total.beacon}</p>}
               {!!total.equipmentXp && <p className="text-xs text-center text-[#b6ddcd]">Снаряжение · +{total.equipmentXp} опыта</p>}
+              {total.heroTicket && <p className="text-center text-sm text-[#ffe0a1]">Сундук героев · +1 бесплатное открытие в магазине</p>}
               {total.forgeHint && <p className="text-xs text-center text-[#ffdb9b]">{total.forgeHint}</p>}
               {total.bargainReward && <p className="battle-result-unlock">{total.bargainReward}</p>}
               {p.keeperChest?.length ? <KeeperChest items={p.keeperChest} choose={id=>{
@@ -496,7 +496,7 @@ function BattleLoot({ r, heroName }: { r: Reward; heroName: string }) {
         art: <span className="battle-loot-frame" style={{ borderColor: RELIC_RARITIES[relic.tier].color }}><RelicIcon relic={relic} size={22} />{!whole && <i aria-hidden="true">◇</i>}</span> }];
     }),
     { key: 'hero-xp', label: 'Мастерство героя', note: heroName, value: r.heroXp ?? 0, art: <Trophy size={19} color="#e9c377" /> },
-    { key: 'hero-shards', label: 'Осколки героя', note: r.shardHero ? HEROES[r.shardHero].name : undefined, value: r.heroShards ?? 0, art: <Gem size={19} color="#8fd5d2" /> },
+    { key: 'hero-ticket', label: 'Сундук героев', note: 'Бесплатное открытие в магазине', value: r.heroTicket ? 1 : 0, art: <img width="30" height="30" src="./assets/ui/shop-chest.webp" alt="" /> },
   ].filter(({ value }) => value > 0);
   loot.sort((a, b) => (b.rank ?? -1) - (a.rank ?? -1));
   return <section className="battle-reward" aria-labelledby="battle-reward-title">

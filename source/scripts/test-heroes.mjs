@@ -540,7 +540,7 @@ test('Старый поход сохраняется без стойки и ру
   assert.equal(restored.coins, 90);
   assert.equal(restored.maxHorizon, 14);
   const { flask, ...savedRun } = legacy.run;
-  assert.deepEqual(restored.run, { ...savedRun, perks: ['pierce'], hero: { id: 'atreus', rank: 1, level: 1, spec: null }, heroFocus: 'atreus' });
+  assert.deepEqual(restored.run, { ...savedRun, perks: ['pierce'], hero: { id: 'atreus', rank: 1, level: 1, spec: null } });
   assert.ok(!('bowStyle' in restored) && !('takePotion' in restored) && !('potions' in restored));
 });
 
@@ -592,7 +592,41 @@ test('Подбор сердца автоматически восстанавл�
   eng.updatePotion(5);
   assert.equal(eng.hero.hp, 120);
 });
-const { HeroAbility, HERO_IDS, STARTER, heroOpen, heroBuild, heroProgress, heroFocus, equipHero, specializeHero, setHeroFocus, unlockHero, rankUpHero } = roster;
+const { HeroAbility, HERO_IDS, STARTER, heroOpen, heroBuild, heroProgress, equipHero, specializeHero, unlockHero, rankUpHero } = roster;
+
+test('Сундук героев: граница 10%, три в день, перенос и бесплатное открытие', () => {
+  const p = game.newProfile(); p.coins = 0;
+  const day = new Date(2026, 11, 21, 23, 59);
+  assert.equal(game.awardHeroTicket(p, .10, day), false);
+  for (const roll of [0, .05, .09999]) assert.ok(game.awardHeroTicket(p, roll, day));
+  const q = game.importProfile(JSON.stringify(p));
+  assert.equal(game.awardHeroTicket(q, 0, day), false);
+  assert.equal(q.heroTickets, 3);
+  assert.ok('id' in game.openHeroChest(q));
+  assert.equal(q.coins, 0);
+  assert.equal(q.heroTickets, 2);
+  assert.equal(game.awardHeroTicket(q, 0, day), false);
+  assert.ok(game.awardHeroTicket(q, 0, new Date(2026,11,22)));
+  assert.equal(q.heroTickets, 3);
+});
+
+test('Все звёзды коллекции дают +200 п. п. к силе крита, не к шансу', () => {
+  const p = game.newProfile(); const base = game.heroStats(p);
+  assert.equal(HERO_IDS.length,32);
+  assert.equal(roster.collectionCrit(p),0);
+  roster.migrateHeroes(p);
+  for (const [i,id] of HERO_IDS.entries()) {
+    const r = p.heroArchive.entries[id] = {...heroProgress(p,id),open:true,rank:1};
+    for (let rank=1;rank<9;rank++) {
+      const before = roster.collectionCrit(p);
+      r.rank++;
+      assert.ok(Math.abs(roster.collectionCrit(p)-before-roster.nextStarCrit(rank))<1e-8);
+    }
+    assert.equal(roster.collectionCrit(p),6.25*(i+1));
+  }
+  assert.equal(game.heroStats(p).critPower,base.critPower+2);
+  assert.equal(game.heroStats(p).crit,base.crit);
+});
 const restore = (p) => importProfile(JSON.stringify(p));
 
 function combatFixture() {

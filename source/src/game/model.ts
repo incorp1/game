@@ -1,7 +1,7 @@
 import { ASCENDED_BY_ID, ASCENDED_DROPS, ASCENDED_GEAR, EQUIPMENT_CHEST_PRICE, EQUIPMENT_GUARANTEE, FORGE_ESSENCE, S_REDEEM_COST, NORMAL_CHEST_ODDS, STONE_CHANCE } from './ascended';
 import { ARCHERO_GEAR, GEAR_SLOTS, gearEffectText, type GearSlot, type GearBonus, type GearEffect } from './gear-catalog';
 import { WEAPONS, WEAPON_TIERS, weaponEffects, weaponOf, weaponPower, weaponRank, weaponTempo, type WeaponId } from './weapons';
-import { awardHeroMastery, addChestShards, chestMisses, chestReward, HERO_CHEST_PRICE, heroBuild, HEROES, heroBase, heroFocus, heroNeedsShards, migrateHeroes, STARTER, type HeroArchive, type HeroBuild, type HeroId, type HeroProgress } from './heroes';
+import { awardHeroMastery, addChestShards, chestMisses, chestReward, HERO_CHEST_PRICE, heroBuild, HEROES, heroBase, collectionCrit, migrateHeroes, STARTER, type HeroArchive, type HeroBuild, type HeroId, type HeroProgress } from './heroes';
 
 // Модель профиля, предметов, экономики и добычи по кодексу «Колодец погасших маяков» (ред. 1.0).
 
@@ -139,6 +139,8 @@ export interface Profile extends RelicState {
   light?: number;
   attr: Record<Talent, number> & {guard:number;aim:number;reach:number;accuracy:number;dodge:number;impact:number;tempo:number};
   legendaryChestMisses?: number;
+  heroTickets?: number;
+  heroDrops?: { day: string; count: number };
   heroChestMisses?: Record<string, number>;
   gearProgressVersion?: 2;
   gearProgress?: Record<string, GearProgress>;
@@ -188,7 +190,7 @@ export const ENGRAVINGS: { id: string; name: string; c: string; rune: string }[]
 ];
 export const engravingsOpen = (p: Profile) => Math.min(ENGRAVINGS.length, Math.floor(p.mastery / 1000));
 export function setEngraving(p: Profile, id: string | null): Err {
-  if (id && ENGRAVINGS.findIndex((e) => e.id === id) >= engravingsOpen(p)) return '🔒 Мастерство';
+  if (id !== null && !ENGRAVINGS.slice(0, engravingsOpen(p)).some(e => e.id === id)) return '🔒 Мастерство';
   p.engraving = id; return null;
 }
 const pick = <T,>(a: T[]) => a[Math.floor(rnd() * a.length)];
@@ -337,6 +339,8 @@ function migrate(p: Profile): Profile {
   if (p.run && !['standard', 'heroic', 'epic', 'ricochet', 'siege'].includes(p.run.route ?? 'standard')) p.run.route = 'standard';
 
   migrateHeroes(p);
+  if (!Number.isSafeInteger(p.heroTickets) || !p.heroTickets || p.heroTickets < 0) delete p.heroTickets;
+  if (p.heroDrops && (typeof p.heroDrops.day !== 'string' || !Number.isInteger(p.heroDrops.count) || p.heroDrops.count < 0 || p.heroDrops.count > DROP_LIMIT)) delete p.heroDrops;
   if (p.legendaryChestMisses !== undefined || p.heroChestMisses) {
     p.legendaryChestMisses = chestMisses(p);
     delete p.heroChestMisses;
@@ -558,7 +562,7 @@ export function heroStats(p: Profile, build = heroBuild(p, p.activeHero)): HeroS
     rawCrit, training: { ...p.attr },
     accuracy: Math.min(1, base.accuracy + p.attr.accuracy * .01),
     relic, gear, gearRanks, rawDodge, dodge: dodgeValue(rawDodge),
-    critPower: base.critPower + (w.id === 'bow' && weaponRank(wq) >= 3 ? (weaponRank(wq) >= 9 ? .75 : .50) : 0) + bonus('critPower') + p.attr.impact * .04 + g('critPower'),
+    critPower: base.critPower + collectionCrit(p) / 100 + (w.id === 'bow' && weaponRank(wq) >= 3 ? (weaponRank(wq) >= 9 ? .75 : .50) : 0) + bonus('critPower') + p.attr.impact * .04 + g('critPower'),
     maxHp: Math.round((hp + collectionHp(p) + hero.hp + (base.hp + hero.hp)*.01*p.attr.hero) * (1 + vitalityProgress(hpLevels) / 100 + bonus('hp') + g('hp'))), armor: armor + hero.armor + (relic.armor ?? 0), dmg: w.dmg! * (1 + .02*p.attr.equipment) * (1 + .01*p.attr.hero) * weaponPower(w.id as WeaponId, wq) * (1 + dmgBonus + g('attack')) * hero.damage * (1 + bonus('attack')), period: w.period! * (1 - (p.attr.dex + p.attr.tempo) * 0.01) / (hero.rate * (1 + g('rate')) * (1 + bonus('rate')) * weaponTempo(w.id as WeaponId, wq)),
     arrowSpeed: w.speed! * (1 + as * 0.02 + bonus('arrow') + g('arrow')), range, crit: Math.max(0, Math.min(.30, rawCrit)), moveMul: Math.min(1.15, 1 + ms * 0.02 + bonus('speed') + g('speed')) * hero.move,
     named, weapon: w.id, weaponRank: weaponRank(wq),
@@ -707,7 +711,7 @@ export interface Reward {
   bargainReward?: string;
   coins: number;
   relicDrops?: RelicDrop[];
-  xp: number; items: Item[]; notes: string[]; heroXp?: number; heroShards?: number; shardHero?: HeroId;
+  xp: number; items: Item[]; notes: string[]; heroXp?: number; heroTicket?: boolean; heroShards?: number; shardHero?: HeroId;
 }
 export const emptyReward = (): Reward => ({ coins: 0, xp: 0, items: [], notes: [] });
 export function mergeReward(a: Reward, b: Reward): Reward {
@@ -715,7 +719,6 @@ export function mergeReward(a: Reward, b: Reward): Reward {
     coins: a.coins + b.coins,
     xp: a.xp + b.xp,
     heroXp: (a.heroXp ?? 0) + (b.heroXp ?? 0),
-    heroShards: (a.heroShards ?? 0) + (b.heroShards ?? 0), shardHero: b.shardHero ?? a.shardHero,
     ...((a.relicDrops?.length || b.relicDrops?.length) ? { relicDrops: [...(a.relicDrops ?? []), ...(b.relicDrops ?? [])] } : {}),
     items: [...a.items, ...b.items], notes: [...a.notes, ...b.notes],
   };
@@ -829,11 +832,6 @@ export function finishFloor(p: Profile, boss: Roll, kills: number, hero: HeroId,
     p.specialStones += run.route === 'epic' ? 2 : 1;
     total.notes.push(`Кузница: камни возвышения ×${run.route === 'epic' ? 2 : 1}`);
   }
-  const focus = run.heroFocus ?? heroFocus(p);
-  if (HEROES[focus] && depth >= (HEROES[focus].gradeS ? 35 : 7) && heroNeedsShards(p, focus)) {
-    const shards = addChestShards(p, focus, 1);
-    if (shards) total.notes.push(`${HEROES[focus].name}: +${shards} осколок за победу над боссом`);
-  }
   const route = run.route ?? 'standard';
   if (route !== 'ricochet' && route !== 'siege' && routeUnlocked(p, route, depth) && !p.routeClears[route].includes(depth)) {
     const bonus = { standard: 45, heroic: 75, epic: 110 }[route];
@@ -870,6 +868,8 @@ export function finishFloor(p: Profile, boss: Roll, kills: number, hero: HeroId,
     }
   }
   if (p.maxHorizon >= 3 && !p.heroArchive?.entries.urasil?.open) migrateHeroes(p);
+  bindRng(p);
+  if (awardHeroTicket(p, rnd())) total.heroTicket = true;
   p.run = null;
   return total;
 }
@@ -918,12 +918,28 @@ export function openRelicChest(p: Profile) {
   bindRng(p);
   return purchaseRelicChest(p, rnd);
 }
-export function openHeroChest(p: Profile): { error: string } | { amount: number; id: HeroId } {
-  if (p.coins < HERO_CHEST_PRICE) return { error: 'Не хватает монет' };
+export const DROP_LIMIT = 3;
+export const DROP_CHANCE = 0.10;
+const localDay = (date: Date) => [date.getFullYear(), date.getMonth() + 1, date.getDate()].join('-');
+export function ticketsToday(p: Profile, now = new Date()) {
+  return p.heroDrops?.day === localDay(now) ? p.heroDrops.count : 0;
+}
+export function awardHeroTicket(p: Profile, roll: number, now = new Date()) {
+  const count = ticketsToday(p, now);
+  if (count >= DROP_LIMIT || roll >= DROP_CHANCE) return false;
+  p.heroDrops = { day: localDay(now), count: count + 1 };
+  p.heroTickets = (p.heroTickets ?? 0) + 1;
+  return true;
+}
+export function openHeroChest(p: Profile, freeOnly = false): { error: string } | { amount: number; id: HeroId } {
+  const tickets = p.heroTickets ?? 0;
+  if (freeOnly && !tickets) return { error: 'Нет бесплатных открытий' };
+  if (!tickets && p.coins < HERO_CHEST_PRICE) return { error: 'Не хватает монет' };
   bindRng(p);
   const result = chestReward(p, rnd(), rnd());
   if (!result) return { error: 'Все герои достигли максимального ранга' };
-  p.coins -= HERO_CHEST_PRICE;
+  if (tickets) p.heroTickets = tickets - 1;
+  else p.coins -= HERO_CHEST_PRICE;
   p.legendaryChestMisses = HEROES[result.id].gradeS ? 0 : Math.min(29, chestMisses(p) + 1);
   delete p.heroChestMisses;
   return { id: result.id, amount: addChestShards(p, result.id, result.amount) };

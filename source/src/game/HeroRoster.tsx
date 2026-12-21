@@ -2,12 +2,12 @@ import { Values } from './QuickInfo';
 import * as Dialog from '@radix-ui/react-dialog';
 import { NoticeMark } from './NoticeMark';
 import { HeroStatsDialog } from './HeroStatsDialog';
-import { useState, type ReactNode, type CSSProperties } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { Check, ChevronDown, Gem, LockKeyhole, Target } from 'lucide-react';
 import { type Profile } from './model';
 import {
   HEROES, heroAbilityScales, levelPreview, heroBase, heroLevelPrice, heroLevelFloor, levelUpHero, HERO_MAX_LEVEL, HERO_IDS, MAX_HERO_RANK, RARITIES, SPEC_RANK, equipHero, heroBuild, heroEffect,
-  heroArt, heroPortrait, heroProgress, heroFocus, setHeroFocus, heroNeedsShards, ascendHero, ascensionRecipe, rankGoal, rankShardCost, rankUpHero,
+  heroArt, heroPortrait, heroProgress, collectionCrit, nextStarCrit, ascendHero, ascensionRecipe, rankGoal, rankShardCost, rankUpHero,
   specializeHero, heroSpecEffect, unlockHero, type HeroId,
 } from './heroes';
 import './hero-roster.css';
@@ -25,7 +25,7 @@ function Progress({ label, value, goal }: { label: string; value: number; goal: 
   </div>;
 }
 
-function HeroDetail({ p, id, act, onShop, showStats, children }: { showStats: () => void; children: ReactNode; p: Profile; id: HeroId; act: Act; onShop: () => void }) {
+function HeroDetail({ p, id, act, onShop, showStats }: { showStats: () => void; p: Profile; id: HeroId; act: Act; onShop: () => void }) {
   const [growth, setGrowth] = useState(false);
   const hero = HEROES[id];
   const build = heroBuild(p, id);
@@ -55,7 +55,7 @@ function HeroDetail({ p, id, act, onShop, showStats, children }: { showStats: ()
       <span className="hero-figure">
         <img src={heroArt(id)} alt="" width="108" height="108"/>
         <b>{hero.name}</b>
-        <span aria-label={`Ранг ${build.rank} из ${MAX_HERO_RANK}`}>{'★'.repeat(build.rank)}{'☆'.repeat(MAX_HERO_RANK-build.rank)}</span>
+        <span aria-label={`Ранг ${build.rank} из ${MAX_HERO_RANK}`}>{'★'.repeat(build.rank - 1)}{'☆'.repeat(MAX_HERO_RANK-build.rank)}</span>
       </span>
       <span className="hero-brief">
         <span className="hero-type">{hero.gradeS && 'S · '}{hero.role} · {open ? 'Ур. '+level : 'Закрыт'}</span>
@@ -83,12 +83,11 @@ function HeroDetail({ p, id, act, onShop, showStats, children }: { showStats: ()
       {!open && id === 'urasil' ? <p>Пройди этаж 2 · Обычный</p> : !maxed && cost > 0 && <Progress label="Осколки" value={shards} goal={cost} />}
       {open && !maxed && <Progress label="Мастерство" value={xp - rankStart} goal={goal - rankStart} />}
 
-      {open && !maxed && <p className="hr-hint">Атака +1,2 п. п.{heroAbilityScales(id) && ' · Сила навыка +7,5%'}{xp < goal && ' · Мастерство за комнаты'}</p>}
+      {open && !maxed && <p className="hr-hint">Всем: сила крита +{nextStarCrit(build.rank).toLocaleString('ru-RU')} п. п. · Атака +1,2 п. п.{heroAbilityScales(id) && ' · Сила навыка +7,5%'}{xp < goal && ' · Мастерство за комнаты'}</p>}
       {cta && <button type="button" className="btn-primary w-full" onClick={cta.action}>{cta.text}</button>}
       {open && !equipped && canRank && <button type="button" className="btn-sec w-full" onClick={equip}>Выбрать для боя</button>}
       {open && !maxed && shards < cost && cta?.action !== hunt && <button type="button" className="hr-text-button" onClick={hunt}><Target size={15} /> К сундуку героев</button>}
     </div>
-    {heroNeedsShards(p, id) && <div className="hr-panel hr-level"><div><b>Цель похода</b><small>+1 осколок за победу · с этажа {hero.gradeS ? 35 : 7}</small></div><button type="button" className="btn-sec" disabled={heroFocus(p) === id} onClick={() => act(() => setHeroFocus(p, id), 'Цель выбрана')}>{heroFocus(p) === id ? 'Выбрано' : 'Назначить'}</button></div>}
     {open && <details className="hr-disclosure"><summary>Возвышение и храбрость<ChevronDown size={16} /></summary><div className="hr-disclosure-body">
       {(['sun', 'courage'] as const).map((kind) => {
         const recipe = ascensionRecipe(p, id, kind), done = recipe.step > recipe.max;
@@ -102,29 +101,29 @@ function HeroDetail({ p, id, act, onShop, showStats, children }: { showStats: ()
         <span><b>{hero.specs[i]}</b><small>{heroSpecEffect(build, spec)}</small></span>
       </label>)}</div>
     </details>}
-          {children}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
   </article>;
 }
 
-export default function HeroRoster({ p, act, onShop, children }: { children: ReactNode; p: Profile; act: Act; onShop: () => void }) {
+export default function HeroRoster({ p, act, onShop }: { p: Profile; act: Act; onShop: () => void }) {
   const [id, setId] = useState(p.activeHero);
   const [statsOpen, setStatsOpen] = useState(false);
 
   const unlocked = HERO_IDS.filter((key) => heroProgress(p, key).open).length;
   return <Dialog.Root open={statsOpen} onOpenChange={setStatsOpen}><section className="hr hero-gallery" aria-labelledby="roster-title">
-    <header className="hr-head"><h2 id="roster-title" className="font-display">Герои</h2><span>Открыто <b>{unlocked}/{HERO_IDS.length}</b></span></header>
-    <HeroDetail key={id} p={p} id={id} act={act} onShop={onShop} showStats={()=>setStatsOpen(true)}>{children}</HeroDetail>
+    <header className="hr-head"><h2 id="roster-title" className="font-display">Герои</h2><span>Сила крита <b>+{collectionCrit(p).toLocaleString('ru-RU')}%</b> / 200%</span><span>Открыто <b>{unlocked}/{HERO_IDS.length}</b></span></header>
+    <HeroDetail key={id} p={p} id={id} act={act} onShop={onShop} showStats={()=>setStatsOpen(true)} />
     <div className="hr-strip" role="group" aria-label="Выбор героя">
       {HERO_IDS.map((key) => {
         const h = HEROES[key];
         const record = heroProgress(p, key);
         const equipped = p.activeHero === key;
         const goal = record.open ? rankShardCost(record.rank, key) : h.cost;
-        return <button key={key} type="button" aria-label={`${h.name}: ${equipped ? 'в бою' : record.open ? `ранг ${record.rank}` : 'не открыт'}`} aria-pressed={key === id} onClick={() => setId(key)} style={{ '--hero-accent': RARITIES[h.rarity].color } as CSSProperties} className="hr-thumb" data-equipped={equipped} data-locked={!record.open}>
+        return <button key={key} type="button" aria-label={`${h.name}: ${equipped ? `в бою, ранг ${record.rank}` : record.open ? `ранг ${record.rank}` : 'не открыт'}`} aria-pressed={key === id} onClick={() => setId(key)} style={{ '--hero-accent': RARITIES[h.rarity].color } as CSSProperties} className="hr-thumb" data-equipped={equipped} data-locked={!record.open}>
           <img src={heroPortrait(key, true)} width="82" height="82" loading="lazy" alt="" />
+          {record.open && <span className="star-count" aria-hidden="true">★ {record.rank - 1}</span>}
           {(equipped || !record.open) && <span className="hr-thumb-status" aria-hidden="true">{equipped ? <><Check size={11} />В бою</> : <LockKeyhole size={10} />}</span>}
           <b>{h.gradeS && <em>S </em>}{h.short}</b>{record.open && record.rank === MAX_HERO_RANK ? <small>Макс. ранг</small> : goal > 0 ? <><progress aria-label="Осколки" value={Math.min(goal, record.shards)} max={goal} /><small>{record.shards}/{goal}</small></> : <small>{record.open ? 'Макс. ранг' : 'Этаж 2'}</small>}<NoticeMark match={`hero:${key}`} compact /><NoticeMark match={`rank:${key}:`} compact />
         </button>;

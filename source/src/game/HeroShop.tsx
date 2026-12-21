@@ -2,7 +2,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { Gift } from 'lucide-react';
 import { useState, type CSSProperties } from 'react';
 import { chestMisses, chestPool, HERO_CHEST_PRICE, HEROES, HERO_IDS, heroNeedsShards, heroPortrait, heroProgress, LEGENDARY_GUARANTEE, rankShardCost, RARITIES } from './heroes';
-import { bindRng, openHeroChest, type Profile } from './model';
+import { DROP_CHANCE, DROP_LIMIT, ticketsToday, openHeroChest, type Profile } from './model';
 import './shop.css';
 
 type Reward = Extract<ReturnType<typeof openHeroChest>, { id: string }>;
@@ -13,12 +13,12 @@ export function HeroShop({ p, act, onHeroes }: { p: Profile; act: (fn: () => str
   const left = LEGENDARY_GUARANTEE - chestMisses(p);
   const odds = chestPool(p);
   const hasS = HERO_IDS.some((id) => HEROES[id].gradeS && heroNeedsShards(p, id));
+  const tickets = p.heroTickets ?? 0;
   const affordable = p.coins >= HERO_CHEST_PRICE && odds.length > 0;
   const open = () => {
     confirm(false);
     act(() => {
-      bindRng(p);
-      const result = openHeroChest(p);
+      const result = openHeroChest(p, tickets > 0);
       if ('error' in result) return result.error;
       setReward((previous) => ({ ...result, sequence: (previous?.sequence ?? 0) + 1 }));
       return null;
@@ -56,7 +56,8 @@ export function HeroShop({ p, act, onHeroes }: { p: Profile; act: (fn: () => str
         <div><b>Осколки S</b><span>{left === 1 ? 'Следующий' : `Макс. через ${left} откр.`}</span></div>
         <div className="market-track" style={{ gridTemplateColumns: `repeat(${LEGENDARY_GUARANTEE}, minmax(0, 1fr))` }} aria-hidden="true">{Array.from({ length: LEGENDARY_GUARANTEE }, (_, i) => <i key={i} className={i >= LEGENDARY_GUARANTEE - left ? '' : 'filled'} />)}</div>
       </div>}
-      {confirming ? <div className="grid grid-cols-2 gap-2"><button className="btn-sec" onClick={() => confirm(false)}>Отмена</button><button className="btn-primary" disabled={!affordable} onClick={open}>Открыть · {HERO_CHEST_PRICE}</button></div> : <button className="btn-primary w-full" disabled={!affordable} onClick={() => confirm(true)}>{affordable ? `Открыть · ${HERO_CHEST_PRICE} монет` : !odds.length ? 'Все герои на максимальном ранге' : `Не хватает монет: ${HERO_CHEST_PRICE - p.coins}`}</button>}
+      <p className="text-center text-xs text-[#ced7df]">За победу на этаже · {DROP_CHANCE * 100}% на открытие<br/>Получено сегодня: {ticketsToday(p)}/{DROP_LIMIT}</p>
+      {tickets > 0 ? <button className="btn-primary w-full" disabled={!odds.length} onClick={open}>{odds.length ? 'Открыть бесплатно · ×' + tickets : 'Все герои развиты'}</button> : confirming ? <div className="grid grid-cols-2 gap-2"><button className="btn-sec" onClick={() => confirm(false)}>Отмена</button><button className="btn-primary" disabled={!affordable} onClick={open}>Открыть · {HERO_CHEST_PRICE}</button></div> : <button className="btn-primary w-full" disabled={!affordable} onClick={() => confirm(true)}>{affordable ? `Открыть · ${HERO_CHEST_PRICE} монет` : !odds.length ? 'Все герои на максимальном ранге' : `Не хватает монет: ${HERO_CHEST_PRICE - p.coins}`}</button>}
     </article>
     <label className="market-motion"><input type="checkbox" checked={p.chestAnimation} onChange={(e) => { const checked = e.target.checked; act(() => { p.chestAnimation = checked; return null; }); }} /> Анимация сундука</label>
     <div aria-live="polite">{reward && <div key={reward.sequence} className={`market-reward ${p.chestAnimation ? 'market-reveal' : ''}`} style={{ '--rarity': RARITIES[HEROES[reward.id].rarity].color } as CSSProperties}>
