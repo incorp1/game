@@ -119,7 +119,16 @@ export interface RoomSpec {
   style?: FightStyle; victories?: number; empowered?: string; staged?: boolean; waves: { role?: Specialty; type: EType; mod?: 'echo' | 'sealed'; x?: number; y?: number }[][]; pillars: Rect[]; route?: RunRoute; seed?: number; name?: string;
 }
 
+type Trick = 'sprint' | 'sidestep' | 'cutoff' | 'lead' | 'retreat' | 'bank' | 'pair' | 'rebound' | 'fan' | 'pulse';
+interface Maneuver {
+  kind: Trick; dx: number; dy: number; duration: number; elapsed: number;
+  wait: number; fired: number; angle: number;
+}
 interface Enemy extends RenderPosition {
+  maneuver?: Maneuver;
+  lastTrick?: Trick;
+  nextRoll?: number;
+  pendingTrick?: Trick;
   exposedByDash?: number;
   guardUntil?: number;
   role?: Specialty;
@@ -371,6 +380,7 @@ export class Engine {
   private readonly buffTimers = [0, 0, 0, 0];
   private openingWave = false;
   private closeTarget: Enemy | null = null;
+  private nextTrick = Infinity;
   private roomClock = 0; private junctionClock = 0; private pulseClock = 0;
   private waveIdx = 0; private kills = 0; private nextId = 1; private cleared = false; private clearT = 0;
   hero = { reloadCd: 0, shotN: 0, x: 6, y: 13, vx: 0, vy: 0, hp: 120, max: 120, inv: 0, still: 0, cd: 0, shield: 0, run: 0, soleCd: 0, aim: -Math.PI / 2, target: -1, dead: false };
@@ -553,6 +563,7 @@ export class Engine {
     this.counterWindowUntil = 0;
     this.bossHealUsed = false;
     this.healNotice = undefined;
+    this.nextTrick = this.trickDelay(true);
     this.roomClock = 0; this.inspireUntil = 0; this.schedulePotion(rng(((spec.seed ?? 1) ^ 0x81a56e39) >>> 0)); this.junctionClock = 0; this.pulseClock = spec.extendedDeal && spec.bargain === 'collapse' ? keeperPulse.interval : 4;
     if (spec.extendedDeal && spec.bargain === 'silence') this.potionRegen = [];
     this.inkTrail = []; this.waveIdx = 0; this.kills = 0; this.cleared = false; this.clearT = 0;
@@ -1191,7 +1202,7 @@ export class Engine {
       if (dot < -0.2) { dmg *= 0.4; if (this.sound) sfx('block'); }
     }
     if (this.perks.has('finisher') && !isBoss(e.type) && e.hp < e.max * .30) dmg *= 1.4;
-    if (e.type === 'binder' && e.st === 'sig') { e.st = 'rec'; e.t = 0.6; e.cd = 6; e.link = 0; this.addFx(e.x, e.y - 1, 'ЛЕЧЕНИЕ СОРВАНО', '#f2b544'); }
+    if (e.type === 'binder' && e.st === 'sig') { this.retreat(e); e.st = 'rec'; e.t = 0.6; e.cd = 6; e.link = 0; this.addFx(e.x, e.y - 1, 'ЛЕЧЕНИЕ СОРВАНО', '#f2b544'); }
     const nm = this.stats.named;
     if (primary && a.crit && nm.includes('critReload') && this.hero.reloadCd <= 0) { this.hero.cd = 0; this.hero.reloadCd = 3; this.addFx(this.hero.x, this.hero.y - 0.8, 'отдача', '#f2b544'); }
     const w = this.stats.weapon, r = this.stats.weaponRank ?? 0, state = this.arsenal, now = this.roomClock;
@@ -1739,11 +1750,113 @@ export class Engine {
     const dx = ally.x-e.x, dy = ally.y-e.y;
     const t = ((this.hero.x-e.x)*dx+(this.hero.y-e.y)*dy) / (dx*dx+dy*dy || 1);
     if (t <= .08 || t >= .92 || dist(this.hero.x,this.hero.y,e.x+t*dx,e.y+t*dy) > HERO_RADIUS+.12) return;
-    e.link = 0; e.st = 'rec'; e.t = .8; e.cd = 6;
+    this.retreat(e); e.link = 0; e.st = 'rec'; e.t = .8; e.cd = 6;
     this.giveShield(10,3,'intercept');
     ally.windowUntil = e.windowUntil = this.roomClock + 1.6;
     if (this.sound) sfx('intercept');
     this.addFx(this.hero.x,this.hero.y-1,'ПЕРЕХВАТ · +10','#9debd3');
+  }
+
+  private trickDelay(first = false) {
+    const roll = this.roomRandom();
+    if (this.spec.route === 'epic') return first ? 1.5 + roll : 2.5 + 1.5 * roll;
+    if (this.spec.route === 'heroic') return first ? 2 + roll : 3.5 + 1.5 * roll;
+    return first ? 3 + roll : 5 + 2 * roll;
+  }
+
+  // Проверка по игровому времени, а не на каждом кадре. Обычная атака сбрасывает запрет повтора.
+  private chooseTrick(e: Enemy, kind: Trick, chance: number) {
+    const from = { sprint:6, sidestep:6, cutoff:16, lead:16, retreat:12, bank:12, pair:16, rebound:20, fan:23, pulse:26 };
+    if (!(this.roomClock >= this.nextTrick) || this.spec.horizon < from[kind] || e.role ||
+        this.roomClock < (e.nextRoll ?? 0) || e.lastTrick === kind || this.crowded()) return false;
+    e.nextRoll = this.roomClock + .65;
+    if (this.roomRandom() >= chance) return false;
+    e.lastTrick = kind;
+    this.nextTrick = this.roomClock + this.trickDelay();
+    return true;
+  }
+
+  private slide(e: Enemy, kind: Trick, dx: number, dy: number, duration: number, wait = 0) {
+    e.maneuver = {kind,dx,dy,duration,wait,elapsed:0,fired:0,angle:Math.atan2(e.fy,e.fx)};
+  }
+
+  private sidePath(e: Enemy, x: number, y: number) {
+    for (const side of [1,-1]) {
+      const dx=x*side, dy=y*side;
+      if (!firstWall(e.x,e.y,dx,dy,this.pillars,e.r) &&
+          !this.enemies.some(o=>o!==e && dist(e.x+dx,e.y+dy,o.x,o.y)<o.r+e.r) &&
+          dist(e.x+dx,e.y+dy,this.hero.x,this.hero.y)>e.r+HERO_RADIUS+.25) return {dx,dy};
+    }
+  }
+
+  private retreat(e: Enemy) {
+    const ally = this.enemies.find(o=>o!==e && o.id!==e.link && o.hp>0 && o.st!=='spawn' && this.los(e.x,e.y,o.x,o.y));
+    if (!ally || !this.chooseTrick(e,'retreat',.85)) return;
+    const d=dist(e.x,e.y,ally.x,ally.y) || 1;
+    const f=Math.max(0,Math.min(1.9,d-e.r-ally.r-.2))/d;
+    this.slide(e,'retreat',(ally.x-e.x)*f,(ally.y-e.y)*f,.4);
+  }
+
+  private pulse(e: Enemy, angle: number) {
+    this.hazards.push({owner:e,kind:'ring',x:e.x,y:e.y,r:.38,dir:0,half:0,t:0,
+      dmg:22*this.attackMultiplier(e),src:'bellHammer',R:.5,gap:angle});
+  }
+
+  private stepManeuver(e: Enemy, m: Maneuver, dt: number) {
+    if (m.wait>0) { m.wait-=dt; return; }
+    const step=Math.min(dt,m.duration-m.elapsed);
+    m.elapsed+=step;
+    if (step>0 && (m.dx || m.dy)) {
+      this.moveCircle(e,m.dx*step/m.duration,m.dy*step/m.duration,e.r,[{x:this.hero.x,y:this.hero.y,r:HERO_RADIUS}]);
+    }
+    if (m.kind==='fan') {
+      while(m.fired<5 && m.elapsed+1e-6>=m.fired*m.duration/4) {
+        const a=m.angle+(.5-m.fired*.25)*Math.sign(m.dx);
+        const speed=4.8*this.balance.projectile;
+        this.shots.push({owner:e,x:e.x,y:e.y,vx:Math.cos(a)*speed,vy:Math.sin(a)*speed,
+          dmg:16*this.attackMultiplier(e),src:'motherFan'});
+        m.fired++;
+      }
+    }
+    if(m.elapsed+1e-6<m.duration) return;
+    if (m.kind==='pulse') {
+      if (!m.fired) {
+        m.fired=1; m.wait=.8;
+        m.angle=Math.atan2(this.hero.y-e.y,this.hero.x-e.x);
+        return;
+      }
+      // Не запускаем второе кольцо, пока первое пересекает путь к проходу.
+      const blocked=this.hazards.some(z=>z.kind==='ring' && z.owner===e &&
+        (z.R ?? 0)<dist(z.x,z.y,this.hero.x,this.hero.y)+1.5);
+      if (blocked || !this.canEscape(.8)) {
+        if (++m.fired < 32) { m.wait=.15; return; }
+        e.maneuver=undefined; e.st='rec'; e.t=e.cd=1.5; return;
+      }
+      this.pulse(e,m.angle);
+    }
+    e.maneuver=undefined;
+    if (m.kind==='pair') {
+      const d=dist(e.x,e.y,this.hero.x,this.hero.y);
+      if(d>=3.5 && this.los(e.x,e.y,this.hero.x,this.hero.y)) {
+        const speed=6.5*this.balance.projectile/d;
+        this.shots.push({owner:e,x:e.x,y:e.y,vx:(this.hero.x-e.x)*speed,vy:(this.hero.y-e.y)*speed,
+          dmg:16*this.attackMultiplier(e),src:'moth',ribbon:false});
+        this.nextShooter=this.roomClock+.55;
+      }
+    } else if (m.kind==='bank') {
+      this.aimBank(e); e.st='sig'; e.t=e.windup=.9; e.attacks++;
+    } else if (m.kind==='fan' || m.kind==='pulse') {
+      if(m.kind==='fan') e.charges++;
+      e.st='rec'; e.t=e.cd=1.5; this.openWindow(e,1.5);
+    } else if (m.kind==='sprint') {
+      e.st='rec'; e.t=.32;
+    }
+  }
+
+  private aimBank(e: Enemy) {
+    const tx = this.hero.x < COLS / 2 ? -this.hero.x : 2 * COLS - this.hero.x;
+    const angle=Math.atan2(this.hero.y-e.y,tx-e.x);
+    e.fx=Math.cos(angle); e.fy=Math.sin(angle);
   }
 
   private updateEnemies(dt: number) {
@@ -1770,6 +1883,7 @@ export class Engine {
         e.flash = Math.max(0,(e.flash ?? 0)-dt); e.slow = Math.max(0,(e.slow ?? 0)-dt);
         e.cd -= dt / this.balance.cooldown; continue;
       }
+      if (e.maneuver) { e.flash=Math.max(0,(e.flash??0)-dt); this.stepManeuver(e,e.maneuver,dt); continue; }
       if (e.st !== 'pos') this.freeEnemy(e);
       e.slow = Math.max(0, (e.slow ?? 0) - dt);
       e.t -= dt; e.cd -= dt / this.balance.cooldown; e.flash = Math.max(0, (e.flash ?? 0) - dt);
@@ -1870,9 +1984,13 @@ export class Engine {
     };
     const drift = (dx: number, dy: number, speed: number) => this.steer(e, e.x + dx * 1.65, e.y + dy * 1.65, speed * move, dt);
     const variant = this.spec?.plan ? this.spec.plan === 'alternate' : this.spec?.horizon >= 14 && this.spec.horizon % 2 === 0;
-    const sig = (t: number) => { e.st = 'sig'; e.t = e.windup = t; e.attacks++; };
+    const sig = (t: number) => { if (!e.pendingTrick && e.type!=='moth' && e.type!=='binder' && e.type!=='bull') e.lastTrick=undefined; e.st = 'sig'; e.t = e.windup = t; e.attacks++; };
     switch (e.type) {
       case 'salt': {
+        if (sight && d>=3 && d<=5 && this.chooseTrick(e,'sprint',this.hero.still > .65 ? .65 : .32)) {
+          const length=2.3*move*1.7*.7;
+          e.fx=nx; e.fy=ny; this.slide(e,'sprint',nx*length,ny*length,.7,.35); break;
+        }
         const zone = this.hazards?.find(z=>z.src==='root' && !z.cancelled && z.t>0 && dist(hx,hy,z.x,z.y)<3);
         if (zone && d>1.25) {
           const angle = Math.atan2(hy-zone.y,hx-zone.x);
@@ -1902,6 +2020,11 @@ export class Engine {
         break;
       }
       case 'watcher':
+        if (this.hero.run>1.4 && d>2.7 && d<7 && this.chooseTrick(e,'cutoff',this.hero.run > 3 ? .4 : .2)) {
+          const x=hx+this.hero.vx*.45-e.x, y=hy+this.hero.vy*.45-e.y;
+          const f=Math.min(1,2.1*move/(Math.hypot(x,y)||1));
+          this.slide(e,'cutoff',x*f,y*f,.6); break;
+        }
         if (nx || ny) { e.fx = nx; e.fy = ny; }
         if (d > 3.55 && this.heroicFlank(e, nx, ny, d, 1.5 * move, dt)) break;
         if ((sight || (this.spec?.scenario === 'shatter' && this.pillars.some(p=>p.expires))) && d < 4.5 && e.cd <= 0) {
@@ -1916,9 +2039,11 @@ export class Engine {
           e.attacks++; e.cd = 4;
           const partner = this.enemies.find(o=>o.type==='salt' && !o.role && o.st==='pos');
           const distance = partner ? dist(hx,hy,partner.x,partner.y) || 1 : 1;
-          const predict = this.spec?.scenario && this.walking && e.attacks % 2 === 1;
-          const x = predict ? hx + this.hero.vx*.36 : partner ? hx+(hx-partner.x)*1.25/distance : hx;
-          const y = predict ? hy + this.hero.vy*.36 : partner ? hy+(hy-partner.y)*1.25/distance : hy;
+          const velocity=Math.hypot(this.hero.vx,this.hero.vy);
+          const predict = velocity>.2 && this.chooseTrick(e,'lead',this.hero.run > 2 ? .65 : .3);
+          if(!predict) e.lastTrick=undefined;
+          const x = predict ? hx + this.hero.vx*1.3/velocity : partner ? hx+(hx-partner.x)*1.25/distance : hx;
+          const y = predict ? hy + this.hero.vy*1.3/velocity : partner ? hy+(hy-partner.y)*1.25/distance : hy;
           const open = (partner || predict) && x>1 && x<COLS-1 && y>1 && y<ROWS-1 && !this.inPillar(x,y,.5);
           this.hazards.push({ owner:e, kind:'circle', x:open?x:hx, y:open?y:hy, r:(open?1:.8)*area, label:open && predict ? '»' : undefined, dir:0,half:0,t:open?1.45:1,dmg:20*am,src:'root' });
           this.afterAttack(e, { kind: 'circle', x: this.hero.x, y: this.hero.y, r: 0.8 * area, dir: 0, half: 0, t: 1, dmg: 20 * am, src: 'root' });
@@ -1944,8 +2069,11 @@ export class Engine {
         else drift(nx * want - ny * 0.4, ny * want + nx * 0.4, 1.3);
         if (e.cd <= 0 && this.rangedActive() < 2) {
           // Банковый выстрел: целится в отражение героя относительно ближней боковой стены.
-          const tx = this.hero.x < COLS / 2 ? -this.hero.x : 2 * COLS - this.hero.x;
-          const a = Math.atan2(this.hero.y - e.y, tx - e.x); e.fx = Math.cos(a); e.fy = Math.sin(a); sig(0.9);
+          const path=this.sidePath(e,0,e.y<hy?1.85:-1.85);
+          if(path && this.chooseTrick(e,'bank',sight ? .35 : .8)) {
+            this.slide(e,'bank',path.dx,path.dy,.42); break;
+          }
+          this.aimBank(e); sig(.9);
         }
         break;
       }
@@ -1998,6 +2126,11 @@ export class Engine {
           }));
           sig(total + 0.06);
         } else {
+          const path=this.sidePath(e,-ny*2.5,nx*2.5);
+          if(path && this.chooseTrick(e,'pulse',.75)) {
+            e.pendingTrick='pulse'; e.fx=nx; e.fy=ny;
+            e.ax=path.dx; e.ay=path.dy; sig(.8); break;
+          }
           const warn = 0.95;
           this.hazards.push({ owner: e, kind: 'circle', x: hx, y: hy, r: 1.8 * area, dir: 0, half: 0, t: warn, dmg: 26 * am, src: 'bellHammer' });
           sig(warn + 0.04);
@@ -2012,6 +2145,10 @@ export class Engine {
         else drift(Math.sin(this.roomClock * (fierce ? 1.5 : 0.8) + e.id), 0, fierce ? 1.15 : 0.8);
         if (e.cd > 0) break;
         if (e.charges % 2 === 0) {
+          const path=this.sidePath(e,(fierce && this.roomClock>=this.nextTrick && this.roomRandom()<.5?-1:1)*3.5,0);
+          if(path && sight && d>=3.3 && this.chooseTrick(e,'fan',.75)) {
+            e.pendingTrick='fan'; e.ax=path.dx; e.fx=nx; e.fy=ny; sig(.95); break;
+          }
           this.placeLeaves(fierce); e.fx = nx; e.fy = ny; e.dash = fierce ? -2 : -1;
           const leaves = this.pillars.filter(p=>p.leaf);
           if (variant && leaves.length === 2) {
@@ -2105,15 +2242,21 @@ export class Engine {
 
   private release(e: Enemy, em: number) {
     const shotSpeed = this.balance.projectile;
+    if(e.pendingTrick==='fan' || e.pendingTrick==='pulse') {
+      const kind=e.pendingTrick; e.pendingTrick=undefined;
+      if(kind==='pulse') this.pulse(e,Math.atan2(e.fy,e.fx));
+      this.slide(e,kind,e.ax,kind==='pulse'?e.ay:0,kind==='pulse' ? .8 : 1);
+      e.st='rec'; e.t=1; return;
+    }
     switch (e.type) {
       case 'binder': {
         const a = this.enemies.find((o) => o.id === e.link);
         if (a) { const heal = Math.min(a.max - a.hp, Math.round(18 * this.attackMultiplier(e))); a.hp += heal; this.addFx(a.x, a.y - 0.8, `+${heal}`, '#6fbf73'); }
-        e.link = 0; e.st = 'rec'; e.t = 0.5; e.cd = 6; break;
+        e.lastTrick=undefined; e.link = 0; e.st = 'rec'; e.t = 0.5; e.cd = 6; break;
       }
       case 'mother': {
         const base = Math.atan2(e.fy, e.fx);
-        for (const o of [-0.5, -0.25, 0, 0.25, 0.5]) this.shots.push({ owner: e, x: e.x, y: e.y, vx: Math.cos(base + o) * 4 * shotSpeed, vy: Math.sin(base + o) * 4 * shotSpeed, dmg: 16 * em, src: 'motherFan' });
+        for (const o of [-0.5, -0.25, 0, 0.25, 0.5]) this.shots.push({ owner: e, x: e.x, y: e.y, vx: Math.cos(base + o) * 4.8 * shotSpeed, vy: Math.sin(base + o) * 4.8 * shotSpeed, dmg: 16 * em, src: 'motherFan' });
         if (e.dash === -2) {
           e.dash = -1;
           const aim = Math.atan2(this.hero.y - e.y, this.hero.x - e.x);
@@ -2136,12 +2279,24 @@ export class Engine {
         e.st = 'stun'; e.t = e.attacks % 2 === 0 ? 1.15 : 0.8; e.cd = e.t + (e.hp <= e.max / 2 ? 1.1 : 1.6); this.addFx(e.x, e.y - 1.2, 'ОКНО ДЛЯ ВЫСТРЕЛА', '#f2b544'); this.afterAttack(e, null); break;
       case 'copper':
         this.nextShooter = this.roomClock + .55;
-        this.shots.push({ owner: e, x: e.x, y: e.y, vx: e.fx * 3.5 * shotSpeed, vy: e.fy * 3.5 * shotSpeed, dmg: 18 * em, src: 'copper', bounce: this.rebounds(e), ribbon: false });
+        this.shots.push({ owner: e, x: e.x, y: e.y, vx: e.fx * 4.4 * shotSpeed, vy: e.fy * 4.4 * shotSpeed, dmg: 18 * em, src: 'copper', bounce: this.rebounds(e), ribbon: false });
         e.st = 'rec'; e.t = 0.6; e.cd = 2.6 + Math.random(); this.afterAttack(e, null); break;
-      case 'moth':
+      case 'moth': {
+        const far=dist(e.x,e.y,this.hero.x,this.hero.y)>=4;
+        const pair=far && this.chooseTrick(e,'pair',this.hero.still > .65 ? .65 : .28);
+        const speed=(pair?3.2:5.2)*shotSpeed;
         this.nextShooter = this.roomClock + .55;
-        this.shots.push({ owner: e, x: e.x, y: e.y, vx: e.fx * 4 * shotSpeed, vy: e.fy * 4 * shotSpeed, dmg: 16 * em, src: 'moth', ribbon: this.ribbon() });
-        e.st = 'rec'; e.t = 0.5; e.cd = 2.2 + Math.random(); this.afterAttack(e, null); break;
+        this.shots.push({ owner: e, x: e.x, y: e.y, vx: e.fx * speed, vy: e.fy * speed, dmg: 16 * em, src: 'moth', ribbon: this.ribbon() });
+        e.st = 'rec'; e.t = 0.5; e.cd = 2.2 + Math.random(); this.afterAttack(e, null);
+        if(pair) this.slide(e,'pair',0,0,.55);
+        else {
+          const path=this.sidePath(e,-e.fy*1.8,e.fx*1.8);
+          const guarded=this.enemies.some(o=>o.type==='watcher' && o.hp>0);
+          if(path && this.chooseTrick(e,'sidestep',guarded ? .3 : .7)) this.slide(e,'sidestep',path.dx,path.dy,.38);
+          else e.lastTrick=undefined;
+        }
+        break;
+      }
       case 'watcher': case 'bull':
         if (e.type === 'watcher') {
           const moth = this.enemies.find(o=>o.type==='moth' && o.st==='pos');
@@ -2191,8 +2346,15 @@ export class Engine {
         else {
           this.pillars = this.pillars.filter(p => p !== hitP);
           if (tough && this.pillars.length === 1) this.pillars[0].cracked = false;
-        } e.st = 'stun'; e.t = 1.8; if (this.sound) sfx('opening'); this.addFx(e.x, e.y - 1, 'ОГЛУШЁН!', '#f2b544'); }
-      else { e.st = 'rec'; e.t = 1.25; this.addFx(e.x, e.y - 1, 'ОКНО ДЛЯ ВЫСТРЕЛА', '#f2b544'); }
+        } e.st = 'stun'; e.t = 1.5; e.reverse=true; e.back=false; if (this.sound) sfx('opening'); this.addFx(e.x, e.y - 1, 'ОГЛУШЁН!', '#f2b544'); }
+      else if (!e.reverse && this.chooseTrick(e,'rebound',.85)) {
+        const dx=wall.flipX?-e.fx:e.fx, dy=wall.flipY?-e.fy:e.fy;
+        const angle=Math.atan2(dy,dx)+(wall.flipX?Math.sign(dx*(h.y-e.y)):Math.sign(-dy*(h.x-e.x)))*.32;
+        e.fx=Math.cos(angle); e.fy=Math.sin(angle);
+        if(wall.flipX) e.fx=Math.sign(dx)*Math.abs(e.fx);
+        if(wall.flipY) e.fy=Math.sign(dy)*Math.abs(e.fy);
+        e.dash=-2; e.back=false; e.st='sig'; e.t=e.windup=.7; return;
+      } else { e.st = 'rec'; e.t = 1.25; this.addFx(e.x, e.y - 1, 'ОКНО ДЛЯ ВЫСТРЕЛА', '#f2b544'); }
       this.endCharge(e); return;
     }
     if (e.dash <= 0.001) {
@@ -2201,6 +2363,7 @@ export class Engine {
     }
   }
   private endCharge(e: Enemy) {
+    if (!e.reverse) e.lastTrick=undefined;
     e.cd = 0.6; e.charges++;
     if (e.hp <= e.max / 2 && !e.reverse && e.charges < 2) e.back = true;
   }
@@ -2802,6 +2965,18 @@ export class Engine {
       else { g.beginPath(); g.moveTo(x,y); g.lineTo(x + e.cast.x*18*C, y + e.cast.y*18*C); g.stroke(); }
       g.restore(); return;
     }
+    const m=e.maneuver;
+    if(m?.kind==='pair' && (m.elapsed<.13 || (m.elapsed>.25 && m.elapsed<.40))) {
+      g.save(); g.strokeStyle='#fff4ae'; g.lineWidth=3; g.beginPath(); g.arc(x,y,r+5,0,Math.PI*2); g.stroke(); g.restore();
+    }
+    if(m?.kind==='sprint' && m.wait>0) guide(g,x,y,m.angle,r,Math.hypot(m.dx,m.dy)*C,1-m.wait/.35,'#ffae6e');
+    if(e.pendingTrick==='pulse' || (m?.kind==='pulse' && m.fired)) {
+      const angle=m?.angle ?? Math.atan2(e.fy,e.fx);
+      g.save(); g.strokeStyle='#89e5bb'; g.lineWidth=2; g.setLineDash([6,4]); g.beginPath();
+      g.moveTo(x,y); g.lineTo(x+Math.cos(angle)*14*C,y+Math.sin(angle)*14*C); g.stroke();
+      g.setLineDash([]); g.strokeStyle='#ff826e'; g.beginPath(); g.arc(x,y,r+5,0,Math.PI*2); g.stroke(); g.restore();
+    }
+    if(e.pendingTrick==='fan' || e.pendingTrick==='pulse') guide(g,x,y,Math.atan2(e.pendingTrick==='pulse'?e.ay:0,e.ax),r,Math.hypot(e.ax,e.pendingTrick==='pulse'?e.ay:0)*C,1-e.t/(e.windup||1),'#ffd489');
     // Предупреждения контактных атак и опасных зон.
     if (e.st === 'sig' && (e.type === 'watcher' || (e.type === 'bull' && e.dash !== -1))) {
       const len = e.type === 'bull' ? (e.dash === -2 ? 3 : 6) : e.dash;
@@ -2881,6 +3056,7 @@ export class Engine {
         g.fillText({ ink: '●', sculptor: '◆', chime: 'Ψ' }[e.role],0,-sz+7); g.restore();
       }
       if (e.type==='bell' && (e.windowUntil ?? 0) > this.roomClock) { g.rotate(-.16); g.scale(1.05,.84); }
+      if(e.maneuver?.kind==='sprint' && e.maneuver.wait>0) g.scale(1.08,.78);
       drawBattleSprite(g, spr, 0, e.type === 'moth' ? -7 : 0, sz, e.fx < 0);
       g.restore();
       if ((e.flash ?? 0) > 0) { g.globalAlpha = 0.55; g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1; }

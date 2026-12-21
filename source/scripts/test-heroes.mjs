@@ -2425,3 +2425,61 @@ test('Бонус режима начисляется один раз, знаки
     assert.equal(p.specialStones-stones,[0,1,3][i]);
   }
 });
+
+function motionArena(type, depth=28) {
+  const mob={...enemy(type,5,5),id:1,hp:100,max:100,charges:0,ax:0,ay:0,fx:0,fy:1};
+  const {eng}=arena(mob,5,11);
+  Object.assign(eng,{spec:{horizon:depth,route:'standard'},roomRandom:()=>0,roomClock:10,nextTrick:0,
+    shots:[],hazards:[],delayed:[],laws:[],steer:()=>{},addFx:()=>{},nextShooter:0});
+  Object.assign(eng.hero,{still:1,run:0,vx:0,vy:0});
+  return {mob,eng};
+}
+function runMotion(eng,mob,steps=150) {
+  for(let i=0;i<steps && mob.maneuver;i++) eng.stepManeuver(mob,mob.maneuver,1/60);
+}
+test('Манёвры учитывают этаж и общую паузу, рывок не доворачивает за героем',()=>{
+  const {eng,mob}=motionArena('salt',5);
+  eng.hero.y=9; eng.position(mob,0,1,4,.01); assert.ok(!mob.maneuver);
+  eng.spec.horizon=6; eng.position(mob,0,1,4,.01);
+  assert.equal(mob.maneuver.kind,'sprint'); assert.equal(eng.nextTrick,15);
+  assert.equal(eng.chooseTrick(enemy('moth'),'sidestep',1),false);
+  eng.hero.x=9; runMotion(eng,mob); assert.equal(mob.x,5);assert.ok(mob.y>7.6);
+  for(const [route,first,delay] of [['standard',3,5],['heroic',2,3.5],['epic',1.5,2.5]]) {
+    eng.spec.route=route; assert.equal(eng.trickDelay(true),first); assert.equal(eng.trickDelay(),delay);
+  }
+});
+test('Мольписец: второй выстрел меняет направление и отменяется вблизи',()=>{
+  for(const close of [false,true]) {
+    const {eng,mob}=motionArena('moth'); eng.release(mob,1);
+    assert.equal(eng.shots[0].vy,3.2); eng.hero.x=close?6:9; eng.hero.y=close?6:11;
+    runMotion(eng,mob); assert.equal(eng.shots.length,close?1:2);
+    if(!close) { const b=eng.shots[1]; assert.ok(b.vx>0 && Math.abs(Math.hypot(b.vx,b.vy)-6.5)<1e-6); }
+  }
+});
+test('Перехват фиксирует направление, корни не следят за целью',()=>{
+  for(const type of ['watcher','root']) {
+    const {eng,mob}=motionArena(type); Object.assign(eng.hero,{vx:4,run:4});
+    eng.position(mob,0,1,6,.01);eng.hero.vx=-4;
+    if(type==='root') assert.equal(eng.hazards[0].x,6.3);
+    else {runMotion(eng,mob);assert.ok(mob.x>5);}
+  }
+});
+test('Скользящий веер: пять разных точек, затем пауза',()=>{
+  const {eng,mob}=motionArena('mother'); eng.position(mob,0,1,6,.01);eng.release(mob,1);
+  runMotion(eng,mob);assert.equal(eng.shots.length,5);assert.equal(new Set(eng.shots.map(s=>s.x)).size,5);
+  assert.equal(mob.t,1.5);assert.equal(mob.st,'rec');
+});
+test('Бронтар откладывает второе кольцо до освобождения прохода',()=>{
+  const {eng,mob}=motionArena('bell'); mob.attacks=1; eng.position(mob,0,1,6,.01);eng.release(mob,1);
+  runMotion(eng,mob,110);assert.equal(eng.hazards.length,1);eng.hazards[0].R=12;
+  runMotion(eng,mob);assert.equal(eng.hazards.length,2);assert.ok(Math.abs(eng.hazards[1].x-5)>2);assert.equal(mob.t,1.5);
+});
+test('Варкан: от стены короткий возврат, от опоры оглушение',()=>{
+  for(const pillar of [false,true]) {
+    const {eng,mob}=motionArena('bull');Object.assign(mob,{x:1.2,fx:-1,fy:0,dash:6,st:'atk'});
+    if(pillar) eng.pillars=[{x:0,y:4,w:.5,h:2}];
+    eng.attackStep(mob,.1,1);
+    assert.equal(mob.st,pillar?'stun':'sig');assert.equal(mob.t,pillar?1.5:.7);
+    if(!pillar){assert.ok(mob.fx>0);eng.release(mob,1);assert.equal(mob.dash,3);}
+  }
+});
