@@ -8,10 +8,11 @@ import { fileURLToPath } from 'node:url';
 
 const out = mkdtempSync(join(tmpdir(), 'kpm-heroes-'));
 const root = fileURLToPath(new URL('..', import.meta.url));
-let gearScore, shopModule, expedition, game, roster, relicModule, weapons, combatBalance, Engine, journeyRoom, makeRoom, milestones, collectNotices, availableUpgradeCounts, perkOptions, missRate, evadeRate, PERKS, ENEMY_BASE_HP, runUpgradeBonuses, RUN_UPGRADES;
+let details, gearScore, shopModule, expedition, game, roster, relicModule, weapons, combatBalance, Engine, journeyRoom, makeRoom, milestones, collectNotices, availableUpgradeCounts, perkOptions, missRate, evadeRate, PERKS, ENEMY_BASE_HP, runUpgradeBonuses, RUN_UPGRADES;
 try {
-  const result = spawnSync(process.execPath, ['node_modules/typescript/bin/tsc', 'src/game/model.ts', 'src/game/gear-score.ts', 'src/game/engine.ts', 'src/game/notices.ts', '--target', 'ES2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out], { cwd: root, encoding: 'utf8' });
+  const result = spawnSync(process.execPath, ['node_modules/typescript/bin/tsc', 'src/game/model.ts', 'src/game/gear-score.ts', 'src/game/score-details.ts', 'src/game/engine.ts', 'src/game/notices.ts', '--target', 'ES2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out], { cwd: root, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stdout + result.stderr);
+  details = (await import(join(out,'score-details.js'))).default;
   gearScore = (await import(join(out, 'gear-score.js'))).default.gearScore;
   expedition = (await import(join(out, 'expedition.js'))).default;
   game = (await import(join(out, 'model.js'))).default;
@@ -2351,4 +2352,36 @@ test('Сила: герой, звёзды коллекции, реликвии и
   }
   assert.ok(gearScore(p) > active);
   assert.equal(gearScore(restore(p)),gearScore(p));
+});
+
+
+test('Сумма вкладов равна силе; сравнения не меняют профиль и совпадают с выбором', () => {
+  const p = game.newProfile(); roster.migrateHeroes(p);
+  p.heroArchive.entries.melinda.open=true;
+  p.attr.equipment=7;
+  relicModule.grantRelicDrop(p,{id:relicModule.RELICS[0].id,amount:30,complete:true});
+  const ring={id:'r',base:'bear_ring',q:3,props:['hp','crit']};
+  p.items.push(ring);
+  for(const slot of ['ring','ring2','ring2','ring']) {
+    const saved=JSON.stringify(p);
+    const expected=details.scoreWithItem(p,ring,slot);
+    assert.equal(JSON.stringify(p),saved);
+    game.toggleEquipment(p,ring,slot);
+    assert.equal(gearScore(p),expected);
+    assert.equal(details.scoreBreakdown(p).reduce((sum,row)=>sum+row.points,0),expected);
+  }
+  const after=details.scoreWithHero(p,'melinda');
+  assert.equal(p.activeHero,'atreus');
+  roster.equipHero(p,'melinda');
+  assert.equal(gearScore(p),after);
+});
+
+test('Ранги силы: интенсивность не падает, границы и максимум корректны', () => {
+  let prev=0; const ranks=new Set();
+  for(let score=0;score<=details.SCORE_PEAK+100;score+=37){
+    const r=details.scoreRank(score); ranks.add(r.name);
+    assert.ok(r.intensity>=prev && r.intensity<=1); prev=r.intensity;
+    if(r.next)assert.equal(details.scoreRank(score+r.remaining).name,r.next);
+  }
+  assert.equal(ranks.size,9);assert.equal(prev,1);
 });

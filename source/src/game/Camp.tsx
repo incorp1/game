@@ -15,6 +15,8 @@ import { RelicShop } from './RelicShop';
 import { HeroShop } from './HeroShop';
 import HeroRoster from './HeroRoster';
 import { gearScore } from './gear-score';
+import { PowerBadge, PowerChange } from './PowerBadge';
+import { scoreWithItem } from './score-details';
 import { NoticeContext, NoticeMark } from './NoticeMark';
 import { availableUpgradeCounts, collectNotices, milestones } from './notices';
 import { HEROES, heroArt, heroBattleSprite } from './heroes';
@@ -113,7 +115,7 @@ export default function Camp({ profile, onStart }: { profile: Profile; onStart: 
   const p = profile;
   const queued = p.notices ?? [];
   const stats = heroStats(p);
-  const score = gearScore(p, stats).toLocaleString('ru-RU');
+  const score = gearScore(p, stats);
   const upgradeCounts = mainTab(tab) === 'gear' ? availableUpgradeCounts(p) : { hero: 0, relic: 0 };
   const dismiss = (keys: string[]) => {
     p.notices = queued.filter((notice) => !keys.includes(notice.key));
@@ -176,16 +178,7 @@ export default function Camp({ profile, onStart }: { profile: Profile; onStart: 
           <b title="Колодец погасших маяков">Колодец маяков</b>
           <span>Ур. {p.level}{pwa.offline && ' · офлайн'}</span>
         </div>
-        <Popover.Root>
-          <Popover.Trigger className="power-score" aria-label={'Сила: ' + score + ' очков. Как считается?'}>
-            <span>Сила</span><strong>{score}</strong>
-          </Popover.Trigger>
-          <Popover.Portal><Popover.Content side="bottom" collisionPadding={10} sideOffset={5} className="power-info">
-            <b>Сила · {score} очков</b>
-            <p>Оценка урона и выживаемости с учётом героя, звёзд коллекции, талантов, надетых вещей и реликвий.</p>
-            <p>Условные эффекты учитываются в среднем. Вещи в сумке и временные усиления похода не дают очков.</p>
-          </Popover.Content></Popover.Portal>
-        </Popover.Root>
+        <PowerBadge p={p} score={score} />
         <div className="flex items-center gap-0.5 text-[11.5px] font-semibold">
           {([['coin', p.coins]] as [string, number][]).map(([k, v]) => (
             <button key={k} aria-label={RES_INFO[k][0]} onClick={() => setTip(tip === k ? null : k)}
@@ -508,7 +501,7 @@ function GearCardBody({ it, p, act }: { it: Item; p: Profile; act: Act }) {
   </>;
 }
 
-function GearTab({ p, act, st, score, initialItem = null }: { p: Profile; act: Act; st: ReturnType<typeof heroStats>; score: string; initialItem?: string | null }) {
+function GearTab({ p, act, st, score, initialItem = null }: { p: Profile; act: Act; st: ReturnType<typeof heroStats>; score: number; initialItem?: string | null }) {
   const [sel, setSel] = useState<string | null>(initialItem);
   const [filter, setFilter] = useState<'all' | Slot>('all');
   const [sort, setSort] = useState<'rarity' | 'recent'>('rarity');
@@ -538,7 +531,7 @@ function GearTab({ p, act, st, score, initialItem = null }: { p: Profile; act: A
 
   return <section className="inv" aria-label="Снаряжение">
     <div className="inv-loadout">
-      <div className="inv-title loadout-title"><h2 className="font-display">{HEROES[p.activeHero].name}</h2><span>Сила <strong>{score}</strong></span></div>
+      <div className="inv-title loadout-title"><h2 className="font-display">{HEROES[p.activeHero].name}</h2><PowerBadge p={p} score={score} inline /></div>
       <div className="inv-paperdoll">
         {slots(['weapon', 'armor', 'bracelet'], 'Оружие и доспехи')}
         <div className="inv-stage">
@@ -602,6 +595,7 @@ function GearTab({ p, act, st, score, initialItem = null }: { p: Profile; act: A
             closeItem();
             return null;
           }, '')} /> : <div className="inv-actions">
+            {target && <PowerChange before={score} after={scoreWithItem(p, it, target)} />}
             {!equipped && baseOf(it.base).slot === 'ring' && <div className="basis-full grid grid-cols-2 gap-2" role="group" aria-label="Выбор слота кольца">{(['ring', 'ring2'] as const).map((slot) => <button type="button" key={slot} aria-pressed={target === slot} className={target === slot ? 'btn-primary' : 'btn-sec'} onClick={() => setRingTarget(slot)}>{SLOT_NAMES[slot]}</button>)}</div>}
             <button className={equipped ? 'btn-sec' : 'btn-primary'} onClick={() => {
               act(() => toggleEquipment(p, it, target ?? undefined), equipped ? 'Предмет снят' : 'Предмет экипирован');

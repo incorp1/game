@@ -12,6 +12,9 @@ import {
 } from './heroes';
 import './hero-roster.css';
 import './hero-gallery.css';
+import { PowerChange } from './PowerBadge';
+import { gearScore } from './gear-score';
+import { scoreWithHero } from './score-details';
 
 type Act = (fn: () => string | null, message?: string) => void;
 
@@ -65,6 +68,7 @@ function HeroDetail({ p, id, act, onShop, showStats }: { showStats: () => void; 
         <span className="hero-more">Характеристики ›</span>
       </span>
     </button>
+    {!equipped && <PowerChange before={gearScore(p)} after={scoreWithHero(p, id)} />}
     <div className="hero-commands">
       {equipped && !canRank ? <button type="button" className="btn-sec" onClick={showStats}>Характеристики</button> : <button type="button" className="btn-sec" onClick={()=>setGrowth(true)}>{open ? 'Развитие' : 'Как открыть'}</button>}
       {equipped && !canRank ? <button type="button" className="btn-primary" onClick={()=>setGrowth(true)}>Развитие · Ур. {level}</button> : cta ? <button className="btn-primary" type="button" onClick={cta.action}>{cta.text}</button> : <span>Пройди этаж 2</span>}
@@ -85,6 +89,7 @@ function HeroDetail({ p, id, act, onShop, showStats }: { showStats: () => void; 
 
       {open && !maxed && <p className="hr-hint">Всем: сила крита +{nextStarCrit(build.rank).toLocaleString('ru-RU')} п. п. · Атака +1,2 п. п.{heroAbilityScales(id) && ' · Сила навыка +7,5%'}{xp < goal && ' · Мастерство за комнаты'}</p>}
       {cta && <button type="button" className="btn-primary w-full" onClick={cta.action}>{cta.text}</button>}
+      {open && !equipped && canRank && <PowerChange before={gearScore(p)} after={scoreWithHero(p, id)} />}
       {open && !equipped && canRank && <button type="button" className="btn-sec w-full" onClick={equip}>Выбрать для боя</button>}
       {open && !maxed && shards < cost && cta?.action !== hunt && <button type="button" className="hr-text-button" onClick={hunt}><Target size={15} /> К сундуку героев</button>}
     </div>
