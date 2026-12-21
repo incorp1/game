@@ -1,3 +1,6 @@
+
+import {reason,snapshot} from './ledger';
+import {log} from './telemetry';
 import { ASCENDED_BY_ID, ASCENDED_DROPS, ASCENDED_GEAR, EQUIPMENT_CHEST_PRICE, EQUIPMENT_GUARANTEE, FORGE_ESSENCE, S_REDEEM_COST, NORMAL_CHEST_ODDS, STONE_CHANCE } from './ascended';
 import { ARCHERO_GEAR, GEAR_SLOTS, gearEffectText, type GearSlot, type GearBonus, type GearEffect } from './gear-catalog';
 import { WEAPONS, WEAPON_TIERS, weaponEffects, weaponOf, weaponPower, weaponRank, weaponTempo, type WeaponId } from './weapons';
@@ -114,9 +117,9 @@ function recordRouteClear(p: Profile, route: RunRoute, depth: number) {
   if (p.maxHorizon >= MAX_OPEN_HORIZON) return;
   const goal = beaconMilestone(p,depth);
   if (goal && gain > 0) p.beaconSteps = (goal.steps + 1) % 3;
-  p.light = (p.light ?? 0) + gain + (goal?.steps === 2 && gain > 0 ? goal.reward : 0);
+  log('lightIncome',{gain,bonus:goal?.steps===2&&gain>0?goal.reward:0});p.light = (p.light ?? 0) + gain + (goal?.steps === 2 && gain > 0 ? goal.reward : 0);
   if (p.routeClears.standard.includes(p.maxHorizon) && p.light >= lightNeed(p.maxHorizon)) {
-    p.light -= lightNeed(p.maxHorizon);
+    log('unlock',{cost:lightNeed(p.maxHorizon),floor:p.maxHorizon+1});p.light -= lightNeed(p.maxHorizon);
     p.maxHorizon++;
     p.horizon = p.maxHorizon;
   }
@@ -214,6 +217,7 @@ export function newProfile(): Profile {
 
 /** Заменяем содержимое, сохраняя ссылку, которую держит приложение. */
 export function replaceProfile(target: Profile, next: Profile) {
+  reason('replaceProfile');
   for (const key of Object.keys(target) as (keyof Profile)[]) delete target[key];
   Object.assign(target, next);
   bindRng(target);
@@ -364,7 +368,7 @@ export function saveProfile(p: Profile) {
     ok = localStorage.getItem(KEY) === text;
   } catch { /* В памяти остаётся актуальное состояние. */ }
   if (typeof window !== 'undefined' && window.dispatchEvent) window.dispatchEvent(new CustomEvent('profile-write', {detail: ok ? null : p}));
-  return ok;
+  snapshot(p);return ok;
 }
 export function importProfile(text: string): Profile | null {
   try {
@@ -479,6 +483,7 @@ export function gearSlotFor(p: Profile, item: Item): EquipSlot {
   return slot === 'ring' && p.equip.ring && !p.equip.ring2 ? 'ring2' : slot;
 }
 export function toggleEquipment(p: Profile, item: Item, slot = gearSlotFor(p, item)): Err {
+  reason('toggleEquipment');
   if (!p.items.includes(item) || slotKind(slot) !== baseOf(item.base).slot) return 'Предмет не подходит к слоту';
   const existing = EQUIP_SLOTS.find((key) => p.equip[key] === item.id);
   if (existing) p.equip[existing] = null;
@@ -608,6 +613,7 @@ export function talentPool(p: Profile) {
   return ids.filter(id=>p.attr[id] <= lowest+1).map(id=>({id,weight:p.attr[id] === lowest ? 3 : 1}));
 }
 export function trainTalent(p: Profile, random = Math.random): { id: Talent } | { error: string } {
+  reason('trainTalent');
   const pool = talentPool(p);
   if (!pool.length) return { error: 'Нет доступных улучшений' };
   const price = talentPrice(p);
@@ -656,6 +662,7 @@ export function genItem(p: Profile, row: keyof typeof QROWS, quality = rollQ(row
 export const equipmentMisses = (p: Profile) => Math.max(0, Math.min(EQUIPMENT_GUARANTEE - 1, Math.floor(Number(p.equipmentMisses) || 0)));
 export const forgeMarks = (p: Profile) => Number.isSafeInteger(p.forgeMarks) && p.forgeMarks! > 0 ? p.forgeMarks! : 0;
 export function redeemSAtForge(p: Profile, id: string): Err {
+  reason('redeemSAtForge');
   const target = ASCENDED_BY_ID.get(id);
   if (target?.grade !== 'S') return 'Неизвестный предмет';
   if (forgeMarks(p) < S_REDEEM_COST) return 'Не хватает знаков';
@@ -681,13 +688,14 @@ export function openEquipmentChest(p: Profile, random?: () => number): { error: 
   p.items.push(item);
   p.equipmentMisses = target ? 0 : misses + 1;
   p.specialStones += stones;
-  return { item, stones };
+  reason('equipmentChest',{misses,guaranteed,item,stones});return { item, stones };
 }
 
 const canConsume = (p: Profile, item: Item) => !item.crafted && !isEquipped(p, item.id);
 export const essenceYield = (item: Item) => [5, 15, 45, 135, 220, 385, 640, 975][Math.min(7, weaponRank(item.q))] ?? 0;
 export const essenceMaterials = (p: Profile) => p.items.filter((item) => canConsume(p, item) && !item.named && !ASCENDED_BY_ID.has(item.base));
 export function dismantleForEssence(p: Profile, id: string): Err {
+  reason('dismantleForEssence');
   const item = essenceMaterials(p).find((entry) => entry.id === id);
   if (!item) return 'Выбери обычный ненадетый предмет без улучшений';
   p.forgeEssence = forgeEssence(p) + essenceYield(item);
@@ -696,6 +704,7 @@ export function dismantleForEssence(p: Profile, id: string): Err {
 }
 export const divineMaterials = (p: Profile, id: string) => p.items.filter((item) => canConsume(p, item) && item.q === 8 && ASCENDED_BY_ID.get(item.base)?.grade === 'S' && baseOf(item.base).slot === ASCENDED_BY_ID.get(id)?.slot);
 export function forgeDivineGear(p: Profile, id: string, ids: readonly string[]): Err {
+  reason('forgeDivineGear');
   if (ASCENDED_BY_ID.get(id)?.grade !== 'SS') return 'Неизвестный рецепт';
   if (forgeEssence(p) < FORGE_ESSENCE) return 'Не хватает эссенции';
   const eligible = new Set(divineMaterials(p, id).map((item) => item.id));
@@ -824,7 +833,7 @@ export function finishFloor(p: Profile, boss: Roll, kills: number, hero: HeroId,
   const gear = run.battleStats?.gear ?? equipmentBonuses(p).gear;
   const coins = Math.floor(total.coins * (.02*(run.battleStats?.training ?? p.attr).patrol + relicFraction(relic, 'gold') + Math.min(.25, gear.coins ?? 0)));
   const xp = Math.floor(total.xp * (relicFraction(relic, 'xp') + (gear.xp ?? 0)));
-  total.coins += coins; p.coins += coins;
+  log('passiveBonus',{coins,xp});total.coins += coins; p.coins += coins;
   total.xp += xp; addXp(p, xp);
   total.equipmentXp = awardGearXp(p, run.gearBases ?? equippedGearBases(p), depth, run.route ?? 'standard');
   const rewards = ROUTE_REWARDS[run.route ?? 'standard'];
@@ -839,13 +848,13 @@ export function finishFloor(p: Profile, boss: Roll, kills: number, hero: HeroId,
   const route = run.route ?? 'standard';
   if (route !== 'ricochet' && route !== 'siege' && routeUnlocked(p, route, depth) && !p.routeClears[route].includes(depth)) {
     const bonus = { standard: 45, heroic: 75, epic: 110 }[route];
-    p.coins += bonus;
+    log('firstWin',{depth,route,bonus});p.coins += bonus;
     total.coins += bonus;
     total.notes.push(`Первая победа: +${bonus} монет на сундук`);
   }
   if (run.bargain && run.bargain === bargainFor(run.seed ?? 0, depth)) {
     if (run.bargain === 'peril') {
-      p.coins += 120; total.coins += 120;
+      log('dealIncome',{coins:120});p.coins += 120; total.coins += 120;
       total.bargainReward = 'Смотритель · +120 монет в добыче';
     } else if (!p.keeperChest?.length) {
       bindRng(p);
@@ -865,6 +874,7 @@ export function finishFloor(p: Profile, boss: Roll, kills: number, hero: HeroId,
     const first = gain > 0 && !p.routeClears[route].includes(depth);
     const goal = beaconMilestone(p,depth);
     recordRouteClear(p, route, depth);
+    if (p.routeClears.epic.includes(depth)&&p.routeClears.heroic.includes(depth)&&p.routeClears.standard.includes(depth)) log('allModes',{depth});
     if (frontier > 10 && frontier < MAX_OPEN_HORIZON) {
       const progress = p.maxHorizon === MAX_OPEN_HORIZON ? 'Все этажи открыты'
         : `Маяк ${p.maxHorizon + 1} · ${Math.floor(p.light ?? 0)}/${lightNeed(p.maxHorizon)}`;
@@ -879,6 +889,7 @@ export function finishFloor(p: Profile, boss: Roll, kills: number, hero: HeroId,
 }
 
 export function claimKeeperItem(p: Profile, id: string) {
+  reason('claimKeeperItem');
   const item = p.keeperChest?.find(choice => choice.id === id);
   if (!item || p.items.some(owned => owned.id === id)) return;
   p.items.push(item);
@@ -920,7 +931,7 @@ const pay = (p: Profile, c: Cost): Err => {
 import { purchaseRelicChest } from './relic-chest';
 export function openRelicChest(p: Profile) {
   bindRng(p);
-  return purchaseRelicChest(p, rnd);
+  const prize=purchaseRelicChest(p, rnd);return prize;
 }
 export const DROP_LIMIT = 3;
 export const DROP_CHANCE = 0.10;
@@ -942,7 +953,7 @@ export function openHeroChest(p: Profile, freeOnly = false): { error: string } |
   bindRng(p);
   const result = chestReward(p, rnd(), rnd());
   if (!result) return { error: 'Все герои достигли максимального ранга' };
-  if (tickets) p.heroTickets = tickets - 1;
+  reason('heroChest',{tickets,misses:chestMisses(p),guaranteed:chestMisses(p)>=29,result});if (tickets) p.heroTickets = tickets - 1;
   else p.coins -= HERO_CHEST_PRICE;
   p.legendaryChestMisses = HEROES[result.id].gradeS ? 0 : Math.min(29, chestMisses(p) + 1);
   delete p.heroChestMisses;
@@ -950,9 +961,11 @@ export function openHeroChest(p: Profile, freeOnly = false): { error: string } |
 }
 
 export function setInscription(p: Profile, id: string, ins: number): Err {
+  reason('setInscription');
   const it = findItem(p, id); if (!it?.alt) return 'Нет второй надписи'; it.ins = ins; return null;
 }
 export function buyTrail(p: Profile, id: string): Err {
+  reason('buyTrail');
   const s = skinOf(id);
   if (!skinOwned(p, id)) {
     if (!skinFeatOk(p, s)) return `🔒 ${s.feat!.goal} ${s.feat!.cur(p)}/${s.feat!.need}`;
@@ -1032,6 +1045,7 @@ function awardGearXp(p: Profile, bases: string[], depth: number, route: RunRoute
   return gained;
 }
 export function upgradeGear(p: Profile, base: string): Err {
+  reason('upgradeGear');
   if (!equippedGearItems(p).some((item) => item.base === base)) return 'Сначала надень предмет этого вида';
   const progress = gearProgress(p, base);
   const cost = GEAR_UPGRADES[progress.level];
@@ -1140,6 +1154,7 @@ export function fusionRecipes(bag: readonly Item[], stones = 0) {
 }
 
 export function fuseItem(p: Profile, id: string, copyIds: readonly string[]): { error: string } | { item: Item } {
+  reason('fuseItem');
   const item = findItem(p, id);
   if (!item || isEquipped(p, id)) return { error: 'Выбери предмет из сумки' };
   const rule = fusionRule(item);

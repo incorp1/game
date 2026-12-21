@@ -1,3 +1,5 @@
+import * as journal from './telemetry';
+import {snapshot,reason} from './ledger';
 import { Values, More } from './QuickInfo';
 import { routeName, type RunRoute } from './difficulty';
 import { GameTip } from './GameTip';
@@ -116,7 +118,7 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
     roll.current = training ? null : saved ?? rollRoom(p, spec.kind, kills, spec.node, biome, spec.challenge, horizon, route, battleStats.relic);
     snap(spec.node, false);
     eng.current!.setDrops(roll.current?.vis ?? []);
-    eng.current!.startRoom(spec);
+    journal.enter(spec,eng.current!.hero.hp); eng.current!.startRoom(spec);
   };
 
   const offer = (n: number, saved?: string[]) => {
@@ -126,6 +128,7 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
       p.run.restCards = opts.map(o=>o.id); saveProfile(p);
     }
     if (n === 0 && !restored?.length) snap(1, false, opts.map(o => o.id));
+    journal.log('offer',{n,cards:opts.map(o=>o.id),active:[...taken.current],restored:!!restored?.length,styles:n===3&&tactics?STYLE_ORDER:undefined});
     setShowLearned(false);
     setOv({ k:'perk', opening:n === 0, opts });
   };
@@ -150,15 +153,19 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
 
   useEffect(() => {
     const st = battleStats;
+    const record=()=>journal.begin(training?'training-'+Date.now():[horizon,route,attempt,seed].join('-'),{horizon,route,attempt,seed,plan,training,build:snapshot(p),battleStats,hero:build,gearBases,perks:[...taken.current],node:nodeRef.current},!!resume);
+    record();
     const e = new Engine(cv.current!, st, {
       onHud: setHud,
       onClear: (kills, seconds) => {
         const n = nodeRef.current;
-        if (training) { setOv({ k: 'end', win: true }); return; }
+        journal.log('clear',{kills,seconds,hp:e.hero.hp});
+        if (training) { journal.end('win'); setOv({ k: 'end', win: true }); return; }
         combatSeconds.current = Math.min(180, combatSeconds.current + seconds);
         if (p.run) p.run.combatSeconds = combatSeconds.current;
         const encounter = roll.current!;
         if (e.veinTaken) encounter.r.coins += 15;
+        journal.log('pending',{reward:encounter.r,vein:e.veinTaken});
         if (taken.current.has('respite')) e.heal(.05);
         if (encounter.kind !== 'boss') {
           if (p.lastEnc !== encounter.enc && !pending.current.some(({ roll: saved }) => saved.enc === encounter.enc)) {
@@ -168,14 +175,15 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
           return;
         }
         const previous = milestones(p);
-        const reward = finishFloor(p, encounter, kills, build.id, horizon);
+        reason('floor');const reward = finishFloor(p, encounter, kills, build.id, horizon);
         if (!reward) return;
         p.stats.wins++; if (p.sound) sfx('win');
         p.flags[B.seen] = true;
         collectNotices(p, previous); saveProfile(p);
-        setTotal(reward); setOv({ k: 'end', win: true });
+        journal.end('win',{reward,maxHorizon:p.maxHorizon});setTotal(reward); setOv({ k: 'end', win: true });
       },
       onDefeat: (src) => {
+        journal.end('death',{src});
         if (!training) {
           const previous = milestones(p);
           p.lastLesson = src; if (nodeRef.current === 9) {
@@ -190,7 +198,7 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
         setOv({ k: 'end', win: false, src });
       },
     }, p.shake, build);
-    e.sound = p.sound;
+    retryRecord.current=record; e.sound = p.sound;
     if (!training && !p.learnedMove) e.onFirstStopShot = () => { p.learnedMove = true; setLearnedMove(true); saveProfile(p); };
     e.trail = p.trail; e.skin = skinOf(p.trail); { const en = ENGRAVINGS.find((x) => x.id === p.engraving); e.engr = en ? { c: en.c, rune: en.rune } : null; } eng.current = e;
     if (resume && !training) {
@@ -218,12 +226,13 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
     window.addEventListener('blur',interrupt);
     window.addEventListener('pagehide',interrupt);
     document.addEventListener('visibilitychange', vis);
-    return () => { window.removeEventListener('pagehide',interrupt); window.removeEventListener('blur',interrupt); e.destroy(); document.removeEventListener('visibilitychange', vis); };
+    return () => { journal.end(training?'exit':'suspended'); window.removeEventListener('pagehide',interrupt); window.removeEventListener('blur',interrupt); e.destroy(); document.removeEventListener('visibilitychange', vis); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
     if (!eng.current) return;
+    journal.screen(ov.k);if(ov.k==='bargain')journal.log('dealOffer',{deal:ov.deal});
     eng.current.paused = ov.k !== 'none';
     if (ov.k !== 'none') {
       const id = pointer.current?.id;
@@ -235,7 +244,9 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
     if (idleStick.current) idleStick.current.hidden = ov.k !== 'none' || pointer.current !== null;
   }, [ov]);
 
+  const retryRecord=useRef<()=>void>(()=>undefined);
   const retryTraining = () => {
+    retryRecord.current();
     const e = eng.current!;
     e.resetTraining();
     setOv({ k: 'none' }); startRoom(room(9));
@@ -290,8 +301,8 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
     const d = eng.current?.dmgBy ?? {}; const k = Object.keys(d).filter(id => d[id] > 0).sort((a, b) => d[b] - d[a])[0];
     return k ? `${ATTACK_NAMES[k] ?? k} — ${d[k]} урона` : 'Без попаданий!';
   };
-  const restHeal = () => { eng.current!.heal(0.3); setOv({ k: 'none' }); advance(6); };
-  const restPerk = () => offer(6);
+  const restHeal = () => { journal.log('rest',{choice:'heal'}); eng.current!.heal(0.3); setOv({ k: 'none' }); advance(6); };
+  const restPerk = () => {journal.log('rest',{choice:'perk'});offer(6);};
   const restHealAmount = Math.round(hud.max * .30 * (1 + relicFraction(battleStats.relic, 'heal')));
   const openedFloor = p.maxHorizon > startingMaxHorizon;
   const openedRoute = !nextWasOpen && nextRoute && routeUnlocked(p, nextRoute, horizon) ? nextRoute : null;
@@ -356,7 +367,7 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
               {confirmExit ? <>
                 <p className="mt-3 text-sm text-amber-200">Выйти? Прогресс этажа и добыча сгорят.</p>
                 <button className="btn-primary mt-2 w-full" onClick={() => setConfirmExit(false)}>Остаться</button>
-                <button className="btn-sec mt-2 w-full" onClick={() => { p.run = null; saveProfile(p); onExit(p); }}>Завершить без наград</button>
+                <button className="btn-sec mt-2 w-full" onClick={() => { journal.end('exit');p.run = null; saveProfile(p); onExit(p); }}>Завершить без наград</button>
               </> : <>
                 <button className="btn-primary mt-2 w-full" onClick={() => setOv({ k: 'none' })}>Продолжить</button>
                 <button className="btn-sec mt-2 w-full" onClick={() => training ? onExit(p) : setConfirmExit(true)}>{training ? 'Завершить тренировку' : 'Завершить поход'}</button>
@@ -365,8 +376,8 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
             {ov.k === 'trial' && <section className="keeper-deal">
               <Rune index={59}/><h2 className="font-display">Испытание резонанса</h2>
               <p>Щитоносец, 2 помощника и эхо атак. Победи — получишь выбранный бонус на боссе.</p>
-              {PERKS.filter(o=>taken.current.has(o.id)).map(({id,role})=><button className="btn-primary mt-2 w-full" key={id} onClick={()=>{ trial.current=id; showRoom(8); }}>{perkName(id)} · {resonanceText[role]}</button>)}
-              <button className="btn-sec mt-2 w-full" onClick={()=>showRoom(8)}>Обычная комната</button>
+              {PERKS.filter(o=>taken.current.has(o.id)).map(({id,role})=><button className="btn-primary mt-2 w-full" key={id} onClick={()=>{ journal.log('trial',{id});trial.current=id; showRoom(8); }}>{perkName(id)} · {resonanceText[role]}</button>)}
+              <button className="btn-sec mt-2 w-full" onClick={()=>{journal.log('trial',{id:null});showRoom(8);}}>Обычная комната</button>
             </section>}
             {ov.k === 'bargain' && <section className="keeper-deal">
               <Rune index={{silence:57,peril:58,collapse:59}[ov.deal]}/>
@@ -374,22 +385,22 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
               <h2 className="font-display">{bargains[ov.deal].name}</h2>
               <p className="terms"><Values text={bargains[ov.deal].risk}/></p>
               <p className="prize">За босса<br/><b>{bargains[ov.deal].reward}</b></p>
-              <button className="btn-primary" onClick={()=>{accepted.current=ov.deal; advance(keeperOfferRoom);}}>Принять сделку</button>
-              <button className="btn-sec" onClick={()=>{accepted.current=undefined; advance(keeperOfferRoom);}}>Отказаться</button>
+              <button className="btn-primary" onClick={()=>{journal.log('deal',{accept:true});accepted.current=ov.deal; advance(keeperOfferRoom);}}>Принять сделку</button>
+              <button className="btn-sec" onClick={()=>{journal.log('deal',{accept:false});accepted.current=undefined; advance(keeperOfferRoom);}}>Отказаться</button>
             </section>}
             {ov.k === 'junction' && (<>
               <div className="text-xs font-semibold uppercase tracking-wider text-[#a0a5ab]">Комната 6 из 9</div>
               <h2 className="font-display text-xl">Развилка</h2>
               <div className="mt-3 rounded-lg border border-[#49574a] bg-[#202820] p-3">
                 <p className="text-sm text-[#d3dfcf]">До +{restHealAmount} HP или умение</p>
-                <button className="btn-primary mt-2 w-full" onClick={() => { junction.current = 'rest'; snap(6, false); setOv({ k: 'rest' }); }}>Привал</button>
+                <button className="btn-primary mt-2 w-full" onClick={() => { journal.log('junction',{choice:'rest'});junction.current = 'rest'; snap(6, false); setOv({ k: 'rest' }); }}>Привал</button>
               </div>
               <div className="mt-2 rounded-lg border border-[#7f5147] bg-[#21262c] p-3">
                 <p className="text-xs font-semibold uppercase tracking-wider text-[#ffad98]">Высокий риск</p>
                 <p className="mt-1 text-sm">Подкрепление · Выходи из круга обвала</p>
                 <p className="mt-1 text-xs text-[#d5dae0]">Усиление · экипировка {Math.round(junctionLoot.gearChance * 100)}%</p>
                 {riskText && <p className="mt-2 text-xs text-[#ffad98]">{riskText}</p>}
-                <button className="btn-sec mt-2 w-full" onClick={() => { junction.current = 'elite'; showRoom(6); }}>Бой с элитой</button>
+                <button className="btn-sec mt-2 w-full" onClick={() => { journal.log('junction',{choice:'elite'});junction.current = 'elite'; showRoom(6); }}>Бой с элитой</button>
               </div>
             </>)}
             {ov.k === 'rest' && (<>
@@ -405,7 +416,7 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
                 {ov.opts.map((o,i) => { const tactic = chooseStyle ? STYLE_ORDER[i] : undefined; const rarity = PERK_RARITY[o.rarity]; const combo=linksFor(taken.current,o.id)[0];
                   const partner = combinations.find(c=>c.pair.some(id=>id===o.id))?.pair.find(id=>id!==o.id); return (
                   <button key={o.id} className="perk-card" data-rarity={o.rarity} onClick={() => {
-                    if (tactic) style.current = tactic;
+                    journal.log('pick',{id:o.id,tactic,combo});if (tactic) style.current = tactic;
                     if ((tactic || combo) && p.sound) sfx('link');
                     taken.current.add(o.id); eng.current!.addPerk(o.id); if (ov.opening) showRoom(1);
                     else {

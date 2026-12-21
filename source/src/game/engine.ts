@@ -1,3 +1,4 @@
+import * as journal from './telemetry';
 import { keeperDamage, keeperPulse, linksFor, type Bargain } from './expedition';
 import { arrival, paintCourt, guide }  from './court';
 import type { GearBonus } from './gear-catalog';
@@ -460,7 +461,7 @@ export class Engine {
     // У сердца коэффициенты уже учтены при подборе.
     const gain = Math.min(h.max - h.hp, adjusted ? amount : this.recovery(amount));
     if (!(gain > 0)) return 0;
-    h.hp += gain;
+    h.hp += gain; journal.heal(gain);
     const notice = this.healNotice ??= { total: 0, left: 0, label: '' };
     if (notice.left < .32) notice.total = 0;
     notice.total += gain;
@@ -472,9 +473,9 @@ export class Engine {
 
   heal(frac: number) { this.restoreHealth(this.hero.max * frac); this.emitHud(); }
 
-  private applyEnemyDamage(e: Enemy, damage: number) {
+  private applyEnemyDamage(e: Enemy, damage: number, raw=damage,crit=false,source="effect",arrow?:Arrow) {
     const before = e.hp;
-    e.hp -= damage;
+    e.hp -= damage; journal.hit(e,raw,damage,before,crit,source,arrow);
     if (this.bossHealUsed || !isBoss(e.type) || before <= e.max / 2 || e.hp > e.max / 2) return;
     this.bossHealUsed = true;
     const rank = this.gearRank('vilebat_ring');
@@ -612,6 +613,7 @@ export class Engine {
         dot: 0, dotT: 0, charges: 0, back: false, ax: 0, ay: 0, hitHero: false, slow: 0, link: 0,
       });
     }
+    for(const enemy of this.enemies) if(enemy.st==='spawn' && enemy.t===entry) journal.spawn(enemy,this.waveIdx+1);
     this.auraIndex -= wave.length;
     this.waveIdx++;
     if (this.waveIdx > 1) this.vein = null;
@@ -645,12 +647,14 @@ export class Engine {
     this.raf = requestAnimationFrame(this.loop);
     const dt = Math.max(0, (ts - this.last) / 1000); this.last = ts;
     try {
+      journal.frame(dt,this.enemies.length,this.arrows.length+this.shots.length,this.fx.length+this.hazards.length);
       const maxSteps = 3;
       this.acc += Math.min(dt, STEP * maxSteps);
       for (let steps = 0; steps < maxSteps && this.acc + 1e-9 >= STEP; steps++) {
         this.acc = Math.max(0, this.acc - STEP);
         this.snapshotPositions();
         this.update(STEP);
+        if(journal.active()&&!this.hero.dead) journal.step(STEP,this.hero,this.walking,this.enemies,this.shots,this.hazards,this.checkSight);
         this.sanitize();
         if (this.isPaused || !this.running) break;
       }
@@ -765,6 +769,7 @@ export class Engine {
     Object.assign(h, nearestOpenPoint(h, this.pillars, HERO_RADIUS + 0.002, COLS, ROWS));
     snapshotPosition(h); h.vx = h.vy = 0;
   }
+  private checkSight=(x:number,y:number,a:number,b:number)=>this.los(x,y,a,b);
   private los(ax: number, ay: number, bx: number, by: number) {
     return !this.pillars.some((p) => segRect(ax, ay, bx - ax, by - ay, p, 0) <= 1);
   }
@@ -842,17 +847,17 @@ export class Engine {
 
     if (this.repeats?.length) retain(this.repeats, (shot) => {
       if (shot.at > this.roomClock) return true;
-      if (!this.cleared) this.arrows.push(shot.arrow);
+      if (!this.cleared) journal.arrows(this.arrows,shot.arrow);
       return false;
     });
     if (this.spec?.bargain === 'collapse' && this.roomClock >= this.pulseClock && !this.cleared && !this.crowded() && this.canEscape(this.spec.extendedDeal ? keeperPulse.radius : 1.45)) {
       const pulse = this.spec.extendedDeal ? keeperPulse : { interval: 4, radius: 1.45, warning: 1.4, damage: 18 };
       this.pulseClock = this.roomClock + pulse.interval;
-      this.hazards.push({ kind:'circle', x:h.x, y:h.y, r:pulse.radius, t:pulse.warning, dir:0, half:0, dmg:pulse.damage, src:'junctionPulse' });
+      journal.trace(this.hazards,{ kind:'circle', x:h.x, y:h.y, r:pulse.radius, t:pulse.warning, dir:0, half:0, dmg:pulse.damage, src:'junctionPulse' });
     }
     this.updateEnemies(dt);
     this.updateArrows(dt);
-    if (this.weaponFollowup?.length) this.arrows.push(...this.weaponFollowup.splice(0));
+    if (this.weaponFollowup?.length) journal.arrows(this.arrows,...this.weaponFollowup.splice(0));
     this.emitArrowTrails();
     this.updateDarkMarks();
     // Последний поверженный враг завершает бой до вражеской фазы урона.
@@ -909,7 +914,7 @@ export class Engine {
     if (this.spec.bargain === 'collapse' || (this.pulseClock -= dt) > 0 || this.crowded()) return;
     if (!this.canEscape(1.7)) { this.pulseClock=.25; return; }
     this.pulseClock = this.waveIdx > 1 ? 3.2 : 4.5;
-    this.hazards.push({ kind: 'circle', x: this.hero.x, y: this.hero.y, r: 1.7, dir: 0, half: 0, t: 1.15, dmg: 25, src: 'junctionPulse' });
+    journal.trace(this.hazards,{ kind: 'circle', x: this.hero.x, y: this.hero.y, r: 1.7, dir: 0, half: 0, t: 1.15, dmg: 25, src: 'junctionPulse' });
   }
 
   private pickTarget(list: Enemy[], preview = false): Enemy | null {
@@ -963,6 +968,7 @@ export class Engine {
   }
 
   private fire(t: Enemy) {
+    journal.fire(t);
     const h = this.hero, st = this.stats;
     const w = st.weapon, r = st.weaponRank ?? 0, a = this.arsenal ??= { heavySwings: 0, shots: 0, charge: 0, stacks: 0, stackUntil: 0, hasteUntil: 0, powerUntil: 0, hurtUntil: 0, guardUntil: 0, chain: 0, chainUntil: 0, shotStacks: 0, swordHits: 0, swordReady: false, painCrit: 0 };
     const rank = this.roomClock, distance = dist(h.x, h.y, t.x, t.y);
@@ -1064,25 +1070,25 @@ export class Engine {
         if (r >= 2) extra.pierce--;
       }
       main.x += px; main.y += py; extra.x -= px; extra.y -= py; extra.ranged = 1;
-      this.arrows.push(main, extra);
-    } else this.arrows.push(main);
+      journal.arrows(this.arrows,main, extra);
+    } else journal.arrows(this.arrows,main);
     const extraShot = (angle: number, damage: number, homing = false): Arrow => ({
       ...mk(angle, damage), ranged: 1, homing: homing && w === 'staff', chargedShot: false, melee: false, twoHand: false,
       pierce: 0, bounce: 0, dmg: this.attackPower() * amp * damage * (crit ? critPower : 1),
     });
     const extras = this.ability.extras?.(h.hp / h.max) ?? 0;
-    for (let i = 0; i < extras; i++) this.arrows.push(extraShot(ang + (i % 2 === 0 ? 1 : -1) * (.06 + Math.floor(i / 2) * .075), .42));
-    if (warGod) this.arrows.push(extraShot(ang + .045, .7));
+    for (let i = 0; i < extras; i++) journal.arrows(this.arrows,extraShot(ang + (i % 2 === 0 ? 1 : -1) * (.06 + Math.floor(i / 2) * .075), .42));
+    if (warGod) journal.arrows(this.arrows,extraShot(ang + .045, .7));
     const split = this.gearRank('split_bracelet');
-    if (split >= 0 && a.shots === 1) this.arrows.push(extraShot(ang, .28 * (split >= 5 ? 1.15 : 1) * (split >= 7 ? 1 + (1 - h.hp / h.max) * (split >= 14 ? .45 : .30) : 1), true));
+    if (split >= 0 && a.shots === 1) journal.arrows(this.arrows,extraShot(ang, .28 * (split >= 5 ? 1.15 : 1) * (split >= 7 ? 1 + (1 - h.hp / h.max) * (split >= 14 ? .45 : .30) : 1), true));
     const shield = this.gearRank('shield_bracelet');
     if (shield >= 7 && crit && Math.random() < (shield >= 14 ? .25 : .15)) this.giveShield(8, 2.5, 'critical');
     if (!melee && this.perks.has('multishot')) {
       const arrow = extraShot(ang, ARROW_TUNING.multiDamage, true);
       (this.repeats ??= []).push({ at: rank + ARROW_TUNING.multiDelay, arrow });
     }
-    if (!melee) for (const { offset, damage } of directions) this.arrows.push(extraShot(ang + offset, damage));
-    if (bowStep && r >= 5 && h.hp < h.max * .45 && Math.random() < .4) this.arrows.push({ ...mk(ang + .055, .55), ranged: 1 });
+    if (!melee) for (const { offset, damage } of directions) journal.arrows(this.arrows,extraShot(ang + offset, damage));
+    if (bowStep && r >= 5 && h.hp < h.max * .45 && Math.random() < .4) journal.arrows(this.arrows,{ ...mk(ang + .055, .55), ranged: 1 });
     if (twoHand && melee && r >= 3 && ++a.heavySwings % (r >= 5 ? (h.hp < h.max / 2 ? 2 : 3) : 4) === 0) {
       this.nova.push({ x: h.x, y: h.y, t: .25, c: '#f4cf8f' });
       for (const e of this.enemies.slice()) if (e.st !== 'spawn' && dist(h.x, h.y, e.x, e.y) <= 3 && this.los(h.x, h.y, e.x, e.y)) this.damageEnemy(e, base * (r >= 9 ? .65 : .45));
@@ -1184,6 +1190,7 @@ export class Engine {
     });
   }
   private miss(a: Arrow) {
+    journal.event('miss',a.x,a.y);
   }
 
 
@@ -1237,7 +1244,7 @@ export class Engine {
       dmg += this.attackPower() * .25;
       this.burst(e.x,e.y,'#ffbc59',5);
     }
-    this.damageEnemy(e, dmg, a.crit);
+    this.damageEnemy(e, dmg, a.crit,undefined,this.stats.weapon,a);
     if (a.ricochet && a.origin && a.origin.hp > 0 && this.perks.has('boltArrow') &&
         this.los(e.x,e.y,a.origin.x,a.origin.y) && this.comboReady('storm',1.5)) {
       this.zap(e,a.origin,this.attackPower() * .35,'#75ecff');
@@ -1348,14 +1355,14 @@ export class Engine {
         const cfg = ELEMENTS[id]; timers[id] = now + cfg.cooldown;
         e.frostUntil = now + (isBoss(e.type) ? cfg.bossDuration : cfg.duration);
         this.shatter(e,a.vx,a.vy);
-        this.damageEnemy(e, scale(id) * cfg.damage * this.elementalExposure(e), false, cfg.color);
+        this.damageEnemy(e, scale(id) * cfg.damage * this.elementalExposure(e), false, cfg.color,id);
       } else if (id === 'boltArrow') {
         if (a.volleyBursts?.has(id)) continue;
         a.volleyBursts?.add(id);
         applied = true;
         const cfg = ELEMENTS[id]; timers[id] = now + cfg.cooldown;
         const damage = scale(id);
-        if (e.hp > 0) this.damageEnemy(e, damage * cfg.damage * this.elementalExposure(e), false, cfg.color);
+        if (e.hp > 0) this.damageEnemy(e, damage * cfg.damage * this.elementalExposure(e), false, cfg.color,id);
         for (const target of this.elementTargets(e, cfg.radius, cfg.targets)) this.zap(e, target, damage * cfg.splash, cfg.color);
       } else if (id === 'darkArrow') {
         if (a.volleyBursts?.has(id)) continue;
@@ -1393,7 +1400,7 @@ export class Engine {
       }
       const targets = this.elementTargets(enemy, cfg.radius, cfg.targets - Number(enemy.hp > 0));
       if (enemy.hp > 0) targets.unshift(enemy);
-      for (const target of targets) this.damageEnemy(target, damage * this.elementalExposure(target), false, cfg.color);
+      for (const target of targets) this.damageEnemy(target, damage * this.elementalExposure(target), false, cfg.color,'dark');
       return false;
     });
   }
@@ -1452,7 +1459,7 @@ export class Engine {
     for (const foe of nearby) if (foe.hp > 0) this.damageEnemy(foe, power * .5, false, color);
   }
 
-  private damageEnemy(e: Enemy, dmg: number, crit = false, color?: string) {
+  private damageEnemy(e: Enemy, dmg: number, crit = false, color?: string, source=color??"effect", arrow?:Arrow) {
     if (e.hp <= 0 && !this.enemies.includes(e)) return;
     const relic = this.stats.relic;
     if (relic && dmg > 0) {
@@ -1479,13 +1486,13 @@ export class Engine {
         (['salt', 'watcher', 'binder', 'warden'].includes(e.type) ? this.gearBonus('human') : 0));
       if (this.gearRank('phantom_cloak') >= 7 && e.frostUntil > this.roomClock) dmg *= 1.10;
     }
-    dmg *= this.enemyArmor(e);
+    const unarmored=dmg; dmg *= this.enemyArmor(e);
     if (crit && dmg > 0) this.landedCrit = true;
     if ((e.windowUntil ?? 0) > this.roomClock) dmg *= 1.25;
     if (e.type === 'mother' && !this.enraged && e.hp > dmg && e.hp - dmg < e.max * motherThreshold(this.spec?.route)) {
       this.enraged = true; this.addFx(e.x,e.y-1.4,'ЯРОСТЬ','#ffae71'); if (this.sound) sfx('bell');
     }
-    this.applyEnemyDamage(e, dmg);
+    this.applyEnemyDamage(e, dmg,unarmored,crit,source,arrow);
     if (dmg > 0) {
       e.flash = 0.10;
       this.addFx(e.x, e.y - 0.6, `${Math.max(1, Math.round(dmg))}`, color ?? (crit ? '#f2b544' : '#ece6da'), e.id);
@@ -1544,6 +1551,7 @@ export class Engine {
 
   private shields: { value: number; time: number; source: string }[] = [];
   private giveShield(value: number, time: number, source = 'bracelet') {
+    journal.event('shield',source,value,time);
     const layers = this.shields ??= [];
     const old = layers.find(layer => layer.source === source);
     if (old) { old.value = Math.max(old.value, value); old.time = Math.max(old.time, time); }
@@ -1564,7 +1572,7 @@ export class Engine {
     this.hero.shield = total;
   }
 
-  private hurt(raw: number, src: string, attacker?: Enemy, origin?: { x: number; y: number }) {
+  private hurt(raw: number, src: string, attacker?: Enemy, origin?: { x: number; y: number }, zone?:Hazard) {
     const h = this.hero; if (h.inv > 1e-8 || h.dead || this.cleared) return;
     const w = this.stats.weapon, r = this.stats.weaponRank ?? 0, a = this.arsenal;
     const agile = this.gearRank('agile_locket');
@@ -1572,12 +1580,13 @@ export class Engine {
       (w === 'demon' ? (r >= 5 && this.walking ? .10 : 0) + (r === 14 ? .10 * (1 - h.hp / h.max) : 0) : 0);
     if (src !== 'junctionPulse' && dodge && Math.random() < evadeRate(dodge, this.spec.horizon, this.spec.kind === 'boss')) {
       h.inv = .35;
-      this.ability?.onDodge?.();
+      journal.hurt(src,attacker,origin??zone,raw,0,0,0,'dodge'); this.ability?.onDodge?.();
       this.addFx(h.x, h.y - .8, 'Уворот', '#8fe1cc');
       return;
     }
     let d = raw * keeperDamage(this.spec.bargain, this.spec.extendedDeal) * dmgMulH(this.spec.horizon) * (this.spec.challengeVersion === 2 && src !== 'junctionPulse' ? 1.3 : 1);
     const relic = this.stats.relic;
+    const beforeGuard=d;
     const projectile = src === 'copper' || src === 'moth' || src === 'motherFan' || src === 'ribbon' || (src === 'echo' && (attacker?.type === 'moth' || attacker?.type === 'copper'));
     const contact = src === 'contact' || src === 'bossContact';
     d *= 1 - Math.min(.16, relicFraction(relic, 'guard') + (projectile ? relicFraction(relic, 'projectile') : contact ? relicFraction(relic, 'contact') : 0));
@@ -1606,7 +1615,7 @@ export class Engine {
     if (h.hp < h.max * .40 && this.perks.has('resolve')) d *= .8;
     const protectedByShield = h.shield > 0 && Math.round(d * Math.max(.55,100/(100+this.stats.armor))) <= h.shield;
     const reduction = d > 0 && !(protectedByShield && this.ability.kind === 'ward') ? this.ability.defend() : 0;
-    if (reduction === 100 && this.ability.kind === 'evade') { h.inv = .35; this.addFx(h.x,h.y-.8,'Уворот','#8fe1cc'); return; }
+    if (reduction === 100 && this.ability.kind === 'evade') { journal.hurt(src,attacker,origin??zone,beforeGuard,0,0,0,'dodge'); h.inv = .35; this.addFx(h.x,h.y-.8,'Уворот','#8fe1cc'); return; }
     if (reduction === 100 && this.ability.kind === 'ward') h.inv = Math.max(h.inv, .4);
     d = Math.round(d * Math.max(0.55, 100 / (100 + this.stats.armor)) * (1 - reduction / 100));
     if (this.gearRank('ss-armor') >= 0 && d > h.max * .10 && this.roomClock >= this.divineGuardUntil) {
@@ -1614,9 +1623,10 @@ export class Engine {
       this.addFx(h.x, h.y - 1.1, 'Защита SS', '#a8d7fb');
     }
     if (reduction) this.addFx(h.x + 0.25, h.y - 1.2, '⬡', HEROES[this.ability.build.id].color);
+    const mitigated=d;
     if (d > 0 && h.shield > 0) { const ab = Math.min(h.shield, d); this.updateShields(0, ab); d -= ab; this.addFx(h.x - 0.24, h.y - 0.95, `◇${ab}`, '#a8d7fb'); if (this.sound) sfx(h.shield ? 'block' : 'break'); }
     if (d > 0) this.lostHealth = true;
-    h.hp -= d;
+    journal.hurt(src,attacker,origin??zone,beforeGuard,mitigated,Math.min(h.hp,d),mitigated-d,reduction===100?'block':''); h.hp -= d;
     if (d > 0 && h.hp > 0 && h.hp <= h.max * .25 && !this.rescueUsed && this.gearRank('s-0-4') >= 0) {
       this.rescueUsed = this.restoreHealth(h.max * .30) > 0;
     }
@@ -1639,13 +1649,13 @@ export class Engine {
       const counter = this.gearRank('counterattack_charm');
       if (h.hp > 0 && attacker.hp > 0 && counter >= 3 && this.roomClock < this.counterWindowUntil && Math.random() < (counter >= 10 ? .31 : .16)) this.damageEnemy(attacker, this.attackPower() * .35 * (counter >= 7 && isBoss(attacker.type) ? 2.2 : 1));
     }
-    if (h.hp <= 0 && this.ability?.revive()) { h.hp = Math.ceil(h.max * .30); h.inv = 2; }
+    if (h.hp <= 0 && this.ability?.revive()) { journal.event('revive','hero'); h.hp = Math.ceil(h.max * .30); h.inv = 2; }
     if (h.hp <= 0 && !this.angelUsed && this.gearRank('angel_locket') >= 0) {
       this.angelUsed = true;
       const angel = this.gearRank('angel_locket');
-      if (Math.random() < (angel >= 7 ? .35 : .20)) { h.hp = 1; h.inv = Math.max(h.inv, angel >= 7 ? 4 : 1.5); this.addFx(h.x, h.y - 1, 'Спасение', '#fff0bb'); }
+      if (Math.random() < (angel >= 7 ? .35 : .20)) { journal.event('revive','angel'); h.hp = 1; h.inv = Math.max(h.inv, angel >= 7 ? 4 : 1.5); this.addFx(h.x, h.y - 1, 'Спасение', '#fff0bb'); }
     }
-    if (h.hp <= 0) { h.hp = 0; h.dead = true; this.cb.onDefeat?.(src); this.emitHud(); this.deadTimer = window.setTimeout(() => this.cb.onDeath(src), 600); }
+    if (h.hp <= 0) { h.hp = 0; h.dead = true; journal.finalHp(0);this.cb.onDefeat?.(src); this.emitHud(); this.deadTimer = window.setTimeout(() => this.cb.onDeath(src), 600); }
   }
 
   private updateContact(dt: number) {
@@ -1727,7 +1737,7 @@ export class Engine {
     e.cd = 4.8;
     if (e.role === 'chime') {
       e.attacks++; this.afterAttack(e,null);
-      this.hazards.push({ owner: e, kind: 'ring', x: e.x, y: e.y, r: .22, dir: 0, half: 0, t: 0,
+      journal.trace(this.hazards,{ owner: e, kind: 'ring', x: e.x, y: e.y, r: .22, dir: 0, half: 0, t: 0,
         dmg: 12 * this.attackMultiplier(e), src: 'chime', R: .1, gap: Math.atan2(y, x) });
      } else if (this.canPlacePillar(x,y)) {
       this.pillars = [...this.pillars, { x:x-.5, y:y-.5, w:1, h:1, expires:now+4 }];
@@ -1798,7 +1808,7 @@ export class Engine {
   }
 
   private pulse(e: Enemy, angle: number) {
-    this.hazards.push({owner:e,kind:'ring',x:e.x,y:e.y,r:.38,dir:0,half:0,t:0,
+    journal.trace(this.hazards,{owner:e,kind:'ring',x:e.x,y:e.y,r:.38,dir:0,half:0,t:0,
       dmg:22*this.attackMultiplier(e),src:'bellHammer',R:.5,gap:angle});
   }
 
@@ -1813,7 +1823,7 @@ export class Engine {
       while(m.fired<5 && m.elapsed+1e-6>=m.fired*m.duration/4) {
         const a=m.angle+(.5-m.fired*.25)*Math.sign(m.dx);
         const speed=4.8*this.balance.projectile;
-        this.shots.push({owner:e,x:e.x,y:e.y,vx:Math.cos(a)*speed,vy:Math.sin(a)*speed,
+        journal.trace(this.shots,{owner:e,x:e.x,y:e.y,vx:Math.cos(a)*speed,vy:Math.sin(a)*speed,
           dmg:16*this.attackMultiplier(e),src:'motherFan'});
         m.fired++;
       }
@@ -1839,7 +1849,7 @@ export class Engine {
       const d=dist(e.x,e.y,this.hero.x,this.hero.y);
       if(d>=3.5 && this.los(e.x,e.y,this.hero.x,this.hero.y)) {
         const speed=6.5*this.balance.projectile/d;
-        this.shots.push({owner:e,x:e.x,y:e.y,vx:(this.hero.x-e.x)*speed,vy:(this.hero.y-e.y)*speed,
+        journal.trace(this.shots,{owner:e,x:e.x,y:e.y,vx:(this.hero.x-e.x)*speed,vy:(this.hero.y-e.y)*speed,
           dmg:16*this.attackMultiplier(e),src:'moth',ribbon:false});
         this.nextShooter=this.roomClock+.55;
       }
@@ -1873,7 +1883,7 @@ export class Engine {
         retain(e.burns, (dot) => {
           if (e.hp <= 0) return false;
           if (dot.next > this.roomClock) return true;
-          this.damageEnemy(e, dot.damage * this.elementalExposure(e), false, ELEMENTS[dot.id].color);
+          this.damageEnemy(e, dot.damage * this.elementalExposure(e), false, ELEMENTS[dot.id].color,dot.id);
           dot.next += ELEMENTS[dot.id].interval;
           return --dot.remaining > 0;
         });
@@ -1911,7 +1921,7 @@ export class Engine {
       }
     }
   }
-  private damageEnemyQuiet(e: Enemy, v: number) { if (e.hp > 0) this.applyEnemyDamage(e, v * this.enemyArmor(e)); if (e.hp <= 0 && this.enemies.includes(e)) this.damageEnemy(e, 0); }
+  private damageEnemyQuiet(e: Enemy, v: number) { if (e.hp > 0) this.applyEnemyDamage(e, v * this.enemyArmor(e),v); if (e.hp <= 0 && this.enemies.includes(e)) this.damageEnemy(e, 0); }
 
   private attackMultiplier(e: Enemy) {
     return this.balance.damage * (e.elite ? 1.2 : 1);
@@ -1959,7 +1969,7 @@ export class Engine {
     if ((!boss && this.crowded()) || e.cd > 0 || this.roomClock < (e.tacticAt ?? (boss ? 7 : 4)) || (!boss && this.hero.still < .65)) return false;
     if (!boss && !this.canEscape(1.05)) { e.tacticAt=this.roomClock+.25; return false; }
     e.tacticAt = this.roomClock + (boss ? 12 : 8);
-    const mark = (label: string) => this.hazards.push({ owner: e, kind: 'circle', x: this.hero.x, y: this.hero.y,
+    const mark = (label: string) => journal.trace(this.hazards,{ owner: e, kind: 'circle', x: this.hero.x, y: this.hero.y,
       r: boss ? 1.26 : 1.05, dir: 0, half: 0, t: boss ? 1.12 : 1, dmg: (boss ? 19 : 14) * this.attackMultiplier(e),
       src: 'epicMark', echo: true, label });
     mark(boss ? '1' : '✦');
@@ -1984,7 +1994,7 @@ export class Engine {
     };
     const drift = (dx: number, dy: number, speed: number) => this.steer(e, e.x + dx * 1.65, e.y + dy * 1.65, speed * move, dt);
     const variant = this.spec?.plan ? this.spec.plan === 'alternate' : this.spec?.horizon >= 14 && this.spec.horizon % 2 === 0;
-    const sig = (t: number) => { if (!e.pendingTrick && e.type!=='moth' && e.type!=='binder' && e.type!=='bull') e.lastTrick=undefined; e.st = 'sig'; e.t = e.windup = t; e.attacks++; };
+    const sig = (t: number) => { if (!e.pendingTrick && e.type!=='moth' && e.type!=='binder' && e.type!=='bull') e.lastTrick=undefined; journal.warn(e,t); e.st = 'sig'; e.t = e.windup = t; e.attacks++; };
     switch (e.type) {
       case 'salt': {
         if (sight && d>=3 && d<=5 && this.chooseTrick(e,'sprint',this.hero.still > .65 ? .65 : .32)) {
@@ -1998,7 +2008,7 @@ export class Engine {
         } else if (d > 1.1 || !sight) meleeChase(2.3);
         if (sight && d < 1.4 * area && e.cd <= 0) {
           e.fx = nx; e.fy = ny; sig(0.6);
-          this.hazards.push({ owner: e, kind: 'arc', x: e.x, y: e.y, r: 1.5 * area, dir: Math.atan2(ny, nx), half: 1.05, t: 0.6, dmg: 18 * am, src: 'salt' });
+          journal.trace(this.hazards,{ owner: e, kind: 'arc', x: e.x, y: e.y, r: 1.5 * area, dir: Math.atan2(ny, nx), half: 1.05, t: 0.6, dmg: 18 * am, src: 'salt' });
         }
         break;
       }
@@ -2045,7 +2055,7 @@ export class Engine {
           const x = predict ? hx + this.hero.vx*1.3/velocity : partner ? hx+(hx-partner.x)*1.25/distance : hx;
           const y = predict ? hy + this.hero.vy*1.3/velocity : partner ? hy+(hy-partner.y)*1.25/distance : hy;
           const open = (partner || predict) && x>1 && x<COLS-1 && y>1 && y<ROWS-1 && !this.inPillar(x,y,.5);
-          this.hazards.push({ owner:e, kind:'circle', x:open?x:hx, y:open?y:hy, r:(open?1:.8)*area, label:open && predict ? '»' : undefined, dir:0,half:0,t:open?1.45:1,dmg:20*am,src:'root' });
+          journal.trace(this.hazards,{ owner:e, kind:'circle', x:open?x:hx, y:open?y:hy, r:(open?1:.8)*area, label:open && predict ? '»' : undefined, dir:0,half:0,t:open?1.45:1,dmg:20*am,src:'root' });
           this.afterAttack(e, { kind: 'circle', x: this.hero.x, y: this.hero.y, r: 0.8 * area, dir: 0, half: 0, t: 1, dmg: 20 * am, src: 'root' });
         }
         break;
@@ -2091,7 +2101,7 @@ export class Engine {
           if (variant) {
             // Первый удар освобождает соседнюю полосу. До смены она опасна.
             const start = 1.4, shift = 1.35, total = start + shift + .75;
-            const strike = (lane: number, t: number, label: string) => this.hazards.push({ owner: e,
+            const strike = (lane: number, t: number, label: string) => journal.trace(this.hazards,{ owner: e,
               kind: 'rect', x: lane * width, y: 0, w: width, h: ROWS, r: 0, dir: 0, half: 0,
               t, dmg: 22 * am, src: 'bellToll', label });
             this.laneEntered = false;
@@ -2114,13 +2124,13 @@ export class Engine {
             const second = current === 0 || current === 3 ? 3-current : current + (free>current?-1:1);
             const targets = struck.filter(lane=>lane!==second);
             this.safe = { x:free*width,second:second*width,t:2.15 };
-            targets.forEach((lane,i)=>this.hazards.push({owner:e,kind:'rect',x:lane*width,y:0,w:width,h:ROWS,r:0,dir:0,half:0,t:1.4+i*.75,dmg:22*am,src:'bellToll',label:String(i+1)}));
+            targets.forEach((lane,i)=>journal.trace(this.hazards,{owner:e,kind:'rect',x:lane*width,y:0,w:width,h:ROWS,r:0,dir:0,half:0,t:1.4+i*.75,dmg:22*am,src:'bellToll',label:String(i+1)}));
             sig(2.21); break;
           }
           const start = 1.25, interval = fast ? 0.6 : 0.75;
           const total = start + (struck.length - 1) * interval;
           this.safe = { x: free * width, t: total };
-          struck.forEach((lane, i) => this.hazards.push({ owner: e,
+          struck.forEach((lane, i) => journal.trace(this.hazards,{ owner: e,
             kind: 'rect', x: lane * width, y: 0, w: width, h: ROWS, r: 0, dir: 0, half: 0,
             t: start + i * interval, dmg: 22 * am, src: 'bellToll', label: String(i + 1),
           }));
@@ -2132,7 +2142,7 @@ export class Engine {
             e.ax=path.dx; e.ay=path.dy; sig(.8); break;
           }
           const warn = 0.95;
-          this.hazards.push({ owner: e, kind: 'circle', x: hx, y: hy, r: 1.8 * area, dir: 0, half: 0, t: warn, dmg: 26 * am, src: 'bellHammer' });
+          journal.trace(this.hazards,{ owner: e, kind: 'circle', x: hx, y: hy, r: 1.8 * area, dir: 0, half: 0, t: warn, dmg: 26 * am, src: 'bellHammer' });
           sig(warn + 0.04);
           this.addFx(e.x, e.y - 1.1, 'МОЛОТ', '#ffd2a0');
         }
@@ -2155,7 +2165,7 @@ export class Engine {
             const distanceToBoss = (p:Rect) => dist(e.x,e.y,p.x+p.w/2,p.y+p.h/2);
             const trap = distanceToBoss(leaves[0]) > distanceToBoss(leaves[1]) ? leaves[0] : leaves[1];
             trap.cracked = true;
-            this.hazards.push({ owner:e, kind:'circle', x:trap.x+trap.w/2,y:trap.y+trap.h/2,r:1.45,dir:0,half:0,t:1.6,dmg:18*am,src:'leafTrap' });
+            journal.trace(this.hazards,{ owner:e, kind:'circle', x:trap.x+trap.w/2,y:trap.y+trap.h/2,r:1.45,dir:0,half:0,t:1.6,dmg:18*am,src:'leafTrap' });
             this.delayed.push({t:1.6,fn:()=>{this.pillars=this.pillars.filter(p=>p!==trap);}});
             sig(1.9);
           } else sig(.95);
@@ -2164,7 +2174,7 @@ export class Engine {
           if (variant) {
             // Пара перекрывает поперечный путь, но оставляет выход вдоль оси.
             const vertical = e.charges % 4 === 3;
-            for (const side of [-.85, .85]) this.hazards.push({ owner: e, kind: 'circle',
+            for (const side of [-.85, .85]) journal.trace(this.hazards,{ owner: e, kind: 'circle',
               x: hx + (vertical ? 0 : side), y: hy + (vertical ? side : 0), r: 1.25 * area,
               dir: 0, half: 0, t: 1.3, dmg: 20 * am, src: 'motherRoot' });
             this.addFx(e.x, e.y - 1.1, vertical ? 'КОРНИ · ВБОК' : 'КОРНИ · ВВЕРХ ИЛИ ВНИЗ', '#ffd2a0');
@@ -2174,7 +2184,7 @@ export class Engine {
           }
           const interval = fierce ? 0.58 : 0.7;
           const warn = fierce ? 0.9 : 1;
-          const mark = () => this.enemies.includes(e) && this.hazards.push({ owner: e, kind: 'circle', x: this.hero.x, y: this.hero.y, r: (fierce ? 1 : 0.8) * area, dir: 0, half: 0, t: warn, dmg: 20 * am, src: 'motherRoot' });
+          const mark = () => this.enemies.includes(e) && journal.trace(this.hazards,{ owner: e, kind: 'circle', x: this.hero.x, y: this.hero.y, r: (fierce ? 1 : 0.8) * area, dir: 0, half: 0, t: warn, dmg: 20 * am, src: 'motherRoot' });
           mark(); this.delayed.push({ t: interval, fn: mark });
           if (fierce) this.delayed.push({ t: interval * 2, fn: mark });
           e.charges++; e.attacks++; e.st = 'rec';
@@ -2191,7 +2201,7 @@ export class Engine {
           if (variant && e.charges === 1 && !e.back) {
             // Вместо второго рывка — отмеченная точка. Следующий приём — топот.
             this.addFx(e.x, e.y - 1.1, 'ЛОЖНЫЙ РЫВОК', '#ffd2a0');
-            this.hazards.push({ owner: e, kind: 'circle', x: hx, y: hy, r: 1.65 * area,
+            journal.trace(this.hazards,{ owner: e, kind: 'circle', x: hx, y: hy, r: 1.65 * area,
               dir: 0, half: 0, t: 1.25, dmg: 22 * am, src: 'bullFeint' });
             e.charges++; e.attacks++; e.st = 'rec'; e.guardUntil = this.roomClock + 1.25;
             e.t = e.cd = 2.5;
@@ -2211,14 +2221,14 @@ export class Engine {
       const base = {owner:e, x:e.x, y:e.y, dir, half:0, t:1.3, src:'echo', echo:true};
       if (e.type === 'watcher') {
         const wall = firstWall(e.x,e.y,e.fx*e.dash,e.fy*e.dash,this.pillars,e.r);
-        this.hazards.push({...base,kind:'arc',r:e.r,dashLength:e.dash*(wall?.t ?? 1),dmg:12*this.attackMultiplier(e)});
+        journal.trace(this.hazards,{...base,kind:'arc',r:e.r,dashLength:e.dash*(wall?.t ?? 1),dmg:12*this.attackMultiplier(e)});
       } else if (e.type === 'moth' || e.type === 'copper') {
         const shot = this.shots[this.shots.length-1];
         const repeatShot = {...shot, dmg:shot.dmg/2, src:'echo', ribbon:false};
-        this.hazards.push({...base,kind:'circle',r:SHOT_RADIUS,repeatShot,dmg:repeatShot.dmg});
+        journal.trace(this.hazards,{...base,kind:'circle',r:SHOT_RADIUS,repeatShot,dmg:repeatShot.dmg});
       }
     }
-    if (e.mod === 'echo' && hz) this.hazards.push({ ...hz, t: hz.t + 1.3, dmg: hz.dmg / 2, src: 'echo', echo: true });
+    if (e.mod === 'echo' && hz) journal.trace(this.hazards,{ ...hz, t: hz.t + 1.3, dmg: hz.dmg / 2, src: 'echo', echo: true });
     if (e.mod === 'sealed' && e.attacks % 3 === 0) { e.shield = 30; this.addFx(e.x, e.y - 1, 'печать', '#7fb3d9'); }
   }
 
@@ -2241,6 +2251,7 @@ export class Engine {
   }
 
   private release(e: Enemy, em: number) {
+    journal.attack(e);
     const shotSpeed = this.balance.projectile;
     if(e.pendingTrick==='fan' || e.pendingTrick==='pulse') {
       const kind=e.pendingTrick; e.pendingTrick=undefined;
@@ -2256,11 +2267,11 @@ export class Engine {
       }
       case 'mother': {
         const base = Math.atan2(e.fy, e.fx);
-        for (const o of [-0.5, -0.25, 0, 0.25, 0.5]) this.shots.push({ owner: e, x: e.x, y: e.y, vx: Math.cos(base + o) * 4.8 * shotSpeed, vy: Math.sin(base + o) * 4.8 * shotSpeed, dmg: 16 * em, src: 'motherFan' });
+        for (const o of [-0.5, -0.25, 0, 0.25, 0.5]) journal.trace(this.shots,{ owner: e, x: e.x, y: e.y, vx: Math.cos(base + o) * 4.8 * shotSpeed, vy: Math.sin(base + o) * 4.8 * shotSpeed, dmg: 16 * em, src: 'motherFan' });
         if (e.dash === -2) {
           e.dash = -1;
           const aim = Math.atan2(this.hero.y - e.y, this.hero.x - e.x);
-          e.fx = Math.cos(aim); e.fy = Math.sin(aim); e.st = 'sig'; e.t = e.windup = 0.65;
+          e.fx = Math.cos(aim); e.fy = Math.sin(aim); journal.warn(e,.65); e.st = 'sig'; e.t = e.windup = 0.65;
           this.addFx(e.x, e.y - 1.1, 'ВТОРОЙ ВЕЕР', '#ffd2a0');
         } else {
           e.charges++; e.st = 'rec'; e.t = 1.35; e.cd = e.t;
@@ -2279,14 +2290,14 @@ export class Engine {
         e.st = 'stun'; e.t = e.attacks % 2 === 0 ? 1.15 : 0.8; e.cd = e.t + (e.hp <= e.max / 2 ? 1.1 : 1.6); this.addFx(e.x, e.y - 1.2, 'ОКНО ДЛЯ ВЫСТРЕЛА', '#f2b544'); this.afterAttack(e, null); break;
       case 'copper':
         this.nextShooter = this.roomClock + .55;
-        this.shots.push({ owner: e, x: e.x, y: e.y, vx: e.fx * 4.4 * shotSpeed, vy: e.fy * 4.4 * shotSpeed, dmg: 18 * em, src: 'copper', bounce: this.rebounds(e), ribbon: false });
+        journal.trace(this.shots,{ owner: e, x: e.x, y: e.y, vx: e.fx * 4.4 * shotSpeed, vy: e.fy * 4.4 * shotSpeed, dmg: 18 * em, src: 'copper', bounce: this.rebounds(e), ribbon: false });
         e.st = 'rec'; e.t = 0.6; e.cd = 2.6 + Math.random(); this.afterAttack(e, null); break;
       case 'moth': {
         const far=dist(e.x,e.y,this.hero.x,this.hero.y)>=4;
         const pair=far && this.chooseTrick(e,'pair',this.hero.still > .65 ? .65 : .28);
         const speed=(pair?3.2:5.2)*shotSpeed;
         this.nextShooter = this.roomClock + .55;
-        this.shots.push({ owner: e, x: e.x, y: e.y, vx: e.fx * speed, vy: e.fy * speed, dmg: 16 * em, src: 'moth', ribbon: this.ribbon() });
+        journal.trace(this.shots,{ owner: e, x: e.x, y: e.y, vx: e.fx * speed, vy: e.fy * speed, dmg: 16 * em, src: 'moth', ribbon: this.ribbon() });
         e.st = 'rec'; e.t = 0.5; e.cd = 2.2 + Math.random(); this.afterAttack(e, null);
         if(pair) this.slide(e,'pair',0,0,.55);
         else {
@@ -2307,7 +2318,7 @@ export class Engine {
         }
         e.st = 'atk'; e.hitHero = false;
         if (e.type === 'bull' && e.dash === -1) {
-          this.hazards.push({ owner: e, kind: 'ring', x: e.x, y: e.y, r: 0.45 * (e.aura ? this.balance.hazard : 1), dir: 0, half: 0, t: 0, dmg: 22 * this.attackMultiplier(e), src: 'bullStomp', R: 0.5, gap: e.ax });
+          journal.trace(this.hazards,{ owner: e, kind: 'ring', x: e.x, y: e.y, r: 0.45 * (e.aura ? this.balance.hazard : 1), dir: 0, half: 0, t: 0, dmg: 22 * this.attackMultiplier(e), src: 'bullStomp', R: 0.5, gap: e.ax });
           e.st = 'rec'; e.t = 1.2; e.cd = 1.5;
         } else if (e.type === 'bull') { e.reverse = e.dash === -2; e.dash = e.reverse ? 3 : 6; }
         this.afterAttack(e, null);
@@ -2409,12 +2420,12 @@ export class Engine {
       if (z.repeatShot || z.dashLength !== undefined) {
         z.t -= dt;
         if (z.t > 0) return true;
-        if (z.repeatShot) this.shots.push(z.repeatShot);
+        if (z.repeatShot) journal.trace(this.shots,z.repeatShot);
         else {
           const dx = h.x - z.x, dy = h.y - z.y;
           const ux = Math.cos(z.dir), uy = Math.sin(z.dir);
           const travel = Math.max(0, Math.min(z.dashLength!, dx*ux + dy*uy));
-          if (Math.hypot(dx - travel*ux, dy - travel*uy) <= z.r + HERO_RADIUS && this.los(z.x,z.y,h.x,h.y)) this.hurt(z.dmg, z.src, z.owner);
+          if (Math.hypot(dx - travel*ux, dy - travel*uy) <= z.r + HERO_RADIUS && this.los(z.x,z.y,h.x,h.y)) this.hurt(z.dmg, z.src, z.owner,undefined,z);
           this.attackImpact(z.x + z.dashLength!*ux, z.y + z.dashLength!*uy, z.r, z.src);
         }
         return false;
@@ -2426,7 +2437,7 @@ export class Engine {
           const along = Math.cos(ang) * dd, perp = Math.abs(Math.sin(ang) * dd);
           if (!z.fired && !(along > 0 && perp < (z.src === 'chime' ? 1.55 : 1))) {
             z.fired = true;
-            this.hurt(z.dmg * em, z.src, z.owner);
+            this.hurt(z.dmg * em, z.src, z.owner,undefined,z);
           }
         }
         return z.R! < Math.hypot(Math.max(z.x, COLS-z.x), Math.max(z.y, ROWS-z.y)) + z.r + HERO_RADIUS;
@@ -2443,7 +2454,7 @@ export class Engine {
       if (z.t > 0) return true;
       if (z.kind !== 'rect') this.attackImpact(z.x, z.y, z.r, z.src, z.kind === 'arc', z.dir, z.half);
       if ((z.kind === 'rect' || z.src === 'bellHammer') && this.sound) sfx('bell');
-      if (exposed) this.hurt(z.dmg, z.src === 'epicMark' && z.owner && !isBoss(z.owner.type) ? 'singleMark' : z.src, z.owner);
+      if (exposed) this.hurt(z.dmg, z.src === 'epicMark' && z.owner && !isBoss(z.owner.type) ? 'singleMark' : z.src, z.owner,undefined,z);
       else if (z.threatened && this.dodgeCd <= 0 && this.stats.named.includes('dodgeShield')) {
         this.giveShield(8, 2, 'dodge'); this.dodgeCd = 6; this.addFx(h.x, h.y - 0.8, '◇ +8', '#a8d7fb');
       }

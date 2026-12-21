@@ -1,3 +1,4 @@
+import {reason} from './operation';
 import { RELIC_LEVEL_GROWTH, RELIC_ROWS, RELIC_STAR_MULT } from './relic-catalog';
 
 export const RELIC_FLOOR = 3;
@@ -95,6 +96,7 @@ export function relicCost(relic: Relic, progress: Readonly<RelicProgress>, track
   return { kind: 'level', shards: 1 + relic.tier + step, coins } as const;
 }
 export function upgradeRelic(p: RelicState, id: string, track: RelicTrack = 'level'): string | null {
+  reason('upgradeRelic',{id});
   const relic = RELIC_BY_ID.get(id);
   if (!relic) return 'Реликвия не найдена';
   const old = relicProgress(p, id), cost = relicCost(relic, old, track);

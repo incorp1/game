@@ -1,3 +1,4 @@
+import {reason} from './operation';
 import { RELICS, RELIC_RARITIES, relicProgress, relicCost, grantRelicDrop, type RelicState, type Relic } from './relics';
 
 export const RELIC_PRICE = 300;
@@ -58,5 +59,5 @@ export function purchaseRelicChest(p: RelicState, random: () => number) {
   grantRelicDrop(p, { id: relic.id, amount });
   p.coins -= RELIC_PRICE;
   p.relicChestStreak = { tier: top, misses: guarantee && row.tier !== top ? misses + 1 : 0 };
-  return { relic, amount } as const;
+  reason('relicChest',{id:relic.id,amount,misses,guarantee,guaranteed:!!guarantee&&misses+1>=guarantee});return { relic, amount } as const;
 }

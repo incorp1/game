@@ -1,3 +1,6 @@
+import JournalPanel from './JournalPanel';
+import {write} from './history';
+import {snapshot} from './ledger';
 import { More, Effect } from './QuickInfo';
 import { DivineForge, EquipmentShop, GearArt } from './EquipmentShop';
 import { ASCENDED_BY_ID, SIGNATURES } from './ascended';
@@ -129,6 +132,7 @@ export default function Camp({ profile, onStart }: { profile: Profile; onStart: 
     const key = notice.key.startsWith('chapter:') || notice.key.startsWith('law:') ? 'atlas' : notice.key;
     setJump({ key });
   };
+  useEffect(()=>{snapshot(p)},[p]);
   const act: Act = (fn, ok = 'Готово') => {
     const before = milestones(p);
     const e = fn();
@@ -263,7 +267,7 @@ function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
   const startNew = () => {
     if (!saved) { onStart(false); return; }
     if (window.confirm('Начать заново? Добыча текущего похода сгорит.')) {
-      act(() => { p.run = null; onStart(false); return null; });
+      act(() => { if(p.run)write([p.run.h,p.run.route??'standard',p.run.journey,p.run.seed].join('-'),'exit',{reason:'restart'});p.run = null; onStart(false); return null; });
     }
   };
   return <>
@@ -835,6 +839,9 @@ function SettingsPanel({ p, act }: { p: Profile; act: Act }) {
       {([['shake', 'Тряска экрана'], ['sound', 'Звук'], ['chestAnimation', 'Анимация сундука']] as const).map(([k, n]) => (
         <label key={k} className="flex items-center justify-between py-1 text-[12.5px]">{n}<input type="checkbox" checked={p[k]} onChange={(e) => act(() => { p[k] = e.target.checked; return null; })} /></label>
       ))}
+    </Card>
+    <Card>
+      <Title>Журнал походов</Title><JournalPanel/>
     </Card>
     <Card>
       <Title>Сохранение</Title>

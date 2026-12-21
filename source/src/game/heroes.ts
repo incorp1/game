@@ -1,3 +1,4 @@
+import {reason} from './operation';
 import { HERO_CATALOG } from './hero-catalog';
 import type { Profile } from './model';
 import { weaponOf } from './weapons';
@@ -53,6 +54,7 @@ export const HERO_MAX_LEVEL = 160;
 export const heroLevelPrice = (level: number) => 20 + Math.floor(level * level / 12);
 export const heroLevelFloor = (level: number) => Math.min(99, 1 + Math.floor((level - 1) / 2));
 export function levelUpHero(p: Profile, id: HeroId) {
+  reason('levelUpHero',{id});
   const hero = heroProgress(p, id), level = hero.level ?? 1, price = heroLevelPrice(level);
   if (!hero.open || level >= HERO_MAX_LEVEL || p.maxHorizon < heroLevelFloor(level + 1) || p.coins < price) return 'Не выполнены условия повышения уровня.';
   p.coins -= price;
@@ -131,6 +133,7 @@ export function migrateHeroes(p: Profile) {
 }
 
 export function unlockHero(p: Profile, id: HeroId) {
+  reason('unlockHero',{id});
   const record = heroProgress(p, id);
   if (id === 'urasil' && p.maxHorizon < 3) return 'Пройди второй этаж на обычной сложности.';
   if (record.open) return 'Герой уже открыт.';
@@ -140,6 +143,7 @@ export function unlockHero(p: Profile, id: HeroId) {
   return null;
 }
 export function rankUpHero(p: Profile, id: HeroId) {
+  reason('rankUpHero',{id});
   const record = heroProgress(p, id);
   if (!record.open) return 'Сначала открой героя.';
   if (record.rank >= MAX_HERO_RANK) return 'Достигнут максимальный ранг.';
@@ -150,11 +154,13 @@ export function rankUpHero(p: Profile, id: HeroId) {
   return null;
 }
 export function equipHero(p: Profile, id: HeroId) {
+  reason('equipHero',{id});
   if (!heroOpen(p, id)) return 'Сначала собери осколки и открой героя.';
   p.activeHero = id;
   return null;
 }
 export function specializeHero(p: Profile, id: HeroId, spec: HeroSpec) {
+  reason('specializeHero',{id});
   const current = heroProgress(p, id);
   if (!current.open || current.rank < SPEC_RANK) return 'Нужен ранг 3.';
   archive(p).entries[id] = { ...current, spec };
@@ -182,6 +188,7 @@ export function ascensionRecipe(p: Profile, id: HeroId, kind: 'sun' | 'courage')
   return { step, max: ASCENSION_MAX[kind], rank: ascensionRank(kind, step), coins: step * (kind === 'sun' ? 2500 : 320), shards: step * (kind === 'sun' ? 40 : 5) };
 }
 export function ascendHero(p: Profile, id: HeroId, kind: 'sun' | 'courage') {
+  reason('ascendHero',{id});
   const r = heroProgress(p, id), recipe = ascensionRecipe(p, id, kind);
   if (!r.open || recipe.step > recipe.max || r.rank < recipe.rank || r.shards < recipe.shards || p.coins < recipe.coins) return 'Не выполнены условия улучшения.';
   p.coins -= recipe.coins;
