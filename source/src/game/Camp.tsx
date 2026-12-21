@@ -73,6 +73,13 @@ type Start = (training: boolean, resume?: boolean, horizon?: number) => void;
 export default function Camp({ profile, onStart }: { profile: Profile; onStart: Start }) {
   const [pwa, setPwa] = useState<PwaState>({ offline: false, update: false });
   useEffect(() => subscribePwa(setPwa), []);
+  useEffect(() => {
+    const showRoster = () => {
+      if (window.location.hash === '#heroes') setTab('hero');
+    };
+    window.addEventListener('hashchange', showRoster);
+    return () => window.removeEventListener('hashchange', showRoster);
+  }, []);
   const [shopPage, setShopPage] = useState<'chest' | 'equipment' | 'relics' | 'skins'>('equipment');
   const [rewardItem, setRewardItem] = useState<string | null>(null);
   const [gearPreview] = useState(() => window.location.hash === '#gear-card');
@@ -179,7 +186,7 @@ export default function Camp({ profile, onStart }: { profile: Profile; onStart: 
       {pwa.update && (
         <button onClick={applyUpdate} className="mx-2.5 mb-1.5 rounded-md bg-[#f2b544] px-3 py-2 text-[12.5px] font-semibold text-[#0e1319]">Обновить игру · Прогресс сохранится</button>
       )}
-      <main ref={main} className="camp-main flex-1 space-y-1.5 overflow-y-auto px-2 pb-2">
+      <main data-section={tab} ref={main} className="camp-main flex-1 space-y-1.5 overflow-y-auto px-2 pb-2">
         {tab === 'run' && <RunTab p={p} onStart={onStart} act={act} />}
         {mainTab(tab) === 'gear' && <>
           <header className="inventory-heading"><h1 className="font-display">Инвентарь</h1><span>Личный арсенал</span></header>
@@ -794,7 +801,7 @@ function TrainingPanel({ p, act }: { p: Profile; act: Act }) {
 }
 
 function HeroTab({ p, act, onShop }: { p: Profile; act: Act; onShop: () => void }) {
-  return <><HeroRoster p={p} act={act} onShop={onShop} /><EngravingCard p={p} act={act} /></>;
+  return <HeroRoster p={p} act={act} onShop={onShop}><EngravingCard p={p} act={act} /></HeroRoster>;
 }
 
 function SettingsPanel({ p, act }: { p: Profile; act: Act }) {

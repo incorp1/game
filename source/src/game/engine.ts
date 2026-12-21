@@ -151,7 +151,7 @@ export const PERK_RARITY = {
 type PerkRole = 'attack' | 'defense' | 'utility';
 type Perk = { id: string; name: string; desc: string; rarity: keyof typeof PERK_RARITY; role: PerkRole; icon: number; glyph?: string; tint?: string; art?: string };
 export const STYLE = {
-  dash: {name:'Наскок с разбега',desc:'Бег 2 клетки → первый залп +40%'},
+  dash: {name:'Наскок с разбега',desc:'Бег 3 клетки → первый залп +25%'},
   focus: {name:'Твёрдая стойка',desc:'Стой 1 с → атака +24% до движения'},
   guard: {name:'Ответный щит',desc:'5-й залп: щит 6% HP на 3 с · Откат 5 с'},
 } as const;
@@ -996,10 +996,10 @@ export class Engine {
     const base = this.attackPower() * (melee ? 1 + this.gearBonus('closeHit') : 1) * rage * (warGod ? 1.20 : 1) * (doubleCrit ? (r >= 10 ? 1.8 : 1.5) : 1) * damageMul * (swordFinisher ? 1.25 : 1) * (bowStep && r >= 7 ? (r >= 13 ? 1.25 : 1.16) : 1) * (crit ? critPower : 1) * (this.charged ? 1.2 : 1); this.charged = false;
     this.stopDistance = h.run = 0;
     const style = this.spec?.style;
-    const dash = style === 'dash' && distanceRun >= 2;
+    const dash = style === 'dash' && distanceRun >= 3;
     const focused = style === 'focus' && h.still >= 1;
-    const amp = (this.tempoReady ? 1.3 : 1) * (dash ? 1.4 : focused ? 1.24 : 1);
-    if (dash) this.addFx(h.x,h.y-1,'С разбега +40%','#ffce79');
+    const amp = (this.tempoReady ? 1.3 : 1) * (dash ? 1.25 : focused ? 1.24 : 1);
+    if (dash) this.addFx(h.x,h.y-1,'С разбега +25%','#ffce79');
     if (style === 'guard' && ++this.styleShots % 5 === 0 && this.roomClock >= this.styleReady) {
       this.styleReady = this.roomClock + 5;
       const shield = Math.max(1,Math.round(h.max*.06));

@@ -1,8 +1,8 @@
-import { Effect } from './QuickInfo';
+import { Values } from './QuickInfo';
 import * as Dialog from '@radix-ui/react-dialog';
 import { NoticeMark } from './NoticeMark';
 import { HeroStatsDialog } from './HeroStatsDialog';
-import { useState, type CSSProperties } from 'react';
+import { useState, type ReactNode, type CSSProperties } from 'react';
 import { Check, ChevronDown, Gem, LockKeyhole, Target } from 'lucide-react';
 import { type Profile } from './model';
 import {
@@ -11,6 +11,7 @@ import {
   specializeHero, heroSpecEffect, unlockHero, type HeroId,
 } from './heroes';
 import './hero-roster.css';
+import './hero-gallery.css';
 
 type Act = (fn: () => string | null, message?: string) => void;
 
@@ -24,7 +25,8 @@ function Progress({ label, value, goal }: { label: string; value: number; goal: 
   </div>;
 }
 
-function HeroDetail({ p, id, act, onShop }: { p: Profile; id: HeroId; act: Act; onShop: () => void }) {
+function HeroDetail({ p, id, act, onShop, showStats, children }: { showStats: () => void; children: ReactNode; p: Profile; id: HeroId; act: Act; onShop: () => void }) {
+  const [growth, setGrowth] = useState(false);
   const hero = HEROES[id];
   const build = heroBuild(p, id);
   const { xp, open, shards } = heroProgress(p, id);
@@ -45,18 +47,33 @@ function HeroDetail({ p, id, act, onShop }: { p: Profile; id: HeroId; act: Act; 
     : canRank ? { text: `Получить ранг ${build.rank + 1}`, action: rank }
     : !equipped ? { text: 'Взять в бой', action: equip }
     : !maxed && shards < cost ? { text: 'К сундуку героев', action: hunt } : null;
-  return <article className="hr-detail" style={{ '--hero-accent': rarity.color } as CSSProperties}>
-    <header className="hero-stage">
-      <div className="hero-stage-art">
-        <img src={heroArt(id)} width="132" height="132" alt="" />
-        <span>{equipped ? 'В бою' : open ? rarity.label : 'Не открыт'}</span>
-      </div>
-      <div className="hero-stage-skill">
-        <span>{hero.gradeS ? 'S · ' : ''}{hero.role}</span><h3 className="font-display">{hero.name}</h3>
-        <div aria-label={`Ранг ${build.rank} из ${MAX_HERO_RANK}`} className="hero-stars"><span aria-hidden="true">{'★'.repeat(build.rank)}{'☆'.repeat(MAX_HERO_RANK - build.rank)}</span></div>
-        <b>{hero.skill}</b><div className="field-tip"><Effect text={heroEffect(build)}/></div><div className="hr-stats"><span>АТАКА <b>×{stats.damage.toFixed(3).replace('.', ',')}</b></span><span>ЗДОРОВЬЕ <b>{120 + stats.hp}</b></span></div>
-      </div>
-    </header>
+  const tone = { '--hero-accent': rarity.color } as CSSProperties;
+  const skill = heroEffect(build);
+  const first = skill.split(/[.!?] (?=[А-ЯЁ])/)[0];
+  return <article className="hero-dock" style={tone}>
+    <button className="hero-preview" type="button" aria-haspopup="dialog" onClick={showStats} aria-label={hero.name + ' · Все характеристики'}>
+      <span className="hero-figure">
+        <img src={heroArt(id)} alt="" width="108" height="108"/>
+        <b>{hero.name}</b>
+        <span aria-label={`Ранг ${build.rank} из ${MAX_HERO_RANK}`}>{'★'.repeat(build.rank)}{'☆'.repeat(MAX_HERO_RANK-build.rank)}</span>
+      </span>
+      <span className="hero-brief">
+        <span className="hero-type">{hero.gradeS && 'S · '}{hero.role} · {open ? 'Ур. '+level : 'Закрыт'}</span>
+        <b>{hero.skill}</b>
+        <span className="hero-effect"><Values text={first}/></span>
+        <span className="hero-attributes">Атака ×{Number(stats.damage.toFixed(3)).toLocaleString('ru-RU')} · HP {120+stats.hp}</span>
+        <span className="hero-more">Характеристики ›</span>
+      </span>
+    </button>
+    <div className="hero-commands">
+      {equipped && !canRank ? <button type="button" className="btn-sec" onClick={showStats}>Характеристики</button> : <button type="button" className="btn-sec" onClick={()=>setGrowth(true)}>{open ? 'Развитие' : 'Как открыть'}</button>}
+      {equipped && !canRank ? <button type="button" className="btn-primary" onClick={()=>setGrowth(true)}>Развитие · Ур. {level}</button> : cta ? <button className="btn-primary" type="button" onClick={cta.action}>{cta.text}</button> : <span>Пройди этаж 2</span>}
+    </div>
+    <Dialog.Root open={growth} onOpenChange={setGrowth}>
+      <Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-50 bg-black/75"/>
+        <Dialog.Content className="hero-growth hr" style={tone}>
+          <header><Dialog.Title>{hero.name}</Dialog.Title><Dialog.Close aria-label="Закрыть">×</Dialog.Close></header>
+          <Dialog.Description>{rarity.label} · {equipped ? 'В бою' : open ? 'Открыт' : 'Не открыт'}</Dialog.Description>
     {open && <div className="hr-panel hr-level"><div><b>Уровень {level} / {HERO_MAX_LEVEL}</b>
       <small>{levelPreview(build)}</small>
       {level < HERO_MAX_LEVEL && p.maxHorizon < heroLevelFloor(level + 1) && <small>С этажа {heroLevelFloor(level + 1)}</small>}
@@ -85,30 +102,34 @@ function HeroDetail({ p, id, act, onShop }: { p: Profile; id: HeroId; act: Act; 
         <span><b>{hero.specs[i]}</b><small>{heroSpecEffect(build, spec)}</small></span>
       </label>)}</div>
     </details>}
+          {children}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   </article>;
 }
 
-export default function HeroRoster({ p, act, onShop }: { p: Profile; act: Act; onShop: () => void }) {
+export default function HeroRoster({ p, act, onShop, children }: { children: ReactNode; p: Profile; act: Act; onShop: () => void }) {
   const [id, setId] = useState(p.activeHero);
   const [statsOpen, setStatsOpen] = useState(false);
 
   const unlocked = HERO_IDS.filter((key) => heroProgress(p, key).open).length;
-  return <Dialog.Root open={statsOpen} onOpenChange={setStatsOpen}><section className="hr" aria-labelledby="roster-title">
+  return <Dialog.Root open={statsOpen} onOpenChange={setStatsOpen}><section className="hr hero-gallery" aria-labelledby="roster-title">
     <header className="hr-head"><h2 id="roster-title" className="font-display">Герои</h2><span>Открыто <b>{unlocked}/{HERO_IDS.length}</b></span></header>
-    <HeroDetail key={id} p={p} id={id} act={act} onShop={onShop} />
+    <HeroDetail key={id} p={p} id={id} act={act} onShop={onShop} showStats={()=>setStatsOpen(true)}>{children}</HeroDetail>
     <div className="hr-strip" role="group" aria-label="Выбор героя">
       {HERO_IDS.map((key) => {
         const h = HEROES[key];
         const record = heroProgress(p, key);
         const equipped = p.activeHero === key;
         const goal = record.open ? rankShardCost(record.rank, key) : h.cost;
-        return <button key={key} type="button" aria-haspopup="dialog" aria-label={`${h.name}: ${equipped ? 'в бою' : record.open ? `ранг ${record.rank}` : 'не открыт'}. Характеристики`} aria-pressed={key === id} onClick={() => { setId(key); setStatsOpen(true); }} style={{ '--hero-accent': RARITIES[h.rarity].color } as CSSProperties} className="hr-thumb">
+        return <button key={key} type="button" aria-label={`${h.name}: ${equipped ? 'в бою' : record.open ? `ранг ${record.rank}` : 'не открыт'}`} aria-pressed={key === id} onClick={() => setId(key)} style={{ '--hero-accent': RARITIES[h.rarity].color } as CSSProperties} className="hr-thumb" data-equipped={equipped} data-locked={!record.open}>
           <img src={heroPortrait(key, true)} width="82" height="82" loading="lazy" alt="" />
-          {(equipped || !record.open) && <span className="hr-thumb-status" aria-hidden="true">{equipped ? <Check size={11} /> : <LockKeyhole size={10} />}</span>}
-          <b>{h.gradeS && <em>S </em>}{h.short}</b>{goal > 0 ? <><progress aria-label="Осколки" value={Math.min(goal, record.shards)} max={goal} /><small>{record.shards}/{goal}</small></> : <small>{record.open ? 'Макс. ранг' : 'Этаж 2'}</small>}<NoticeMark match={`hero:${key}`} compact /><NoticeMark match={`rank:${key}:`} compact />
+          {(equipped || !record.open) && <span className="hr-thumb-status" aria-hidden="true">{equipped ? <><Check size={11} />В бою</> : <LockKeyhole size={10} />}</span>}
+          <b>{h.gradeS && <em>S </em>}{h.short}</b>{record.open && record.rank === MAX_HERO_RANK ? <small>Макс. ранг</small> : goal > 0 ? <><progress aria-label="Осколки" value={Math.min(goal, record.shards)} max={goal} /><small>{record.shards}/{goal}</small></> : <small>{record.open ? 'Макс. ранг' : 'Этаж 2'}</small>}<NoticeMark match={`hero:${key}`} compact /><NoticeMark match={`rank:${key}:`} compact />
         </button>;
       })}
     </div>
     <div className="flex"><NoticeMark match={`hero:${id}`} /><NoticeMark match={`rank:${id}:`} /></div>
-  </section><HeroStatsDialog p={p} id={id} restoreFocus={() => document.getElementById('roster-title')?.scrollIntoView({ block: 'start' })} /></Dialog.Root>;
+  </section><HeroStatsDialog p={p} id={id} restoreFocus={() => document.querySelector<HTMLButtonElement>('.hero-preview')?.focus({ preventScroll: true })} /></Dialog.Root>;
 }
