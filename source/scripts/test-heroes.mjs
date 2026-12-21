@@ -1212,7 +1212,7 @@ test('Опыт идёт только видам из сохранённого к
   assert.equal(game.gearProgress(q, other).xp, 0);
   assert.equal(game.finishFloor(q, boss, 1, q.activeHero, 1), null);
   assert.equal(game.gearProgress(q, base).xp, 4);
-  assert.equal(game.gearClearXp(99, 'epic'), 10);
+  assert.equal(game.gearClearXp(99, 'epic'), 22);
   assert.ok(!Object.hasOwn(boss.r, 'ore'));
 });
 
@@ -1351,8 +1351,8 @@ test('100 уровней, +1% к базовой атаке за уровень �
   const fastest = Math.max(...['standard', 'heroic', 'epic'].flatMap((route) =>
     Array.from({ length: 99 }, (_, i) => game.gearClearXp(i + 1, route))));
   const clears = Math.ceil(upgrades.at(-1).xp / fastest);
-  assert.equal(clears, 1090);
-  assert.equal(clears * 3 / 60, 54.5);
+  assert.equal(clears, 496);
+  assert.equal(clears * 3 / 60, 24.8);
   const baseline = game.heroStats(p).dmg;
   p.gearProgress = { [item.base]: { level: 0, xp: 9 } };
   p.coins = 69;
@@ -1376,7 +1376,7 @@ test('100 уровней, +1% к базовой атаке за уровень �
 
 test('Фланговая волна ограничена пятью активными врагами, старые комнаты воспроизводятся', () => {
   assert.deepEqual(makeRoom(1, 1), makeRoom(1, 1, 'standard', 0, false, false, true));
-  const spec = makeRoom(7, 5, 'standard', 42);
+  const spec = makeRoom(7, 17, 'standard', 42);
   assert.deepEqual(spec.waves.map((w) => w.length), [4, 3]);
   assert.ok(spec.waves[0].some((e) => e.type === 'binder'));
   assert.deepEqual(makeRoom(7, 5, 'standard', 42, false, false, true).waves.map((w) => w.length), [3, 2]);
@@ -1432,7 +1432,7 @@ test('Цель не меняется от сближения другого вр
 });
 
 test('Новые спауны варьируются в одной комнате и соблюдают безопасные дистанции', () => {
-  const spec = makeRoom(7, 5, 'standard', 42);
+  const spec = makeRoom(7, 17, 'standard', 42);
   const { eng } = arena(enemy('salt', 8, 8), 6, 12, spec.pillars);
   eng.laws = [];
   let state = 143;
@@ -1582,10 +1582,9 @@ test('Награды босса возрастают со сложностью',
   }
 });
 
-test('Аура ровно у одного врага, переживает повторный вход, а у босса усиливает здоровье и защиту', () => {
+test('Аура ровно у одного врага, переживает повторный вход, у босса здоровье масштабируется один раз', () => {
   const bossHP = [];
   for (const route of ['standard', 'heroic', 'epic']) {
-    const b = combatBalance(route);
     for (const depth of [1, 10, 25, 99]) for (const node of [1, 3, 6, 9]) {
       const spec = makeRoom(node, depth, route, 42);
       const spawn = () => {
@@ -1600,11 +1599,11 @@ test('Аура ровно у одного врага, переживает по�
       const aura = enemies.filter((e) => e.aura);
       assert.equal(aura.length, route === 'standard' ? 0 : 1);
       assert.deepEqual(spawn().map((e) => e.aura), enemies.map((e) => e.aura));
-      if (depth === 1 && node === 9) bossHP.push(enemies[0].hp / b.armor);
+      if (depth === 1 && node === 9) bossHP.push(enemies[0].hp);
     }
   }
-  assert.ok(bossHP[1] / bossHP[0] > 1.49 && bossHP[1] / bossHP[0] < 1.52);
-  assert.ok(bossHP[2] / bossHP[0] > 1.98 && bossHP[2] / bossHP[0] < 2.01);
+  assert.ok(bossHP[1] / bossHP[0] > 1.24 && bossHP[1] / bossHP[0] < 1.26);
+  assert.ok(bossHP[2] / bossHP[0] > 1.54 && bossHP[2] / bossHP[0] < 1.56);
 });
 
 test('Только на Героическом второй боец обходит героя, а босс защищён до конца атаки', () => {
@@ -1623,7 +1622,7 @@ test('Только на Героическом второй боец обход�
     assert.equal(eng.heroicFlank(flank, 0, 1, 2.6, 1.5, 1 / 30), false);
     for (const st of ['sig', 'atk', 'rec', 'stun']) {
       boss.st = st;
-      const armor = eng.balance.armor * (route === 'heroic' && ['sig', 'atk'].includes(st) ? .68 : 1);
+      const armor = (route === 'heroic' && ['sig', 'atk'].includes(st) ? .68 : 1);
       assert.equal(eng.enemyArmor(boss), armor);
     }
   }
@@ -2001,7 +2000,7 @@ test('Поздние этажи усиливают рядовых врагов �
     assert.ok(game.hpMul(floor) > game.hpMul(floor - 1));
     assert.ok(game.dmgMulH(floor) > game.dmgMulH(floor - 1));
   }
-  assert.ok(game.hpMul(99, true) > game.hpMul(99));
+  assert.ok(game.hpMul(99, true) < game.hpMul(99));
   assert.ok(ENEMY_BASE_HP.bell > ENEMY_BASE_HP.watcher);
 });
 
@@ -2219,10 +2218,13 @@ test('Новые походы: четыре разные задачи, меня�
       const tasks=[1,2,5,7].map(n=>room(n,attempt));
       assert.equal(new Set(tasks.map(r=>r.scenario)).size,4);
       assert.equal(new Set(tasks.map(r=>JSON.stringify(r.waves.map(w=>w.map(e=>e.type))))).size,4);
+      const count = (h <= 5 ? 5 : h <= 15 ? 6 : h <= 30 ? 7 : h <= 50 ? 8 : h <= 75 ? 9 : 10) + ['standard','heroic','epic'].indexOf(route);
+      for (const task of [...tasks, room(8,attempt)]) assert.equal(task.waves.flat().length,count);
       for(const n of [1,2]) assert.notEqual(room(n,attempt).scenario,room(n,attempt+1).scenario);
       assert.notEqual(room(9,attempt).plan,room(9,attempt+1).plan);
       assert.equal(journeyRoom(room(8,attempt),attempt,'force').scenario,'trial');
-      assert.deepEqual(journeyRoom(makeRoom(2,h,route,42)),makeRoom(2,h,route,42));
+      const old = makeRoom(2,h,route,42);
+      assert.deepEqual(journeyRoom(old,undefined,undefined,old.waves.flat().length),old);
     }
   }
 });
@@ -2257,7 +2259,7 @@ test('Сборка: избыток защиты и уворота полезен
     (p.gearProgress??={})[base]={level:100,xp:10900};
   }
   const st=game.heroStats(p);assert.equal(st.maxHp,(hp+6)*3);assert.equal(st.armor,12);
-  assert.ok(30*game.dmgMulH(99)<st.maxHp/4);
+  assert.ok(30*game.dmgMulH(99)<st.maxHp/2);
   p.gearProgress.frozen_bracelet.level=0;const dmg=game.heroStats(p).dmg;
   p.equip.bracelet=null;assert.ok(dmg>game.heroStats(p).dmg);
 });
@@ -2384,4 +2386,42 @@ test('Ранги силы: интенсивность не падает, гра�
     if(r.next)assert.equal(details.scoreRank(score+r.remaining).name,r.next);
   }
   assert.equal(ranks.size,9);assert.equal(prev,1);
+});
+
+test('Баланс всех этажей: численность, экспонента и защита',()=>{
+  let previous = 0;
+  for (let h=1; h<=99; h++) {
+    const effective = n => game.hpMul(n)/(1-game.enemyDefense(n));
+    const step = effective(h)-effective(h-1);
+    if(h>1) assert.ok(step>previous);
+    previous=step;
+    for(const [i,route] of ['standard','heroic','epic'].entries()) {
+      const count = (h<=5?5:h<=15?6:h<=30?7:h<=50?8:h<=75?9:10)+i;
+      for(const node of [1,2,5,7,8]) {
+        const room=journeyRoom(makeRoom(node,h,route),1);
+        assert.equal(room.waves.flat().length,count,`${h}/${route}/${node}`);
+      }
+    }
+  }
+  assert.equal(Math.round(60*game.hpMul(28)/(1-game.enemyDefense(28))),505);
+  assert.equal(game.enemyDefense(99),.15);
+});
+
+test('Бонус режима начисляется один раз, знаки и камни зачисляются в профиль',()=>{
+  const base=game.floorLoot(28);
+  for(const [i,route] of ['standard','heroic','epic'].entries()) {
+    const loot=game.floorLoot(28,route);
+    for(const key of ['enemy','elite','junction','boss']) assert.equal(loot[key].coins,base[key].coins*[1,1.8,3.2][i]);
+    assert.equal(loot.enemy.gearChance,base.enemy.gearChance*[1,1.4,1.9][i]);
+    const weights=game.gearQualityWeights('boss',28,route);
+    assert.equal(+weights[3].toFixed(1),[8.2,15,25][i]);
+    assert.ok(Math.abs(weights.reduce((a,b)=>a+b)-100)<1e-6);
+    const p=newProfile(); p.maxHorizon=28; p.horizon=28; game.bindRng(p);
+    const boss=rollRoom(p,'boss',1,9,game.biomeOf(28),false,28,route);
+    p.run={node:9,h:28,route,roll:boss,total:game.emptyReward(),pending:[]};
+    const stones=p.specialStones;
+    game.finishFloor(p,boss,1,p.activeHero,28);
+    assert.equal(game.forgeMarks(p),i+1);
+    assert.equal(p.specialStones-stones,[0,1,3][i]);
+  }
 });

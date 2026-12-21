@@ -4,10 +4,10 @@ import type { GearBonus } from './gear-catalog';
 import { ARROW_TUNING, ELEMENTS, ELEMENT_IDS, ELEMENT_BOOST, ELEMENT_CRIT_CHANCE, ELEMENT_CRIT_POWER, extraArrowPattern, type Element } from './run-arrows';
 import { weaponRank, addCrossbowCharge, crossbowMultiplier, CROSSBOW_CHARGE_TIME, inMeleeArea, meleeArea, type MeleeWeapon, type WeaponId } from './weapons';
 import { drawBuffs, drawMelee, MELEE_DURATION, PROJECTILES, type MeleeFx } from './combat-art';
-import { combatBalance, type RunRoute } from './difficulty';
+import { roomPopulation, combatBalance, type RunRoute } from './difficulty';
 import { HeroAbility, HEROES, HERO_IDS, heroBattleSprite, STARTER, type HeroBuild } from './heroes';
 // Боевой движок: один 2D-холст, мир 12×16 клеток, фиксированный шаг 1/30 с.
-import { type FightStyle, dodgeValue, guardValue, dmgMulH, hpMul, BIOMES, biomeOf, lawsOf, Q_COLORS, type HeroStats, type DropVis, type Biome, type Law } from './model';
+import { type FightStyle, dodgeValue, guardValue, enemyDefense, dmgMulH, hpMul, BIOMES, biomeOf, lawsOf, Q_COLORS, type HeroStats, type DropVis, type Biome, type Law } from './model';
 import { sfx } from './sfx';
 import { RELIC_BY_ID, RELIC_RARITIES, relicFraction } from './relics';
 
@@ -577,7 +577,7 @@ export class Engine {
   private prepareAura(spec: RoomSpec) {
     this.balance = combatBalance(spec.route);
     const count = spec.waves.reduce((total, wave) => total + wave.length, 0);
-    this.auraIndex = this.balance.auraHp > 1 && count > 0
+    this.auraIndex = this.balance.extra > 0 && count > 0
       ? Math.floor(rng(((spec.seed ?? 1) ^ 0x9e3779b9) >>> 0)() * count) : -1;
   }
 
@@ -594,7 +594,7 @@ export class Engine {
       if (!point) continue;
       const { x, y } = point;
       const base = ENEMY_BASE_HP[w.type] * (w.role ? 1.35 : 1);
-      const max = Math.round(this.balance.hp * (aura ? this.balance.auraHp : 1) * base * hpMul(h, isBoss(w.type)) * (this.spec.challengeVersion === 2 ? (elite ? 3 : 1.15) : elite ? (this.spec.challenge ? 2.15 : 2.5) : 1));
+      const max = Math.round((isBoss(w.type) ? this.balance.bossHp : this.balance.hp) * base * hpMul(h, isBoss(w.type)) * (this.spec.challengeVersion === 2 ? (elite ? 3 : 1.15) : elite ? (this.spec.challenge ? 2.15 : 2.5) : 1));
       this.enemies.push({
         id: this.nextId++, role: w.role, type: w.type, x, y, r, hp: max, max, aura,
         st: 'spawn', t: entry, spawnTime: entry, cd: (w.type === 'copper' ? 1.4 : .08) + this.roomRandom() + (this.waveIdx === 0 ? 0 : entry), fx: 0, fy: 1, dash: 0, mod: w.mod, elite, shield: this.spec.challengeVersion === 2 && w.mod === 'sealed' ? 25 : 0, attacks: 0,
@@ -1408,7 +1408,7 @@ export class Engine {
   }
 
   private enemyArmor(e: Enemy) {
-    return (e.aura ? this.balance.armor : 1) * (this.heroicGuard(e) ? .68 : 1);
+    return (1 - enemyDefense(this.spec?.horizon ?? 1)) * (this.heroicGuard(e) ? .68 : 1);
   }
 
   private vestStrike(e: Enemy) {
@@ -1650,7 +1650,7 @@ export class Engine {
       const enemyAt = positionAt(e, touch), heroAt = positionAt(h, touch);
       if (!this.los(enemyAt.x, enemyAt.y, heroAt.x, heroAt.y)) continue;
       if (this.stats?.weapon === 'demon' && this.arsenal?.guardUntil > this.roomClock && Math.cos(h.aim) * (e.x - h.x) + Math.sin(h.aim) * (e.y - h.y) > 0) continue;
-      const boss = isBoss(e.type), damage = (boss ? 12 : e.elite ? 8 : 6) * this.balance.damage * (e.aura ? this.balance.auraDamage : 1);
+      const boss = isBoss(e.type), damage = (boss ? 12 : e.elite ? 8 : 6) * this.balance.damage;
       if (damage > raw) { raw = damage; attacker = e; src = boss ? 'bossContact' : 'contact'; }
     }
     if (raw) { this.hurt(raw, src, attacker); this.contactCd = 1.1; }
@@ -1768,11 +1768,11 @@ export class Engine {
       }
       if ((e.frostUntil ?? 0) > this.roomClock && !isBoss(e.type) && (e.st === 'pos' || e.st === 'rec')) {
         e.flash = Math.max(0,(e.flash ?? 0)-dt); e.slow = Math.max(0,(e.slow ?? 0)-dt);
-        e.cd -= dt / (e.aura ? this.balance.cooldown : 1); continue;
+        e.cd -= dt / this.balance.cooldown; continue;
       }
       if (e.st !== 'pos') this.freeEnemy(e);
       e.slow = Math.max(0, (e.slow ?? 0) - dt);
-      e.t -= dt; e.cd -= dt / (e.aura ? this.balance.cooldown : 1); e.flash = Math.max(0, (e.flash ?? 0) - dt);
+      e.t -= dt; e.cd -= dt / this.balance.cooldown; e.flash = Math.max(0, (e.flash ?? 0) - dt);
       const dx = h.x - e.x, dy = h.y - e.y, d = Math.hypot(dx, dy) || 1;
       const em = this.attackMultiplier(e);
       switch (e.st) {
@@ -1800,11 +1800,11 @@ export class Engine {
   private damageEnemyQuiet(e: Enemy, v: number) { if (e.hp > 0) this.applyEnemyDamage(e, v * this.enemyArmor(e)); if (e.hp <= 0 && this.enemies.includes(e)) this.damageEnemy(e, 0); }
 
   private attackMultiplier(e: Enemy) {
-    return this.balance.damage * (e.aura ? this.balance.auraDamage : 1) * (e.elite ? 1.2 : 1);
+    return this.balance.damage * (e.elite ? 1.2 : 1);
   }
 
   private movementMultiplier(e: Enemy) {
-    return ((e.frostUntil ?? 0) > this.roomClock && isBoss(e.type) ? ELEMENTS.frostArrow.bossSpeed : 1) * this.balance.speed * (e.aura ? this.balance.auraSpeed : 1) * (e.slow > 0 ? (isBoss(e.type) ? .91 : .76) : 1);
+    return ((e.frostUntil ?? 0) > this.roomClock && isBoss(e.type) ? ELEMENTS.frostArrow.bossSpeed : 1) * this.balance.speed * (e.slow > 0 ? (isBoss(e.type) ? .91 : .76) : 1);
   }
 
   private heroicFlank(e: Enemy, nx: number, ny: number, d: number, speed: number, dt: number) {
@@ -2104,7 +2104,7 @@ export class Engine {
   }
 
   private release(e: Enemy, em: number) {
-    const shotSpeed = e.aura ? this.balance.projectile : 1;
+    const shotSpeed = this.balance.projectile;
     switch (e.type) {
       case 'binder': {
         const a = this.enemies.find((o) => o.id === e.link);
@@ -2952,7 +2952,32 @@ const POOLS: Record<Biome, EType[][]> = {
 // Один порядок на попытку; старые походы не получают новые волны задним числом.
 export const resonanceText = {attack:'атака +18%',defense:'входящий урон −18%',utility:'стрельба +20%'};
 
-export function journeyRoom(base: RoomSpec, attempt?: number, trial?: string): RoomSpec {
+// Состав встречи определяется до розыгрыша добычи. Сохранённый бой сохраняет число целей.
+export function journeyRoom(base: RoomSpec, attempt?: number, trial?: string, savedCount?: number): RoomSpec {
+  const room = encounter(base, attempt, trial);
+  if (room.kind !== 'fight' || room.node === 4 || room.scenario === 'trial' ||
+      room.route === 'siege' || room.route === 'ricochet') return room;
+  const target = savedCount ?? roomPopulation(room.horizon, room.route);
+  const waves = room.waves.map(wave => wave.slice());
+  if (savedCount === undefined && room.reinforcement && !room.scenario) {
+    // У старой засады две тройки и иногда четвёртый противник в первой волне.
+    while (waves.flat().length > target) {
+      const largest = waves.reduce((a,b) => a.length > b.length ? a : b);
+      largest.pop();
+    }
+  }
+  let count = waves.reduce((sum, wave) => sum + wave.length, 0);
+  const pool: EType[] = ['salt', 'moth', 'watcher', 'salt', 'root', 'copper'];
+  // Распределяем подкрепления по существующим волнам без лимита активных целей.
+  while (count < target) {
+    const wave = waves.reduce((a, b) => a.length < b.length ? a : b);
+    wave.push({ type: pool[(room.horizon + room.node + count) % pool.length] });
+    count++;
+  }
+  return { ...room, waves };
+}
+
+function encounter(base: RoomSpec, attempt?: number, trial?: string): RoomSpec {
   const {node, horizon} = base;
   if (!attempt || horizon < 2 || base.kind !== 'fight') return base;
   if (node === 8 && trial) return { ...base, name:'Испытание резонанса', scenario:'trial', staged:true, pillars:[],

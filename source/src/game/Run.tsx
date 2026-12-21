@@ -86,7 +86,7 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
   const biome = biomeOf(horizon); const B = BIOMES[biome]; const laws = lawsOf(horizon);
   const legacyCombat = !training && !!resume && resume.combatVersion !== 2;
   const room = (n:number, saved?: Roll | null) => journeyRoom(makeRoom(n,horizon,route,seed,
-    !!saved && !saved.challenge, !!saved?.challenge && !saved.challengeVersion, legacyCombat, plan),attempt,trial.current);
+    !!saved && !saved.challenge, !!saved?.challenge && !saved.challengeVersion, legacyCombat, plan),attempt,trial.current,saved?.vis.length);
   const arena = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const area = arena.current!;

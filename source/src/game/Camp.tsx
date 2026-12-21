@@ -28,7 +28,7 @@ import './talents.css';
 import { ArrowDownWideNarrow, ChevronLeft, ChevronRight, Clock3, Wind, Zap, Crosshair, Gift, Grid2X2, Heart, Layers, Lock, Shield, Sparkles, Swords, TriangleAlert, X } from 'lucide-react';
 import { Fragment, useState } from 'react';
 import {
-  ROUTES, routeUnlocked, ROUTE_BOSS_BONUS, type Biome, type Route,  BASES, SLOTS, gearSlotFor, toggleEquipment, slotKind, type EquipSlot, SLOT_NAMES, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
+  ROUTES, routeUnlocked, ROUTE_REWARDS, type Biome, type Route,  BASES, SLOTS, gearSlotFor, toggleEquipment, slotKind, type EquipSlot, SLOT_NAMES, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
   setInscription, NAMED_FX, lawsOf, LAWS, isAtlas, floorLoot, gearQualityWeights, gearProgress, equippedGearItems, GEAR_UPGRADES, upgradeGear, fuseItem, previewFusion, fuseAllItems, fusionCopies, fusionRecipes, fusionRule, compareGearByRarity,
   TALENTS, TALENT_IDS, talentPrice, talentBonus, talentCount, talentLimit, trainingLevel, beaconMilestone, lightNeed, victoryLight, talentPool, trainTalent, type Talent,
   saveProfile, importProfile, newProfile, replaceProfile, biomeOf, BIOMES, MAX_OPEN_HORIZON, type Profile, type Item, type Err, type Slot,
@@ -252,7 +252,7 @@ function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
   const goal = beaconMilestone(p,p.horizon);
   const route = routeUnlocked(p, p.route, p.horizon) ? p.route : 'standard';
   const selected = ROUTES[route];
-  const bonus = ROUTE_BOSS_BONUS[route];
+  const bonus = ROUTE_REWARDS[route];
   const requirement = !routeUnlocked(p, 'heroic', p.horizon) ? `Для героического: пройди обычный этаж ${p.horizon}.`
     : !routeUnlocked(p, 'epic', p.horizon) ? `Эпический: пройди этаж ${p.horizon} на героическом.` : null;
   const selectFloor = (h: number) => act(() => {
@@ -305,7 +305,7 @@ function RunTab({ p, onStart, act }: { p: Profile; onStart: Start; act: Act }) {
         </div>
         <div className="route-summary" aria-live="polite">
           <span><TriangleAlert size={13} aria-hidden="true" /><b>Риск</b>{selected.risk}</span>
-          <strong><Gift size={13} aria-hidden="true" /><b>Награда</b>{route === 'standard' ? 'Обычная' : `За босса: +${bonus.coins} монет`}</strong>
+          <strong><Gift size={13} aria-hidden="true" /><b>Награда</b>{route === 'standard' ? 'Обычная' : `Монеты ×${String(bonus.coins).replace('.', ',')}`}</strong>
         </div>
         {requirement && <p className="mt-1 text-[13px] text-[#dae2ea]">{requirement}</p>}
       </div>
@@ -907,7 +907,7 @@ function DropTable({ profile, b, depth, route }: { profile: Profile; b: Biome; d
           <Popover.Portal><Popover.Content className="inv-resource-tip" sideOffset={5} collisionPadding={10}><strong>{name} · {value}</strong>{note[0] && <p>{note[0]}</p>}</Popover.Content></Popover.Portal>
         </Popover.Root>;
       })}{'quality' in row && <Popover.Root><Popover.Trigger className="floor-loot-chip floor-loot-info" aria-label={`Шансы редкости: ${row.name}`}>ⓘ</Popover.Trigger>
-        <Popover.Portal><Popover.Content className="inv-resource-tip" sideOffset={5} collisionPadding={10}><strong>Редкость выпавшей вещи</strong>{gearQualityWeights(row.quality, depth).map((x, q) => x > 0 && <p key={q} style={{ color: Q_COLORS[q] }}>{Q_NAMES[q]} · {pct(x / 100)}</p>)}</Popover.Content></Popover.Portal>
+        <Popover.Portal><Popover.Content className="inv-resource-tip" sideOffset={5} collisionPadding={10}><strong>Редкость выпавшей вещи</strong>{gearQualityWeights(row.quality, depth, route).map((x, q) => x > 0 && <p key={q} style={{ color: Q_COLORS[q] }}>{Q_NAMES[q]} · {pct(x / 100)}</p>)}</Popover.Content></Popover.Portal>
       </Popover.Root>}</div>
     </section>)}
     <p className="floor-loot-note">Добыча — только за победу над боссом.</p>

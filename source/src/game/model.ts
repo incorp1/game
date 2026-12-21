@@ -76,8 +76,8 @@ export const skinOwned = (p: Profile, id: string) => id === SKINS[0].id || p.cos
 export const skinFeatOk = (p: Profile, s: Skin) => !s.feat || s.feat.cur(p) >= s.feat.need;
 export const trailOpen = skinOwned;
 export const collectionHp = (p: Profile) => SKINS.reduce((a, s) => a + (s.rar && skinOwned(p, s.id) ? s.rar * 2 : 0), 0);
-import { ROUTE_BOSS_BONUS, relicDifficulty, type Route, type RunRoute } from './difficulty';
-export { ROUTES, ROUTE_BOSS_BONUS } from './difficulty';
+import { ROUTE_REWARDS, relicDifficulty, type Route, type RunRoute } from './difficulty';
+export { ROUTES, ROUTE_REWARDS } from './difficulty';
 export type { Route } from './difficulty';
 
 export function routeUnlocked(p: Profile, route: Route, depth: number) {
@@ -160,13 +160,10 @@ export interface Profile extends RelicState {
 
 export const MAX_LEVEL = 30;
 export const xpNeed = (l: number) => 80 + 20 * l;
-const earlyDepth = (h: number) => Math.max(0, Math.min(11, h - 1));
-const lateDepth = (h: number) => Math.max(0, Math.min(87, h - 12)) / 87;
-export const hpMul = (h: number, boss = false) => {
-  const late = lateDepth(h);
-  return (1 + .12 * earlyDepth(h)) * (1 + late * (boss ? 3.0 : 2.0) + late ** 2 * (boss ? 4.0 : 3.0));
-};
-export const dmgMulH = (h: number) => (1 + .045 * earlyDepth(h)) * (1 + .75 * lateDepth(h));
+const depthIndex = (h: number) => Math.max(0, Math.min(98, h - 1));
+export const hpMul = (h: number, boss = false) => 1 + (boss ? 8 : 10) * (1.02 ** depthIndex(h) - 1);
+export const dmgMulH = (h: number) => 1 + 3 * (1.01 ** depthIndex(h) - 1);
+export const enemyDefense = (h: number) => .15 * depthIndex(h) / 98;
 
 /** Детерминированный ГСЧ (mulberry32); состояние хранится в профиле — перезагрузка не перебрасывает исход. */
 let rngP: Profile | null = null;
@@ -630,13 +627,19 @@ export function trainTalent(p: Profile, random = Math.random): { id: Talent } | 
 
 // ——— Добыча ———
 const QROWS = { enemy: [70, 25, 4.8, 0.2], elite: [35, 45, 18, 2], boss: [0, 60, 35, 5] };
-export function gearQualityWeights(row: keyof typeof QROWS, depth: number) {
+export function gearQualityWeights(row: keyof typeof QROWS, depth: number, route: RunRoute = 'standard') {
   const t = lootDepth(depth);
   const high = { enemy: [54, 35, 10, 1], elite: [22, 44, 28, 6], boss: [0, 45, 44, 11] }[row];
-  return QROWS[row].map((n, i) => n + (high[i] - n) * t);
+  const weights = QROWS[row].map((n, i) => n + (high[i] - n) * t);
+  if (row === 'boss') {
+    const points = ROUTE_REWARDS[route].epicPoints;
+    weights[1] -= points;
+    weights[3] += points;
+  }
+  return weights;
 }
-function rollQ(row: keyof typeof QROWS, depth = 1) {
-  let r = rnd() * 100; const t = gearQualityWeights(row, depth);
+function rollQ(row: keyof typeof QROWS, depth = 1, route: RunRoute = 'standard') {
+  let r = rnd() * 100; const t = gearQualityWeights(row, depth, route);
   for (let i = 0; i < t.length; i++) { if (r < t[i]) return i; r -= t[i]; }
   return 0;
 }
@@ -738,12 +741,12 @@ export const MOB_COIN_CHANCE = 0.6;
 export function floorLoot(depth: number, route: RunRoute = 'standard', relic?: RelicBonuses) {
   const gear = 1 + relicFraction(relic, 'gearDrop');
   const t = lootDepth(depth);
-  const bonus = ROUTE_BOSS_BONUS[route];
+  const bonus = ROUTE_REWARDS[route];
   return {
-    enemy: { coins: 2 + 1.5 * t, coinChance: MOB_COIN_CHANCE, gearChance: (.015 + .015 * t) * gear },
-    elite: { coins: 12 + 10 * t, coinChance: MOB_COIN_CHANCE, gearChance: (.15 + .10 * t) * gear },
-    junction: { coins: 20 + 20 * t, gearChance: (.30 + .15 * t) * gear, epicChance: (.03 + .03 * t) * gear },
-    boss: { coins: 70 + 90 * t + bonus.coins,
+    enemy: { coins: (2 + 1.5 * t) * bonus.coins, coinChance: MOB_COIN_CHANCE, gearChance: (.015 + .015 * t) * gear * bonus.items },
+    elite: { coins: (12 + 10 * t) * bonus.coins, coinChance: MOB_COIN_CHANCE, gearChance: (.15 + .10 * t) * gear },
+    junction: { coins: (20 + 20 * t) * bonus.coins, gearChance: (.30 + .15 * t) * gear, epicChance: (.03 + .03 * t) * gear },
+    boss: { coins: (70 + 90 * t) * bonus.coins,
       extraGearChance: .28 * t * gear },
   };
 }
@@ -753,7 +756,7 @@ const lootAmount = (mean: number) => Math.floor(mean) + Number(mean % 1 > 0 && r
 
 export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: number, node: number, biome: Biome, challenge = false, depth = p.horizon, route: RunRoute = 'standard', lootRelics = relicBonuses(p)): Roll {
   const r = emptyReward(); const vis: DropVis[] = []; const eff: Roll['eff'] = {};
-  const bonus = ROUTE_BOSS_BONUS[route];
+  const bonus = ROUTE_REWARDS[route];
   r.xp = kind === 'boss' ? 75 + bonus.xp : 15;
   const killXp = (i: number) => Math.floor(r.xp * (i + 1) / kills) - Math.floor(r.xp * i / kills);
   const { enemy, elite, junction, boss } = floorLoot(depth, route, lootRelics);
@@ -786,9 +789,9 @@ export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: nu
     if (!p.flags.forge && !p.run?.pending?.some(({ roll }) => roll.eff.forge)) { eff.forge = true; r.notes.push('Открыта кузница'); }
   } else {
     r.coins = lootAmount(boss.coins);
-    const it = genItem(p, 'boss', rollQ('boss', depth)); r.items.push(it);
+    const it = genItem(p, 'boss', rollQ('boss', depth, route)); r.items.push(it);
     if (boss.extraGearChance > 0 && rnd() < boss.extraGearChance) {
-      const extra = genItem(p, 'boss', rollQ('boss', depth));
+      const extra = genItem(p, 'boss', rollQ('boss', depth, route));
       r.items.push(extra);
     }
     vis.push({ coins: r.coins, xp: r.xp, gear: r.items.map(({ base, q }) => ({ base, q })) });
@@ -824,13 +827,14 @@ export function finishFloor(p: Profile, boss: Roll, kills: number, hero: HeroId,
   total.coins += coins; p.coins += coins;
   total.xp += xp; addXp(p, xp);
   total.equipmentXp = awardGearXp(p, run.gearBases ?? equippedGearBases(p), depth, run.route ?? 'standard');
+  const rewards = ROUTE_REWARDS[run.route ?? 'standard'];
   if (depth >= 7) {
-    p.forgeMarks = forgeMarks(p) + 1;
-    total.notes.push('Кузница: +1 знак экспедиции');
+    p.forgeMarks = forgeMarks(p) + rewards.marks;
+    total.notes.push(`Кузница: знаки экспедиции ×${rewards.marks}`);
   }
   if (depth >= 13 && run.route !== undefined && run.route !== 'standard') {
-    p.specialStones += run.route === 'epic' ? 2 : 1;
-    total.notes.push(`Кузница: камни возвышения ×${run.route === 'epic' ? 2 : 1}`);
+    p.specialStones += rewards.stones;
+    total.notes.push(`Кузница: камни возвышения ×${rewards.stones}`);
   }
   const route = run.route ?? 'standard';
   if (route !== 'ricochet' && route !== 'siege' && routeUnlocked(p, route, depth) && !p.routeClears[route].includes(depth)) {
@@ -1005,7 +1009,7 @@ export function equippedGearBases(p: Profile): string[] {
 }
 export function gearClearXp(depth: number, route: RunRoute) {
   const base = 4 + Math.min(3, Math.floor(Math.max(0, depth - 1) / 10));
-  return Math.floor(base * (route === 'epic' || route === 'siege' ? 1.5 : route === 'heroic' || route === 'ricochet' ? 1.25 : 1));
+  return Math.floor(base * ROUTE_REWARDS[route].equipment);
 }
 function readyGear(p: Profile) {
   return equippedGearBases(p).filter(base => {

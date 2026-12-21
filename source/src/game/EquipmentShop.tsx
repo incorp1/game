@@ -59,7 +59,7 @@ export function DivineForge({ p, act }: Props) {
     <button className="btn-primary w-full" disabled={eligible.length !== 2 || essence < FORGE_ESSENCE} onClick={() => { if (!confirm) return setConfirm(true); setConfirm(false); act(() => forgeDivineGear(p, id, eligible), 'Предмет SS создан'); }}>{confirm ? 'Подтвердить расход материалов' : 'Выковать SS'}</button>
     {confirm && <button className="btn-sec" onClick={() => setConfirm(false)}>Отмена</button>}
     <details className="asc-scrap"><summary>Обмен знаков · класс S</summary>
-      <p>{forgeMarks(p)} / {S_REDEEM_COST} знаков · +1 за босса с этажа 7</p>
+      <p>{forgeMarks(p)} / {S_REDEEM_COST} знаков · с 7-го этажа: +1 / +2 / +3 по сложности</p>
       <label>Выбрать награду<select className="btn-sec" value={sTarget} onChange={(event) => setSTarget(event.target.value)}>{ASCENDED_GEAR.filter((item) => item.grade === 'S').map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
       <button className="btn-sec" disabled={forgeMarks(p) < S_REDEEM_COST} onClick={() => act(() => redeemSAtForge(p, sTarget), 'S-предмет получен')}>Обменять · {S_REDEEM_COST} знаков</button>
     </details>
