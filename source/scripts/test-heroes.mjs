@@ -8,10 +8,11 @@ import { fileURLToPath } from 'node:url';
 
 const out = mkdtempSync(join(tmpdir(), 'kpm-heroes-'));
 const root = fileURLToPath(new URL('..', import.meta.url));
-let shopModule, expedition, game, roster, relicModule, weapons, combatBalance, Engine, journeyRoom, makeRoom, milestones, collectNotices, availableUpgradeCounts, perkOptions, missRate, evadeRate, PERKS, ENEMY_BASE_HP, runUpgradeBonuses, RUN_UPGRADES;
+let gearScore, shopModule, expedition, game, roster, relicModule, weapons, combatBalance, Engine, journeyRoom, makeRoom, milestones, collectNotices, availableUpgradeCounts, perkOptions, missRate, evadeRate, PERKS, ENEMY_BASE_HP, runUpgradeBonuses, RUN_UPGRADES;
 try {
-  const result = spawnSync(process.execPath, ['node_modules/typescript/bin/tsc', 'src/game/model.ts', 'src/game/engine.ts', 'src/game/notices.ts', '--target', 'ES2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out], { cwd: root, encoding: 'utf8' });
+  const result = spawnSync(process.execPath, ['node_modules/typescript/bin/tsc', 'src/game/model.ts', 'src/game/gear-score.ts', 'src/game/engine.ts', 'src/game/notices.ts', '--target', 'ES2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out], { cwd: root, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stdout + result.stderr);
+  gearScore = (await import(join(out, 'gear-score.js'))).default.gearScore;
   expedition = (await import(join(out, 'expedition.js'))).default;
   game = (await import(join(out, 'model.js'))).default;
   weapons = (await import(join(out, 'weapons.js'))).default;
@@ -2311,4 +2312,43 @@ test('Отмена касания снимает управление даже �
   const e=combatFixture();e.stick={id:-1,on:false};e.pointerDown(9,0,0);e.pointerMove(9,30,20);
   e.resetPointer();e.pointerMove(9,40,0);assert.equal(e.stick.on,false);assert.equal(e.stick.dx,0);
   e.pointerDown(10,0,0);e.pointerUp(9);assert.equal(e.stick.id,10);e.pointerUp(10);assert.equal(e.stick.on,false);
+});
+
+
+test('Сила: каждый талант влияет, монеты, запасные предметы и внешний вид — нет', () => {
+  const p = game.newProfile();
+  const base = gearScore(p);
+  assert.ok(Number.isSafeInteger(base) && base > 0);
+  for (const key of Object.keys(game.TALENTS)) {
+    const q = game.newProfile(); q.attr[key]++;
+    assert.ok(gearScore(q) > base, key);
+  }
+  p.coins += 10000; p.engraving = 'salt';
+  p.items.push({...p.items[0], id:'spare', q:15});
+  assert.equal(gearScore(p), base);
+  p.items[0].q = 3;
+  const epic = gearScore(p); assert.ok(epic > base);
+  p.items[0].props.push('crit');
+  const crit = gearScore(p); assert.ok(crit > epic);
+  p.gearProgress = {bow:{level:10,xp:200}};
+  assert.ok(gearScore(p) > crit);
+  p.equip.weapon = null;
+  assert.equal(gearScore(p), base);
+});
+
+test('Сила: герой, звёзды коллекции, реликвии и сохранение', () => {
+  const p = game.newProfile(); roster.migrateHeroes(p);
+  const base = gearScore(p);
+  p.heroArchive.entries.atreus.level = 80;
+  const level = gearScore(p); assert.ok(level > base);
+  p.heroArchive.entries.melinda = {...heroProgress(p,'melinda'), open:true, rank:9,level:80};
+  const stars = gearScore(p); assert.ok(stars > level);
+  p.activeHero = 'melinda';
+  const active = gearScore(p); assert.ok(active > stars);
+  for (const {id} of relicModule.RELICS.slice(0,8)) {
+    relicModule.grantRelicDrop(p, {id, amount: 30, complete: true});
+    p.relics[id].level = 7;
+  }
+  assert.ok(gearScore(p) > active);
+  assert.equal(gearScore(restore(p)),gearScore(p));
 });

@@ -59,3 +59,13 @@
 .route-options button{flex-direction:column;gap:1px;min-height:48px;padding:4px 2px}.route-option-name{display:flex;align-items:center;justify-content:center;gap:3px;line-height:1.15}.route-options small{font-size:9px;line-height:1.15;font-weight:600}
 
 .notice-feed{display:flex;min-height:0;flex-direction:column}.notice-feed-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 4px;color:#c2c7cd;font-size:12px}.notice-feed-bar button{min-height:44px;padding:0 8px;color:#f2ce93;font-weight:600}.notice-feed-list{margin:0;padding:0;list-style:none}.notice-feed-list li+li{border-top:1px solid #3b4046}.notice-feed-row{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:48px;padding:10px 9px;text-align:left}.notice-feed-row:is(:focus-visible,:active),.notice-feed-bar button:focus-visible{outline:2px solid #f2b544;outline-offset:-2px;border-radius:6px;background:#282d33}.notice-feed-copy{display:grid;min-width:0;gap:2px;color:#ccd1d7;font-size:12px;line-height:1.4;overflow-wrap:anywhere}.notice-feed-copy small{color:#e6bd84;font-size:11px}.notice-feed-copy strong{color:#eef3f9;font-size:14px}.notice-feed-arrow{flex:none;color:#e6bd84;font-size:23px;line-height:1}.notice-feed-empty{padding:22px 8px;text-align:center;color:#ccd1d7;font-size:14px}
+
+.camp-header .camp-brand b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.power-score{display:grid;align-content:center;justify-items:center;flex:none;min-height:44px;min-width:54px;padding:0 7px;line-height:1.15;border-inline:1px solid #36434a}
+.power-score span{color:#c6d1d6;font-size:11px}
+.power-score strong,.inv .loadout-title strong{font-size:15px;font-weight:700;color:#85e6d3;white-space:nowrap;font-variant-numeric:tabular-nums}
+.power-info{width:min(280px,90vw);z-index:80;padding:12px;border-radius:9px;background:#1c242c;border:1px solid #485961;color:#dee7ee;font:13px/1.4 Rubik,sans-serif;box-shadow:0 8px 24px #0007}
+.power-info b{color:#85e6d3}.power-info p{margin-top:6px}
+.inv .loadout-title{display:flex;justify-content:center;align-items:center;gap:10px;flex-wrap:wrap}
+.inv .loadout-title span{border-left:1px solid #52616b;padding-left:10px;letter-spacing:0;color:#c8d6de;font-size:12px;white-space:nowrap}
+.inv .loadout-title strong{margin-left:3px}

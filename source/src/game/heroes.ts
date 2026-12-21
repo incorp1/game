@@ -264,7 +264,7 @@ const STRENGTH_RANK = .075, STRENGTH_POWER = .22, STRENGTH_COURAGE = .025;
 const VOLLEY_SKILLS = ['cat', 'dance', 'blade'];
 const EXTRA_SKILLS = ['barrage', 'clone'];
 const PULSES: Record<string, [number, number]> = { ice:[2,.40], flare:[2,.55], thunder:[3,.56], meteor:[3,.78], staff:[3,.9], dragon:[2,.72], storm:[3,.85], vine:[1,.25], charm:[1,.25], dance:[1,.28] };
-const usesCadence = (kind: string) => VOLLEY_SKILLS.includes(kind) || EXTRA_SKILLS.includes(kind) || !!PULSES[kind];
+export const usesCadence = (kind: string) => VOLLEY_SKILLS.includes(kind) || EXTRA_SKILLS.includes(kind) || !!PULSES[kind];
 export const heroAbilityCadence = (build: HeroBuild) => build.spec === 'tempo' ? 3 : 4;
 export const heroAbilityStrength = (build: HeroBuild) => 1 + (build.rank - 1) * STRENGTH_RANK + (build.spec === 'power' ? STRENGTH_POWER : 0) + (build.courage ?? 0) * STRENGTH_COURAGE;
 export const heroAbilityScales = (id: HeroId) => {

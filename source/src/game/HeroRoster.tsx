@@ -113,7 +113,7 @@ export default function HeroRoster({ p, act, onShop }: { p: Profile; act: Act; o
 
   const unlocked = HERO_IDS.filter((key) => heroProgress(p, key).open).length;
   return <Dialog.Root open={statsOpen} onOpenChange={setStatsOpen}><section className="hr hero-gallery" aria-labelledby="roster-title">
-    <header className="hr-head"><h2 id="roster-title" className="font-display">Герои</h2><span>Сила крита <b>+{collectionCrit(p).toLocaleString('ru-RU')}%</b> / 200%</span><span>Открыто <b>{unlocked}/{HERO_IDS.length}</b></span></header>
+    <header className="hr-head"><h2 id="roster-title" className="font-display">Герои</h2><span>Сила крита <b>+{collectionCrit(p).toLocaleString('ru-RU')}%</b></span><span>Открыто <b>{unlocked}/{HERO_IDS.length}</b></span></header>
     <HeroDetail key={id} p={p} id={id} act={act} onShop={onShop} showStats={()=>setStatsOpen(true)} />
     <div className="hr-strip" role="group" aria-label="Выбор героя">
       {HERO_IDS.map((key) => {
