@@ -32,7 +32,7 @@ export function event(kind:string,...args:unknown[]){if(!run)return;events.push(
 export function begin(id:string,info:object,resume:boolean){
   if(!enabled || typeof indexedDB==='undefined')return;
   run=id;segment=Date.now().toString(36);room=time=sequence=0;choosing='';since=0;
-  ids=new WeakMap();moves=new WeakMap();log(resume?'resume':'start',{version:'2ec69cc-j1',...info});void flush();
+  ids=new WeakMap();moves=new WeakMap();log(resume?'resume':'start',{version:'55a6705-j2',...info});void flush();
 }
 export function end(result:string,info:object={}){if(!run)return;clock();log(result,info);checkpoint();run='';choosing='';}
 export function screen(name:string){clock();choosing=['trial','bargain','perk','junction','rest'].includes(name)?name:'';since=choosing&&!document.hidden?performance.now():0;}

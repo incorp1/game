@@ -1,6 +1,6 @@
 // Строки истории неизменяемы. Вытесняются только пакеты подробной телеметрии.
 export interface Row { key?:number; at:number; run:string; kind:string; data:string; bytes:number; tier:number }
-const limit=20*1024*1024;
+export const limit=70_000_000;
 const encoder=new TextEncoder();
 let db:Promise<IDBDatabase> | undefined;
 function open(){

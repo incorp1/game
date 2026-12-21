@@ -1,5 +1,7 @@
 import {history,size,type Row} from './history';
 import {archive} from './archive';
+import {fitDetails} from './export-limit';
+import {limit} from './history';
 const csv=(rows:object[])=>{
  const keys=Object.keys(rows[0]??{run:''});
  return ['\ufeff'+keys.join(';'),...rows.map(row=>keys.map(k=>'"'+String(Reflect.get(row,k)??'').replace(/"/g,'""')+'"').join(';'))];
@@ -68,13 +70,16 @@ export async function report(period:string){
  summary.push('','Изменения остатков за период (нетто по операциям; импорт исключён)');
  for(const [name,b] of balance)summary.push(`${name}: +${b.income} / −${b.spent}`);
  summary.push('','Карты: выбрано / предложено, без тренировок');for(const [name,c] of cards)summary.push(`${name}: ${c.chosen}/${c.shown}`);
- const blob=await archive({'summary.txt':summary,'attempts.csv':csv(attempts),'rooms.csv':csv([...rooms.values()].filter(r=>'frames' in r)),
- 'history.jsonl':context.filter(r=>!r.tier&&r.kind!=='build'&&r.kind!=='ledger').map(line),'events.jsonl':context.filter(r=>r.tier).map(line),'builds.jsonl':rows.filter(r=>r.kind==='build'&&builds.has(parse(r).build)).map(line),'economy.jsonl':context.filter(r=>r.kind==='ledger').map(line),
+ const files:Record<string,string[]>={'summary.txt':summary,'attempts.csv':csv(attempts),'rooms.csv':csv([...rooms.values()].filter(r=>'frames' in r)),
+ 'history.jsonl':context.filter(r=>!r.tier&&r.kind!=='build'&&r.kind!=='ledger').map(line),'events.jsonl':[],'builds.jsonl':rows.filter(r=>r.kind==='build'&&builds.has(parse(r).build)).map(line),'economy.jsonl':context.filter(r=>r.kind==='ledger').map(line),
  'format.txt':['Версия 1. Время at — миллисекунды UTC, t — секунды симуляции комнаты. segment меняется при загрузке. Ключ попытки run. Для пересекающих границу периода попыток приложена предыстория; удаляйте повторы по key. Начало периода: '+from,
  'open — исход неизвестен; suspended, interrupted — не поражения. room — накопительный срез, использовать последний по run/segment/room. hpIn и hp — вход и последнее измерение. covered — число измерений без прямой видимости ближайшего врага. frameMs — сумма времени кадров.',
  'ledger: balance — остатки, delta — чистые изменения, changes — пары до/после по ключам, null — нет значения. baseline не является доходом. pending — не начислено; floor — выплата. lightIncome и unlock дают валовые приход и расход света.',
  'paths 5 Гц: [t,x,y,hp,щит,ближайший,дистанция,укрытие,враги[id,x,y,состояние],снаряды[id,x,y],зоны[id,x,y]]. Координаты в клетках.',
  'events: [t,тип,...]. move: сектор из 16 (-1 стоп),x,y. warning: враг,приём,длительность,x,y. attack: враг,приём,x,y. threat: объект,враг,приём,источник,x,y,vx,vy,форма,таймер,радиус,метка. Идентификаторы в пределах сегмента.',
-  'enemies: последний срез по комнате содержит время первой атаки и смерти, число атак и попаданий. longestBurst — максимум залпов без движения. arrow: id,x,y,vx,vy.','fire: цель. hit: цель,источник,до брони,после,снято HP,крит,стрела. hurt: источник,враг,объект,приём,до защиты,после,снято HP,щит,защита. stall: мс,враги,снаряды,эффекты. Старые пути и события могут быть удалены по лимиту 20 МиБ.']});
- return {blob,key:rows[rows.length-1].key!};
+  'enemies: последний срез по комнате содержит время первой атаки и смерти, число атак и попаданий. longestBurst — максимум залпов без движения. arrow: id,x,y,vx,vy.','fire: цель. hit: цель,источник,до брони,после,снято HP,крит,стрела. hurt: источник,враг,объект,приём,до защиты,после,снято HP,щит,защита. stall: мс,враги,снаряды,эффекты. Старые пути и события могут быть удалены по лимиту 70 МБ. Для Корневика начиная с версии j2 атака учитывается при создании зоны, включая промахи.']};
+ const omitted=await fitDetails(files,context,line);
+ const blob=await archive(files);
+ if(blob.size>limit)throw new Error('Сводки превышают 70 МБ. Выбери меньший период.');
+ return {blob,omitted,key:rows[rows.length-1].key!};
 }

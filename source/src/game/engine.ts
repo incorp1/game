@@ -2055,7 +2055,10 @@ export class Engine {
           const x = predict ? hx + this.hero.vx*1.3/velocity : partner ? hx+(hx-partner.x)*1.25/distance : hx;
           const y = predict ? hy + this.hero.vy*1.3/velocity : partner ? hy+(hy-partner.y)*1.25/distance : hy;
           const open = (partner || predict) && x>1 && x<COLS-1 && y>1 && y<ROWS-1 && !this.inPillar(x,y,.5);
-          journal.trace(this.hazards,{ owner:e, kind:'circle', x:open?x:hx, y:open?y:hy, r:(open?1:.8)*area, label:open && predict ? '»' : undefined, dir:0,half:0,t:open?1.45:1,dmg:20*am,src:'root' });
+          const warning = open ? 1.45 : 1;
+          journal.warn(e, warning);
+          journal.attack(e);
+          journal.trace(this.hazards,{ owner:e, kind:'circle', x:open?x:hx, y:open?y:hy, r:(open?1:.8)*area, label:open && predict ? '»' : undefined, dir:0,half:0,t:warning,dmg:20*am,src:'root' });
           this.afterAttack(e, { kind: 'circle', x: this.hero.x, y: this.hero.y, r: 0.8 * area, dir: 0, half: 0, t: 1, dmg: 20 * am, src: 'root' });
         }
         break;
