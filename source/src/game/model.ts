@@ -4,7 +4,8 @@ import {log} from './telemetry';
 import { ASCENDED_BY_ID, ASCENDED_DROPS, ASCENDED_GEAR, EQUIPMENT_CHEST_PRICE, EQUIPMENT_GUARANTEE, FORGE_ESSENCE, S_REDEEM_COST, NORMAL_CHEST_ODDS, STONE_CHANCE } from './ascended';
 import { ARCHERO_GEAR, GEAR_SLOTS, gearEffectText, type GearSlot, type GearBonus, type GearEffect } from './gear-catalog';
 import { braceletUpgrades, WEAPONS, WEAPON_TIERS, weaponEffects, weaponOf, weaponPower, weaponRank, weaponTempo, type WeaponId } from './weapons';
-import { awardHeroMastery, addChestShards, chestMisses, chestReward, HERO_CHEST_PRICE, heroBuild, HEROES, heroBase, collectionCrit, migrateHeroes, STARTER, type HeroArchive, type HeroBuild, type HeroId, type HeroProgress } from './heroes';
+import { collectionStats } from './hero-rewards';
+import { awardHeroMastery, addChestShards, chestMisses, chestReward, HERO_CHEST_PRICE, heroBuild, HEROES, heroBase, migrateHeroes, STARTER, type HeroArchive, type HeroBuild, type HeroId, type HeroProgress } from './heroes';
 
 // Модель профиля, предметов, экономики и добычи по кодексу «Колодец погасших маяков» (ред. 1.0).
 
@@ -532,6 +533,7 @@ export const guardValue = (n:number) => Math.min(.45,n <= .35 ? n : .35 + (n-.35
 export const vitalityProgress = (levels:number) => Math.min(100,levels) + Math.max(0,levels-100)*.5;
 export function heroStats(p: Profile, build = heroBuild(p, p.activeHero)): HeroStats {
   const hero = heroBase(build);
+  const shared = collectionStats(p);
   const base = characterBase(p.maxHorizon);
   let hp = base.hp + p.attr.vit * 4, armor = base.armor + (p.attr.guard ?? 0);
   let crit = base.crit + (p.attr.aim ?? 0) * .005, range = base.range + (p.attr.reach ?? 0) * .08, as = 0, ms = 0;
@@ -561,15 +563,16 @@ export function heroStats(p: Profile, build = heroBuild(p, p.activeHero)): HeroS
   const g = (key: GearBonus) => gear[key] ?? 0;
   const relic = relicBonuses(p);
   const bonus = (key: keyof RelicBonuses) => relicFraction(relic, key);
-  const rawDodge = base.dodge + bonus('dodge') + p.attr.dodge * .008 + g('dodge');
+  const rawDodge = (build.id === 'iris' ? .035 : 0) + base.dodge + bonus('dodge') + p.attr.dodge * .008 + g('dodge');
   const rawCrit = crit + bonus('crit') + g('crit') + (w.id === 'bow' && weaponRank(wq) === 14 || w.id === 'sword' && weaponRank(wq) >= 3 ? .05 : w.id === 'demon' && weaponRank(wq) >= 3 ? -.05 : 0);
   return {
     rawCrit, training: { ...p.attr },
     accuracy: Math.min(1, base.accuracy + p.attr.accuracy * .01),
-    relic, gear, gearRanks, rawDodge, dodge: dodgeValue(rawDodge),
-    critPower: base.critPower + collectionCrit(p) / 100 + (w.id === 'bow' && weaponRank(wq) >= 3 ? (weaponRank(wq) >= 9 ? .75 : .50) : 0) + bonus('critPower') + p.attr.impact * .04 + g('critPower'),
-    maxHp: Math.round((hp + collectionHp(p) + hero.hp + (base.hp + hero.hp)*.01*p.attr.hero) * (1 + vitalityProgress(hpLevels) / 100 + bonus('hp') + g('hp'))), armor: armor + hero.armor + (relic.armor ?? 0), dmg: w.dmg! * (1 + .02*p.attr.equipment) * (1 + .01*p.attr.hero) * weaponPower(w.id as WeaponId, wq) * (1 + dmgBonus + g('attack')) * hero.damage * (1 + bonus('attack')), period: w.period! * (1 - (p.attr.dex + p.attr.tempo) * 0.01) / (hero.rate * (1 + g('rate')) * (1 + bonus('rate')) * weaponTempo(w.id as WeaponId, wq)),
-    arrowSpeed: w.speed! * (1 + as * 0.02 + bonus('arrow') + g('arrow')), range, crit: Math.max(0, Math.min(.30, rawCrit)), moveMul: Math.min(1.15, 1 + ms * 0.02 + bonus('speed') + g('speed')) * hero.move,
+    relic: { ...relic, heal:(relic.heal ?? 0) + shared.heal*100, skill:(relic.skill ?? 0) + shared.element*100 },
+    gear, gearRanks, rawDodge, dodge: dodgeValue(rawDodge),
+    critPower: base.critPower + shared.critPower + (build.id === 'shingen' ? .15 : 0) + (w.id === 'bow' && weaponRank(wq) >= 3 ? (weaponRank(wq) >= 9 ? .75 : .50) : 0) + bonus('critPower') + p.attr.impact * .04 + g('critPower'),
+    maxHp: Math.round((hp + collectionHp(p) + hero.hp + (base.hp + hero.hp)*.01*p.attr.hero) * (1 + shared.health + vitalityProgress(hpLevels) / 100 + bonus('hp') + g('hp'))), armor: armor + shared.armor + hero.armor + (relic.armor ?? 0), dmg: w.dmg! * (1 + .02*p.attr.equipment) * (1 + .01*p.attr.hero) * weaponPower(w.id as WeaponId, wq) * (1 + dmgBonus + g('attack')) * hero.damage * (1 + shared.attack + bonus('attack')), period: w.period! * (1 - (p.attr.dex + p.attr.tempo) * 0.01) / (hero.rate * (1 + shared.rate + g('rate')) * (1 + bonus('rate')) * weaponTempo(w.id as WeaponId, wq)),
+    arrowSpeed: w.speed! * (1 + shared.arrow + as * 0.02 + bonus('arrow') + g('arrow')), range, crit: Math.max(0, Math.min(.30, rawCrit)), moveMul: Math.min(1.15, 1 + ms * 0.02 + bonus('speed') + g('speed')) * hero.move,
     named, weapon: w.id, weaponRank: weaponRank(wq),
   };
 }

@@ -151,9 +151,9 @@ test('Карточка героев показывает реальные пре
     assert.equal(max.move, start.move);
   }
   assert.equal(JSON.stringify(p), before);
-  assert.match(roster.heroSpecEffect(roster.STARTER, 'tempo'), /Темп стрельбы/);
+  assert.match(roster.heroSpecEffect(roster.STARTER, 'tempo'), /3-й залп/);
   const tempo = new roster.HeroAbility({ ...roster.STARTER, rank: roster.SPEC_RANK, spec: 'tempo' });
-  assert.deepEqual([tempo.volley(), tempo.volley(), tempo.volley()], [0, 0, 0]);
+  assert.deepEqual([tempo.volley(), tempo.volley(), tempo.volley()], [0, 0, 41]);
   assert.match(roster.heroSpecEffect(roster.heroBuild(p, 'urasil'), 'power'), /Атака/);
 });
 
@@ -612,22 +612,41 @@ test('Сундук героев: граница 10%, три в день, пер�
   assert.equal(q.heroTickets, 3);
 });
 
-test('Все звёзды коллекции дают +200 п. п. к силе крита, не к шансу', () => {
-  const p = game.newProfile(); const base = game.heroStats(p);
-  assert.equal(HERO_IDS.length,32);
-  assert.equal(roster.collectionCrit(p),0);
+test('Коллекция: закрытые герои не дают наград; все ступени учитываются ровно один раз', () => {
+  const p = game.newProfile(), initial = game.heroStats(p);
   roster.migrateHeroes(p);
-  for (const [i,id] of HERO_IDS.entries()) {
-    const r = p.heroArchive.entries[id] = {...heroProgress(p,id),open:true,rank:1};
-    for (let rank=1;rank<9;rank++) {
-      const before = roster.collectionCrit(p);
-      r.rank++;
-      assert.ok(Math.abs(roster.collectionCrit(p)-before-roster.nextStarCrit(rank))<1e-8);
-    }
-    assert.equal(roster.collectionCrit(p),6.25*(i+1));
+  for (const id of HERO_IDS) {
+    const entry = p.heroArchive.entries[id] = {...roster.maxHeroBuild(id),open:false,xp:0,shards:0};
+    assert.equal(roster.rewardsFor(entry,false).filter(r=>r.earned).length,0);
+    assert.ok(!/NaN|undefined/.test(roster.heroEffect(entry)));
   }
-  assert.equal(game.heroStats(p).critPower,base.critPower+2);
-  assert.equal(game.heroStats(p).crit,base.crit);
+  assert.deepEqual(roster.collectionStats(p),roster.collectionStats(game.newProfile()));
+  for (const id of HERO_IDS) {
+    const h=p.heroArchive.entries[id]; h.open=true; h.rank=1; h.level=1;
+    for(const step of roster.rewardsFor(h,true)) {
+      if(step.star) h.rank=step.at; else h.level=step.at-1;
+      const before=roster.collectionStats(p);
+      if(step.star) h.rank++; else h.level++;
+      const gain=roster.collectionStats(p)[step.stat]-before[step.stat];
+      assert.ok(Math.abs(gain-step.amount/(step.stat==='armor'?1:100))<1e-8);
+    }
+    assert.equal(roster.rewardsFor(h,true).filter(r=>r.earned).length,8);
+  }
+  const all=roster.collectionStats(p);
+  assert.ok(all.attack<.13 && all.health<.20 && all.rate<.09 && all.armor<16 && all.critPower<.54);
+  const final=game.heroStats(p,roster.STARTER);
+  assert.ok(final.maxHp>initial.maxHp && final.period<initial.period && final.dmg>initial.dmg);
+  assert.equal(final.crit,initial.crit);
+  assert.deepEqual(roster.collectionStats(JSON.parse(JSON.stringify(p))),all);
+});
+test('Разные стихии не сливаются с обычным уроном и не показывают подписи',()=>{
+  const target=arrowTarget(1,4,3), eng=arrowEngine(['ember','poisonArrow','darkArrow'],[target]);
+  eng.fx=[];delete eng.addFx;
+  eng.applyArrowElements(target,{...testArrow(4,3,20,0),hit:new Set([1])});
+  assert.equal(eng.fx.length,0);
+  for(const color of ['#ece6da','#a9df77','#ffab6b','#ffab6b'])eng.addFx(4,3,'12',color,1);
+  assert.deepEqual(eng.fx.map(f=>f.text),['12','12','24']);
+  assert.equal(new Set(eng.fx.map(f=>f.x)).size,3);
 });
 const restore = (p) => importProfile(JSON.stringify(p));
 
@@ -948,9 +967,9 @@ test('Боевая роль и улучшение уровня влияют на
   assert.ok(game.heroStats(p).dmg > prior.dmg);
   assert.ok(roster.unlockHero(p,'urasil'));
   const gugu = new roster.HeroAbility({id:'gugu',rank:1,spec:null});
-  assert.deepEqual([gugu.defend(),gugu.defend()],[100,0]);
-  gugu.tick(5); assert.equal(gugu.defend(),100); assert.equal(gugu.defend(),0);
-  gugu.tick(5); assert.equal(gugu.defend(),100); gugu.tick(10); assert.equal(gugu.defend(),0);
+  assert.deepEqual([gugu.defend(),gugu.defend()],[45,0]);
+  gugu.tick(5); assert.equal(gugu.defend(),45); assert.equal(gugu.defend(),0);
+  gugu.tick(5); assert.equal(gugu.defend(),45); gugu.tick(10); assert.equal(gugu.defend(),0);
   const arthur = new roster.HeroAbility({id:'kingarthur',rank:1,spec:null});
   assert.equal(arthur.defend(),0); for(let i=0;i<5;i++){arthur.walk(.4);arthur.tick(.25);} assert.equal(arthur.defend(),30);
   const sylvan = new roster.HeroAbility({id:'sylvan',rank:1,spec:null});
@@ -962,7 +981,7 @@ test('Боевая роль и улучшение уровня влияют на
     }
   } finally { Math.random = random; }
   const helix = new roster.HeroAbility({id:'helix',rank:1,spec:null});
-  assert.equal(helix.power(.5,1,'bow'),1.6);
+  assert.equal(helix.power(.5,1,'bow'),1.19);
   const elaine = new roster.HeroAbility({id:'elaine',rank:1,spec:null});
   elaine.tick(15); assert.equal(elaine.defend(),100);
   elaine.tick(2); assert.equal(elaine.defend(),0);
@@ -2362,8 +2381,8 @@ test('Сборка: избыток защиты и уворота полезен
 
 test('Офелия, Гугу и Тайга: ограничение лечения и срабатываний',()=>{
   const soul=new roster.HeroAbility({id:'ophelia',rank:1,spec:null});
-  for(let n=0;n<8;n++)assert.equal(soul.onKill(),.022);
-  assert.equal(soul.onKill(),0);soul.reset();assert.equal(soul.onKill(),.022);
+  for(let n=0;n<8;n++)assert.equal(soul.onKill(),.01);
+  assert.equal(soul.onKill(),0);soul.reset();assert.equal(soul.onKill(),.01);
   const e=combatFixture();e.ability=new roster.HeroAbility({id:'gugu',rank:1,spec:null});
   e.giveShield(20,4);e.hurt(10,'contact');assert.equal(e.hero.shield,10);assert.equal(e.ability.meter.charge,1/3);
   const hero=new roster.HeroAbility({id:'taiga',rank:1,spec:'tempo'});
@@ -2628,4 +2647,61 @@ test('Реликвии: уровни доступности и сумма шан
     assert.equal(weights.filter(Boolean).length,count);
     if(count)assert.ok(Math.abs(weights.reduce((a,b)=>a+b)-1)<1e-10);
   }
+});
+
+// Стенд без брони: оцениваем вклад навыков при одинаковом числе попаданий.
+// Не моделирует прицеливание, уклонение, потери времени и геометрию комнаты.
+test('Сравнение героев: одиночная цель и плотная группа на двух стадиях', () => {
+  const random = Math.random;
+  try {
+    for(const full of [false,true]) {
+      const bands=new Map();
+      for(const id of HERO_IDS) {
+        const record=roster.HEROES[id];
+        const build=full ? roster.maxHeroBuild(id) : {...roster.STARTER,id};
+        const base=roster.heroBase(build), results=[];
+        for(const count of [1,3]) {
+          let seed=32;
+          Math.random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+          let score=0;
+          for(let run=0;run<20;run++) {
+            const enemies=Array.from({length:count},(_,i)=>({...arrowTarget(i+1,4,3+i*.7),hp:1e7,max:1e7}));
+            const eng=arrowEngine([],enemies), skill=new HeroAbility(build);
+            const hp=[.35,.6,.85,1][run%4];
+            Object.assign(eng,{ability:skill,hero:{x:2,y:3,hp:hp*100,max:100},stats:{named:[],weapon:'bow',dmg:100},spec:{horizon:1},roomClock:0,restoreHealth(){},triggerBell(){},meteorAt:0});
+            delete eng.hitEnemy;
+            eng.attackPower=()=>100*skill.power(hp,run%9,'bow');
+            let extra=0;
+            for(let i=0;i<24;i++) {
+              const dt=.7/skill.rate(hp);
+              skill.walk(.4);skill.tick(dt);eng.roomClock+=dt;
+              eng.updateDarkMarks();
+              for(const dot of enemies[0].burns??[]) while(dot.remaining && dot.next<=eng.roomClock) {
+                enemies[0].hp-=dot.damage;dot.remaining--;dot.next+=dot.id==='ember'?.5:1.5;
+              }
+              const a={...testArrow(4,3,12,0),hit:new Set([1]),dmg:eng.attackPower(),heroBonus:skill.volley(),dist:run%2?2:5};
+              eng.hitEnemy(enemies[0],a);
+              extra+=skill.extras(hp)*skill.extraPower*eng.attackPower()*.85;
+              if(count===3)extra+=eng.weaponFollowup.reduce((v,s)=>v+s.dmg*.5,0);
+              eng.weaponFollowup.length=0;
+              if(count===3 && i%4===3)skill.onKill();
+            }
+            score+=(extra+enemies.reduce((v,e)=>v+1e7-e.hp,0))/eng.roomClock;
+          }
+          results.push(Math.round(score/20*base.damage*.7));
+        }
+        const band=record.gradeS?'S':record.rarity;
+        const values=bands.get(band)??[];
+        values.push((results[0]+results[1])/2);bands.set(band,values);
+        if(process.env.BALANCE)console.log(id,...results);
+      }
+      let prior=0;
+      for(const [tier,values] of bands) {
+        const mean=values.reduce((a,b)=>a+b,0)/values.length;
+        if(process.env.BALANCE)console.log(tier,Math.round(mean));
+        assert.ok(mean>prior,tier);prior=mean;
+        assert.ok(Math.max(...values)/Math.min(...values)<1.24,tier);
+      }
+    }
+  } finally { Math.random=random; }
 });

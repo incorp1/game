@@ -42,7 +42,8 @@ export function gearScore(p: Profile, st = heroStats(p)) {
   const hero = heroBuild(p, p.activeHero);
   const kind = HEROES[hero.id].kind;
   const cadence = usesCadence(kind) ? 4 / heroAbilityCadence(hero) : 1;
-  const skill = kind === 'focus' ? 0 : .10 * cadence * (heroAbilityScales(hero.id) ? heroAbilityStrength(hero) : 1);
+  // Оценка личного навыка на смешанной арене; базовые параметры уже в st.
+  const skill = (1 + .10 * cadence * (heroAbilityScales(hero.id) ? heroAbilityStrength(hero) : 1)) / 1.10 - 1;
 
   // Типовой этаж: 50% урона по обычным врагам, 15% по элите, 35% по боссу.
   const target = (bonus: (key: 'mob'|'elite'|'boss'|'air'|'ground'|'ranged'|'melee') => number) =>

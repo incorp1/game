@@ -6,7 +6,7 @@ import type { Profile } from './model';
 import {
   HEROES, RARITIES, HERO_MAX_LEVEL, MAX_HERO_RANK, SPEC_RANK,
   ascensionRank, ascensionRecipe, heroAbilityScales, heroAbilityStrength, heroArt,
-  levelPreview, heroBase, heroBuild, heroEffect, heroProgress, heroSpecEffect, maxHeroBuild, type HeroId,
+  levelPreview, rewardsFor, heroBase, heroBuild, heroEffect, heroProgress, heroSpecEffect, maxHeroBuild, type HeroId,
 } from './heroes';
 
 const number = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 3 });
@@ -25,7 +25,9 @@ export function HeroStatsDialog({ p, id, restoreFocus }: { p: Profile; id: HeroI
   const { open } = heroProgress(p, id);
   const now = heroBase(build);
   const full = maxHeroBuild(id);
-  const max = heroBase(full);
+  const max = heroBase({ ...full, spec: 'power' });
+  const rewards = rewardsFor(build, open);
+  const earned = rewards.filter(step => step.earned).length;
   const sun = ascensionRecipe(p, id, 'sun');
   const courage = ascensionRecipe(p, id, 'courage');
   const specLocked = !open || build.rank < SPEC_RANK;
@@ -33,7 +35,7 @@ export function HeroStatsDialog({ p, id, restoreFocus }: { p: Profile; id: HeroI
     { label: 'Атака', icon: Swords, now: multiplier(now.damage), max: multiplier(max.damage) },
     { label: 'Здоровье', icon: Heart, now: 120 + now.hp, max: 120 + max.hp },
     { label: 'Защита', icon: Shield, now: number.format(now.armor), max: number.format(max.armor), locked: !build.courage },
-    { label: 'Темп стрельбы', icon: Zap, now: multiplier(now.rate), max: multiplier(max.rate) },
+    { label: 'Темп стрельбы', icon: Zap, now: multiplier(now.rate), max: multiplier(heroBase({...full,spec:'tempo'}).rate) },
     { label: 'Скорость движения', icon: Wind, now: multiplier(now.move), max: multiplier(max.move) },
   ];
   return <Dialog.Portal>
@@ -60,12 +62,21 @@ export function HeroStatsDialog({ p, id, restoreFocus }: { p: Profile; id: HeroI
               </td>
             </tr>)}</tbody>
           </table>
-          <p className="hero-stat-caption">Без экипировки, талантов и реликвий.</p>
+          <p className="hero-stat-caption">Личные параметры. Максимум для каждой строки отдельно.</p>
         </section>
         <section className="hero-stat-skill" aria-labelledby="hero-stat-skill-title" data-locked={!open}>
           <h3 id="hero-stat-skill-title">{!open && <LockKeyhole size={13} aria-hidden="true" />}{hero.skill}</h3>
           <p><Values text={heroEffect(build)}/></p>
         </section>
+        <More title={`Бонусы всем героям · ${earned}/${rewards.length}`}>
+          <div className="hero-reward-list">
+            {rewards.map(step => <div key={step.title} data-earned={step.earned}>
+              <b>{step.title}</b><span>{step.text}</span>
+              <span aria-label={step.earned ? 'Получено' : 'Закрыто'}>{step.earned ? '✓' : <LockKeyhole size={12}/>}</span>
+            </div>)}
+          </div>
+          <p className="hero-stat-caption">Действуют и без выбора героя. Звёзды начинаются со 2-го ранга.</p>
+        </More>
         <More title="Как развивать героя">
           <ul className="hero-stat-stages">
             <Stage name="Уровень" note={`${build.level ?? 1}/${HERO_MAX_LEVEL}`} locked={!open}>{levelPreview(build)}</Stage>
@@ -79,7 +90,7 @@ export function HeroStatsDialog({ p, id, restoreFocus }: { p: Profile; id: HeroI
               До +{number.format(max.armor)} к защите{heroAbilityScales(id) && ` и +${number.format(100 * (heroAbilityStrength({ ...full, rank: 1 }) - 1))}% к базовой силе навыка`}.
             </Stage>
             <Stage name="Возвышение" note={!open || build.rank < ascensionRank('sun') ? `С ранга ${ascensionRank('sun')}` : `${build.sun ?? 0}/${sun.max}`} locked={!open || build.rank < ascensionRank('sun')}>
-              До +{number.format(100 * (max.damage - heroBase({ ...full, sun: 0 }).damage))} п. п. к множителю атаки.
+              До +{number.format(100 * (heroBase(full).damage - heroBase({ ...full, sun: 0 }).damage))} п. п. к множителю атаки.
             </Stage>
           </ul>
         </More>

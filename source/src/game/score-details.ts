@@ -42,7 +42,7 @@ export function scoreBreakdown(p: Profile) {
 }
 
 // Ориентир пересчитывается вне браузера скриптом score-ceiling при смене баланса.
-export const SCORE_PEAK = 522101;
+export const SCORE_PEAK = 454109;
 const ranks = [
   [0, 'Искра', 203], [.0035, 'Разведчик', 159], [.008, 'Хранитель', 188],
   [.02, 'Мастер', 216], [.05, 'Чародей', 269], [.12, 'Легенда', 315],

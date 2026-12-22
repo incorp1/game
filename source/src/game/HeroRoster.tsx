@@ -7,7 +7,7 @@ import { Check, ChevronDown, Gem, LockKeyhole, Target } from 'lucide-react';
 import { type Profile } from './model';
 import {
   HEROES, heroAbilityScales, levelPreview, heroBase, heroLevelPrice, heroLevelFloor, levelUpHero, HERO_MAX_LEVEL, HERO_IDS, MAX_HERO_RANK, RARITIES, SPEC_RANK, equipHero, heroBuild, heroEffect,
-  heroArt, heroPortrait, heroProgress, collectionCrit, nextStarCrit, ascendHero, ascensionRecipe, rankGoal, rankShardCost, rankUpHero,
+  heroArt, heroPortrait, heroProgress, rewardsFor, ascendHero, ascensionRecipe, rankGoal, rankShardCost, rankUpHero,
   specializeHero, heroSpecEffect, unlockHero, type HeroId,
 } from './heroes';
 import './hero-roster.css';
@@ -52,6 +52,9 @@ function HeroDetail({ p, id, act, onShop, showStats }: { showStats: () => void; 
     : !maxed && shards < cost ? { text: 'К сундуку героев', action: hunt } : null;
   const tone = { '--hero-accent': rarity.color } as CSSProperties;
   const skill = heroEffect(build);
+  const pending = rewardsFor(build, open).filter(step => !step.earned);
+  const nextLevel = pending.find(step => !step.star);
+  const nextStar = pending.find(step => step.star);
   const first = skill.split(/[.!?] (?=[А-ЯЁ])/)[0];
   return <article className="hero-dock" style={tone}>
     <button className="hero-preview" type="button" aria-haspopup="dialog" onClick={showStats} aria-label={hero.name + ' · Все характеристики'}>
@@ -65,7 +68,7 @@ function HeroDetail({ p, id, act, onShop, showStats }: { showStats: () => void; 
         <b>{hero.skill}</b>
         <span className="hero-effect"><Values text={first}/></span>
         <span className="hero-attributes">Атака ×{Number(stats.damage.toFixed(3)).toLocaleString('ru-RU')} · HP {120+stats.hp}</span>
-        <span className="hero-more">Характеристики ›</span>
+        <span className="hero-more">Навык и бонусы ›</span>
       </span>
     </button>
     {!equipped && <PowerChange before={gearScore(p)} after={scoreWithHero(p, id)} />}
@@ -80,6 +83,7 @@ function HeroDetail({ p, id, act, onShop, showStats }: { showStats: () => void; 
           <Dialog.Description>{rarity.label} · {equipped ? 'В бою' : open ? 'Открыт' : 'Не открыт'}</Dialog.Description>
     {open && <div className="hr-panel hr-level"><div><b>Уровень {level} / {HERO_MAX_LEVEL}</b>
       <small>{levelPreview(build)}</small>
+      {nextLevel && <small className="hero-reward-note">Всем · {nextLevel.title}: {nextLevel.text}</small>}
       {level < HERO_MAX_LEVEL && p.maxHorizon < heroLevelFloor(level + 1) && <small>С этажа {heroLevelFloor(level + 1)}</small>}
     </div>{level < HERO_MAX_LEVEL && <button type="button" className="btn-sec" disabled={p.coins < levelPrice || p.maxHorizon < heroLevelFloor(level + 1)} onClick={() => act(() => levelUpHero(p, id), 'Уровень повышен')}>Улучшить · {levelPrice} монет</button>}</div>}
     <div className="hr-panel">
@@ -87,7 +91,7 @@ function HeroDetail({ p, id, act, onShop, showStats }: { showStats: () => void; 
       {!open && id === 'urasil' ? <p>Пройди этаж 2 · Обычный</p> : !maxed && cost > 0 && <Progress label="Осколки" value={shards} goal={cost} />}
       {open && !maxed && <Progress label="Мастерство" value={xp - rankStart} goal={goal - rankStart} />}
 
-      {open && !maxed && <p className="hr-hint">Всем: сила крита +{nextStarCrit(build.rank).toLocaleString('ru-RU')} п. п. · Атака +1,2 п. п.{heroAbilityScales(id) && ' · Сила навыка +7,5%'}{xp < goal && ' · Мастерство за комнаты'}</p>}
+      {open && !maxed && <p className="hr-hint">Атака +1,2 п. п.{heroAbilityScales(id) && ' · Навык +2,5%'}{xp < goal && ' · Мастерство за комнаты'}{nextStar && <span className="hero-reward-note">Всем · {nextStar.title}: {nextStar.text}</span>}</p>}
       {cta && <button type="button" className="btn-primary w-full" onClick={cta.action}>{cta.text}</button>}
       {open && !equipped && canRank && <PowerChange before={gearScore(p)} after={scoreWithHero(p, id)} />}
       {open && !equipped && canRank && <button type="button" className="btn-sec w-full" onClick={equip}>Выбрать для боя</button>}
@@ -96,7 +100,7 @@ function HeroDetail({ p, id, act, onShop, showStats }: { showStats: () => void; 
     {open && <details className="hr-disclosure"><summary>Возвышение и храбрость<ChevronDown size={16} /></summary><div className="hr-disclosure-body">
       {(['sun', 'courage'] as const).map((kind) => {
         const recipe = ascensionRecipe(p, id, kind), done = recipe.step > recipe.max;
-        return <div className="hr-branch" key={kind}><span><b>{kind === 'sun' ? 'Возвышение' : 'Храбрость'} · {recipe.step - 1}/{recipe.max}</b><small>{kind === 'sun' ? 'Атака +2,5 п. п.' : heroAbilityScales(id) ? 'Защита +0,7 · Навык +2,5%' : 'Защита +0,7'}{!done && ` · ранг ${recipe.rank} · ${recipe.shards} оск. · ${recipe.coins} монет`}</small></span><button className="btn-sec" disabled={done || build.rank < recipe.rank || shards < recipe.shards || p.coins < recipe.coins} onClick={() => act(() => ascendHero(p, id, kind))}>↑</button></div>;
+        return <div className="hr-branch" key={kind}><span><b>{kind === 'sun' ? 'Возвышение' : 'Храбрость'} · {recipe.step - 1}/{recipe.max}</b><small>{kind === 'sun' ? 'Атака +2,5 п. п.' : heroAbilityScales(id) ? 'Защита +0,7 · Навык +1%' : 'Защита +0,7'}{!done && ` · ранг ${recipe.rank} · ${recipe.shards} оск. · ${recipe.coins} монет`}</small></span><button className="btn-sec" disabled={done || build.rank < recipe.rank || shards < recipe.shards || p.coins < recipe.coins} onClick={() => act(() => ascendHero(p, id, kind))}>↑</button></div>;
       })}
     </div></details>}
     {open && <details className="hr-disclosure"><summary>Специализация {build.rank < SPEC_RANK && '· с ранга 3'}<ChevronDown size={16} /></summary>
@@ -118,7 +122,7 @@ export default function HeroRoster({ p, act, onShop }: { p: Profile; act: Act; o
 
   const unlocked = HERO_IDS.filter((key) => heroProgress(p, key).open).length;
   return <Dialog.Root open={statsOpen} onOpenChange={setStatsOpen}><section className="hr hero-gallery" aria-labelledby="roster-title">
-    <header className="hr-head"><h2 id="roster-title" className="font-display">Герои</h2><span>Сила крита <b>+{collectionCrit(p).toLocaleString('ru-RU')}%</b></span><span>Открыто <b>{unlocked}/{HERO_IDS.length}</b></span></header>
+    <header className="hr-head"><h2 id="roster-title" className="font-display">Герои</h2><span>Открыто <b>{unlocked}/{HERO_IDS.length}</b></span></header>
     <HeroDetail key={id} p={p} id={id} act={act} onShop={onShop} showStats={()=>setStatsOpen(true)} />
     <div className="hr-strip" role="group" aria-label="Выбор героя">
       {HERO_IDS.map((key) => {

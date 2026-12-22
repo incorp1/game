@@ -83,6 +83,12 @@
 .hr-level { display: flex; justify-content: space-between; align-items: center; }
 .hr-level small { display: block; color: #cbd0d6; }
 
+.hero-reward-list { margin: 5px 0; border-radius: 7px; background: #22272d; padding: 2px 9px; }
+.hero-reward-list > div { display: grid; grid-template-columns: 49px 1fr 14px; align-items: center; gap: 4px; padding: 6px 0; color: #c5cbd3; font-size: 12px; font-variant-numeric: tabular-nums; }
+.hero-reward-list > div:nth-child(5) { border-top: 1px solid #43494f; }
+.hero-reward-list > div[data-earned=true] { color: #9ee3bc; }
+.hero-reward-list b { color: var(--hero-accent); }
+.hr .hero-reward-note { display: block; color: #f2d59d; margin-top: 4px; line-height: 1.35; }
 .hero-stat-sheet { font-size: 13px; line-height: 1.35; }
 .hero-stat-header { display: grid; grid-template-columns: 52px minmax(0, 1fr); align-items: center; gap: 9px; position: relative; flex-shrink: 0; padding: 0 44px 7px 0; border-bottom: 1px solid #474c52; }
 .hero-stat-header img { object-fit: cover; border: 1px solid #555a60; border-radius: 8px; }

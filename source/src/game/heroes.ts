@@ -46,9 +46,18 @@ export const HEROES = Object.fromEntries(HERO_CATALOG.map(([id, name, kind, skil
 
 export function heroBase(build: HeroBuild) {
   const d = HEROES[build.id], level = build.level ?? 1;
-  return { hp: Math.round((d.hp - 600) * .05 + (level - 1) * d.hpGain * .0012), armor: (build.courage ?? 0) * .7,
-    damage: 1 + (build.spec === 'power' && !heroAbilityScales(build.id) ? .05 : 0) + (d.atk - 150) / 1400 + (level - 1) * d.atkGain / 8500 + (build.rank - 1) * .012 + (build.sun ?? 0) * .025,
-    rate: (build.id === 'shingen' ? 1.08 : 1) * (build.spec === 'tempo' && !usesCadence(d.kind) ? 1.08 : 1), move: build.id === 'iris' ? 1.10 : 1 };
+  const tier = d.gradeS ? 4 : {common:0, rare:1, epic:2, legendary:3}[d.rarity];
+  // Ограничиваем разброс внутри ступени, оставляя разницу между классами.
+  const attack = [150,145,170,205,370][tier], health = [600,575,650,900,1250][tier];
+  const gain = [9,11,13,17,28][tier];
+  const growth = (level - 1) * (.0014 + tier*.00012 + (d.atkGain-gain)*.000025);
+  return {
+    hp: Math.round(tier*5 + (d.hp-health)*.018 + (level-1)*(.075+d.hpGain*.0008)),
+    armor: (build.courage ?? 0)*.7,
+    damage: 1 + [0,.045,.105,.145,.21][tier] + (d.atk-attack)/1600 + growth + (build.rank-1)*.012 + (build.sun ?? 0)*.025 + (build.spec === 'power' ? .05 : 0),
+    rate: build.spec === 'tempo' && !usesCadence(d.kind) ? 1.055 : 1,
+    move: build.id === 'iris' ? 1.08 : 1,
+  };
 }
 export const HERO_MAX_LEVEL = 160;
 export const heroLevelPrice = (level: number) => 20 + Math.floor(level * level / 12);
@@ -69,18 +78,7 @@ const blank = (id: HeroId): HeroRecord => ({ id, open: id === STARTER.id, level:
 const archive = (p: Profile): HeroArchive => (p.heroArchive ??= { entries: {} });
 export const heroProgress = (p: Profile, id: HeroId): HeroRecord => p.heroArchive?.entries[id] ?? blank(id);
 export const heroOpen = (p: Profile, id: HeroId) => heroProgress(p, id).open;
-// Сотые доли процентного пункта. Восемь звёзд дают 625, вся коллекция — 20 000.
-const STAR_CRIT = [35, 45, 55, 65, 80, 95, 115, 135];
-export const nextStarCrit = (rank: number) => (STAR_CRIT[rank - 1] ?? 0) / 100;
-export function collectionCrit(p: Profile) {
-  let points = 0;
-  for (const id of HERO_IDS) {
-    const hero = p.heroArchive?.entries[id];
-    if (!hero?.open) continue;
-    for (let i = 0; i < hero.rank - 1 && i < STAR_CRIT.length; i++) points += STAR_CRIT[i];
-  }
-  return Math.min(20000, points) / 100;
-}
+export { collectionStats, rewardsFor } from './hero-rewards';
 export const rankGoal = (rank: number) => RANK_XP[rank] ?? MAX_HERO_XP;
 export const rankShardCost = (rank: number, id?: HeroId) => (id && HEROES[id].gradeS ? [20, 30, 50, 80, 120, 180, 260, 400][rank - 1] : RANK_SHARDS[rank - 1]) ?? 0;
 export const heroArt = (id: HeroId) => `./assets/spr/hero-${id}.webp`;
@@ -236,58 +234,73 @@ export function levelPreview(build: HeroBuild) {
   const hp = next.hp - heroBase(build).hp;
   return `Атака → ×${format(next.damage)}${hp ? ` · Здоровье +${hp}` : ''}`;
 }
-const rageFactor = (build: HeroBuild) => build.rank >= 4 ? 1.3 : 1.2;
-export function heroEffect(build: HeroBuild) {
-  const n = heroAbilityCadence(build), strength = heroAbilityStrength(build);
-  const bonus = (value: number) => format(value * strength);
-  const kind = HEROES[build.id].kind;
-  const effects: Record<string,string> = {
-    focus: 'Сражается за счёт экипировки и навыков похода.',
-    poison: 'Отравляет цель на 4,5 с.', fire: 'Поджигает цель на 1,5 с.', bolt: 'Молния бьёт цель и до двух соседей.',
-    rage: `За каждый потерянный 1% здоровья урон +${format(rageFactor(build))}%.`,
-    cat: 'Кот может усилить основное попадание залпа. Отдельный снаряд не создаётся.',
-    vine: 'Ядовитая лоза замедляет цель.', charm: 'Тёмная метка взрывается через 1 с и замедляет цель при активации навыка.',
-    holy: 'Выпускает два боковых луча света.', frost: 'Продлевает заморозку обычных врагов. Боссов замедляет.',
-    clone: `Каждый ${n}-й залп: двойник выпускает одну стрелу с 42% урона.`, elements: 'При попадании случайно выбирает яд, огонь, мороз или молнию.',
-    shadow: `Каждые 4 с меняет форму. В тени урон +${bonus(24)}%.`,
-    soul: `Первые 8 убийств в комнате лечат по 2,2% здоровья и дают по +${bonus(2.5)}% урона до её конца.`,
-    revive: 'Раз за поход воскресает с 30% здоровья и защитой на 2 с.',
-    dance: 'Двойник замедляет врага и усиливает залп.', ice: 'Ледяная волна замедляет врагов. Ниже 35% здоровья стрельба ускоряется.',
-    blade: 'Чем меньше здоровья, тем быстрее стреляет. С мечом и клинком урон выше.',
-    ward: 'Первый блок готов сразу, ещё два — через 5 и 10 с боя. После блока — 0,4 с неуязвимости.', double: 'Движение +10%. При выстреле есть шанс выпустить вторую стрелу.',
-    flare: 'Вспышка поражает соседей и выпускает лучи света.', barrage: 'Может выпустить веер из 2 стрел, ниже 45% здоровья — из 4.',
-    bubble: `После 15 с с уроном +${bonus(20)}% получает 2 с неуязвимости и +25% к темпу.`,
-    growth: `Урон +${bonus(4)}% за выигранный бой, до +${bonus(32)}%.`, thunder: 'Молния замедляет врагов.',
-    meteor: 'Огненный метеор восстанавливает 3,5% здоровья не чаще раза в 2 с.', staff: 'Посох поражает цель и ближайших врагов.',
-    dragon: 'Луи поджигает цель и бьёт соседнего врага.', storm: 'Гнев Олимпа наносит цепной урон молнией.',
-    strike: `Раз в 4 с заряжает следующий залп: +${Math.round(90 * strength)}% урона.`,
-    bulwark: `После 1,25 с непрерывного движения следующий удар слабее на ${format(Math.min(65,30*strength))}%.`,
-    evade: `На расстоянии менее 3 клеток входящий урон ×1,5. Отдельный шанс уклонения ${format(Math.min(22,11*strength))}%. Любой уворот усиливает атаку на 0,55 с.`,
-  };
-  const pulse = PULSES[kind];
-  return effects[kind] + (pulse ? ` Каждое ${n}-е попадание: ${bonus(100*pulse[1])}% атаки.` : '');
-}
-const STRENGTH_RANK = .075, STRENGTH_POWER = .22, STRENGTH_COURAGE = .025;
-const VOLLEY_SKILLS = ['cat', 'dance', 'blade'];
+const VOLLEY_SKILLS = ['cat', 'blade', 'focus'];
 const EXTRA_SKILLS = ['barrage', 'clone'];
-const PULSES: Record<string, [number, number]> = { ice:[2,.40], flare:[2,.55], thunder:[3,.56], meteor:[3,.78], staff:[3,.9], dragon:[2,.72], storm:[3,.85], vine:[1,.25], charm:[1,.25], dance:[1,.28] };
+// Максимум целей и доля атаки. Соседние цели получают половину.
+const PULSES: Record<string, [number, number]> = {
+  ice:[2,.31], thunder:[3,.30], meteor:[3,.30], staff:[3,.68], dragon:[2,.42],
+  storm:[3,.43], vine:[1,.23], charm:[1,.14], dance:[2,.42], holy:[1,.35], frost:[1,.32],
+};
 export const usesCadence = (kind: string) => VOLLEY_SKILLS.includes(kind) || EXTRA_SKILLS.includes(kind) || !!PULSES[kind];
 export const heroAbilityCadence = (build: HeroBuild) => build.spec === 'tempo' ? 3 : 4;
-export const heroAbilityStrength = (build: HeroBuild) => 1 + (build.rank - 1) * STRENGTH_RANK + (build.spec === 'power' ? STRENGTH_POWER : 0) + (build.courage ?? 0) * STRENGTH_COURAGE;
-export const heroAbilityScales = (id: HeroId) => {
-  const { kind } = HEROES[id];
-  return VOLLEY_SKILLS.includes(kind) || !!PULSES[kind] || ['strike', 'growth', 'shadow', 'bubble', 'soul', 'bulwark', 'evade'].includes(kind);
-};
+export const heroAbilityStrength = (build: HeroBuild) => 1 + (build.rank-1)*.025 + (build.courage ?? 0)*.01;
+export const heroAbilityScales = (id: HeroId) => !['ward','revive','bubble','elements','double'].includes(HEROES[id].kind);
 export function heroSpecEffect(build: HeroBuild, spec: HeroSpec) {
-  const { kind } = HEROES[build.id];
-  if (spec === 'power') {
-    return heroAbilityScales(build.id) ? `+${Math.round(100 * STRENGTH_POWER)}% к базовой силе эффектов навыка.` : 'Атака +5% к базовому множителю.';
-  }
+  const kind = HEROES[build.id].kind;
+  if (spec === 'power') return 'Атака +5 п. п. к множителю.';
   if (kind === 'cat' || kind === 'barrage') return 'Шанс срабатывания: 25% → 33,3%.';
-  const volley = VOLLEY_SKILLS.includes(kind) || EXTRA_SKILLS.includes(kind);
-  const hit = !!PULSES[kind];
-  if (!volley && !hit) return 'Темп стрельбы +8%.';
-  return `Срабатывание ${volley && hit ? 'по залпам и попаданиям' : volley ? 'по залпам' : 'по попаданиям'} чаще: каждые ${heroAbilityCadence({ ...build, spec })} вместо ${heroAbilityCadence({ ...build, spec: null })}.`;
+  if (!usesCadence(kind)) return 'Темп стрельбы +5,5%.';
+  return VOLLEY_SKILLS.includes(kind) || EXTRA_SKILLS.includes(kind) ? 'Каждый 3-й залп вместо 4-го.' : 'Каждое 3-е попадание вместо 4-го.';
+}
+const scaleByKind: Record<string,number> = {
+  poison:1, fire:.61, bolt:.55, holy:.82, vine:.76, charm:.39, shadow:.53, elements:.64,
+  ice:.8, thunder:.47, meteor:.51, storm:.56, dragon:.54, flare:.62, dance:.68,
+};
+const volleyBonus: Record<string,number> = {focus:39,cat:57,blade:21,strike:86};
+const rageFactor = (build:HeroBuild) => (build.rank >= 4 ? .41 : .38)*heroAbilityStrength(build);
+export function heroEffect(build: HeroBuild) {
+  const n = heroAbilityCadence(build), strength = heroAbilityStrength(build), kind = HEROES[build.id].kind;
+  const bonus = (value:number) => format(value*strength);
+  const volley = Math.round(volleyBonus[kind]*strength);
+  const chance = n === 3 ? '33,3%' : '25%';
+  const effects: Record<string,string> = {
+    focus: `Каждый ${n}-й залп: +${volley}% к основному удару.`,
+    poison: `Яд: ${bonus(54)}% атаки за 4,5 с. Повторный удар обновляет яд, не складывает.`,
+    fire: `Огонь: ${bonus(23.18)}% атаки за 1,5 с. Поджог обновляется, не складывается.`,
+    bolt: `Молния: ${bonus(10.45)}% атаки цели и по ${bonus(12.65)}% двум соседям. Откат 0,9 с.`,
+    rage: `За каждые 10% потерянного HP урон +${format(10*rageFactor(build))}%. Предел при потере 70% HP.`,
+    cat: `Шанс ${chance}: кот добавляет ${volley}% к основному удару.`,
+    vine: 'Яд и цепкие корни. Корни останавливают врага на 0,75 с.',
+    charm: 'Метка взрывается через 1 с. Опутанная цель наносит на 15% меньше урона.',
+    holy: 'Два луча света бьют в стороны. Основная цель получает отдельный удар.',
+    frost: 'Заморозка на 1 с раз в 2 с. Боссов замедляет на 0,45 с.',
+    clone: `Каждый ${n}-й залп: двойник выпускает стрелу с ${bonus(61)}% урона.`,
+    elements: 'Попадание выбирает огонь, яд, лёд или молнию. Стихии могут действовать вместе.',
+    shadow: `Каждые 4 с меняет форму. Свет: метки тьмы. Тень: урон +${bonus(13)}%, темп +7%, уворот +4 п. п.`,
+    soul: `Первые 8 убийств лечат по 1% HP и дают по +${bonus(2)}% урона до конца комнаты. В начале комнаты уже +${bonus(6)}%.`,
+    revive: 'Один раз за поход встаёт с 30% HP. Защита на 1 с и ещё по 0,25 с за убийство в комнате, до 4 с. Урон +7%.',
+    dance: 'Танцор замораживает цель и задевает соседа. Танец сдерживает врагов на 0,75 с.',
+    ice: 'Ледяная волна сдерживает врагов. Ниже 35% HP: темп +15%, уворот +5 п. п.',
+    blade: `Потеря HP ускоряет стрельбу до +18%. Сила крита +15 п. п., меч и клинок +5% урона. Каждый ${n}-й залп +${volley}%.`,
+    ward: 'Сова смягчает три удара на 45%. Заряды в начале боя, на 5-й и 10-й секундах. Урон +6%.',
+    double: 'Шанс 1 из 3 на вторую стрелу с 38% урона. Бег +8%, уворот +3,5 п. п.',
+    flare: `Каждое третье основное попадание по одной цели наносит на ${bonus(48)}% больше урона. Лучи света бьют в стороны.`,
+    barrage: `Шанс ${chance} выпустить 2 стрелы по ${bonus(33)}% урона. Ниже 45% HP — 3 стрелы.`,
+    bubble: 'Каждые 17 с: 2 с защиты и +25% темпа. Вне щита урон +14%.',
+    growth: `Стартовый урон +${bonus(10)}%. За победу в походе ещё +${bonus(2)}%, всего до +${bonus(26)}%.`,
+    thunder: 'Цепная молния и звёздная волна. Волна отталкивает обычных врагов и сдерживает их.',
+    meteor: 'Поджигает цель. Метеор лечит 1% HP не чаще раза в 2 с.',
+    staff: 'Посох бьёт по группе. Основной удар сильнее на 12%, если у цели ниже 25% HP.',
+    dragon: 'Рири поджигает цель и цепляет соседнего врага.',
+    storm: 'Цепная молния и разряд по группе. Чем плотнее строй, тем больше целей.',
+    strike: `За 4 с заряжает следующий залп на +${volley}%. Движение ускоряет заряд на 1 с за 3 клетки.`,
+    bulwark: `После 1,25 с движения следующий удар слабее на ${bonus(30)}%. Урон +${bonus(13)}%.`,
+    evade: `Урон +${bonus(5.5)}%, вблизи (до 3 клеток) ещё +18%. Отдельный уворот ${bonus(9)}%. После уворота +${bonus(20)}% урона на 0,55 с.`,
+  };
+  const pulse = PULSES[kind];
+  if (!pulse) return effects[kind];
+  const extra = pulse[0] > 1 ? ' Ещё до '+(pulse[0]-1)+' рядом — половина.' : '';
+  return effects[kind] + ' Каждое '+n+'-е попадание: +'+bonus(100*pulse[1])+'% атаки.'+extra;
 }
 export class HeroAbility {
   readonly kind: string;
@@ -302,16 +315,28 @@ export class HeroAbility {
   constructor(readonly build: HeroBuild) { this.kind = HEROES[build.id].kind; }
   reset() { this.moving = false; this.time = this.shots = this.hits = this.steps = this.blocks = this.souls = this.flash = 0; }
   private moving = false;
+  get hitStrength() { return this.strength; }
+  get reviveTime() { return 1 + Math.min(12,this.souls)*.25; }
+  get extraPower() { return this.kind === 'double' ? .38 : (this.kind === 'clone' ? .61 : .33)*this.strength; }
+  elementScale() { return (scaleByKind[this.kind] ?? 1) * (['poison','fire','bolt'].includes(this.kind) ? this.strength : 1); }
+  evasion(hp:number) {
+    if (this.kind === 'shadow' && this.time % 8 >= 4) return .04;
+    return this.kind === 'ice' && hp < .35 ? .05 : 0;
+  }
   rate(hp: number) {
     if (this.kind === 'bubble') return this.time % 17 >= 15 ? 1.25 : 1;
-    if (this.kind === 'blade') return 1 + (1-hp)*.4;
-    return this.kind === 'ice' && hp < .35 ? 1.25 : 1;
+    if (this.kind === 'blade') return 1 + (1-hp)*.18;
+    if (this.kind === 'shadow' && this.time % 8 >= 4) return 1.07;
+    return this.kind === 'ice' && hp < .35 ? 1.15 : 1;
   }
   tick(dt: number) {
     if (this.kind === 'strike') this.steps = Math.min(4,this.steps + dt);
     if (this.kind === 'bulwark' && this.steps < 1.25) this.steps = this.moving ? Math.min(1.25,this.steps+dt) : 0;
     this.moving = false; this.time += dt; this.flash = Math.max(0, this.flash - dt); }
-  walk(distance: number) { this.moving = distance > 0; }
+  walk(distance: number) {
+    this.moving = distance > 0;
+    if (this.kind === 'strike') this.steps = Math.min(4,this.steps + distance/3);
+  }
   onDodge() { if (this.kind === 'evade') this.flash = .55; }
   private get availableBlocks() { return Math.min(3,1+Math.floor((this.time+1e-8)/5)) - this.blocks; }
   get meter() {
@@ -322,7 +347,7 @@ export class HeroAbility {
     else if (k === 'soul') charge = this.souls / 8;
     else if (k === 'strike' || k === 'bulwark') charge = this.steps / (k === 'strike' ? 4 : 1.25);
     else if (PULSES[k]) charge = this.hits % this.cadence / this.cadence;
-    else if (k === 'clone' || k === 'blade') charge = this.shots % this.cadence / this.cadence;
+    else if (k === 'clone' || k === 'blade' || k === 'focus') charge = this.shots % this.cadence / this.cadence;
     else return undefined;
     return { charge, active: this.flash > 0 };
   }
@@ -332,39 +357,54 @@ export class HeroAbility {
     this.shots++;
     const strike = this.kind === 'strike' && this.steps >= 4;
     if (strike) this.steps = 0;
-    if (strike || (this.kind === 'cat' ? Math.random() < 1 / this.cadence : VOLLEY_SKILLS.includes(this.kind) && this.shots % this.cadence === 0)) { this.flash = .55; return Math.round((strike ? 90 : 62) * this.strength); }
+    if (strike || (this.kind === 'cat' ? Math.random() < 1 / this.cadence : VOLLEY_SKILLS.includes(this.kind) && this.shots % this.cadence === 0)) { this.flash = .55; return Math.round(volleyBonus[this.kind] * this.strength); }
     return 0;
   }
   hit(_target: number) { return 0; }
   element() {
     this.hits++;
     if (this.kind === 'elements') return (['poisonArrow','ember','frostArrow','boltArrow'] as const)[Math.floor(Math.random()*4)];
+    if (this.kind === 'shadow' && this.time % 8 >= 4) return undefined;
     return ELEMENT[this.kind];
   }
   power(hp: number, room: number, weapon: string) {
-    if (this.kind === 'rage') return 1 + (1-hp)*rageFactor(this.build);
-    const n = this.kind === 'growth' ? Math.min(.32, room * .04) : this.kind === 'shadow' && this.time % 8 < 4 ? .24 : this.kind === 'bubble' && this.time % 17 < 15 ? .20 : this.kind === 'soul' ? this.souls * .025 : this.kind === 'blade' && ['demon','sword'].includes(weapon) ? .17 : this.kind === 'evade' && this.flash > 0 ? .20 : 0;
-    return 1 + n * this.strength;
+    switch (this.kind) {
+      case 'rage': return 1 + Math.min(.7,1-hp)*rageFactor(this.build);
+      case 'growth': return 1 + (.10 + Math.min(.16,room*.02))*this.strength;
+      case 'shadow': return this.time % 8 >= 4 ? 1+.13*this.strength : 1;
+      case 'bubble': return this.time % 17 < 15 ? 1.14 : 1;
+      case 'soul': return 1 + (.06 + this.souls*.02)*this.strength;
+      case 'blade': return ['demon','sword'].includes(weapon) ? 1.05 : 1;
+      case 'evade': return 1 + (.055 + (this.flash > 0 ? .20 : 0))*this.strength;
+      case 'ward': return 1.06;
+      case 'revive': return 1.07;
+      case 'bulwark': return 1+.13*this.strength;
+      default: return 1;
+    }
   }
   extras(hp: number) {
     if (this.kind === 'double' && Math.random() < 1/3) return 1;
     if (this.kind === 'barrage' ? Math.random() >= 1/this.cadence : this.shots % this.cadence) return 0;
-    return this.kind === 'barrage' ? hp < .45 ? 4 : 2 : this.kind === 'clone' ? 1 : 0;
+    return this.kind === 'barrage' ? hp < .45 ? 3 : 2 : this.kind === 'clone' ? 1 : 0;
   }
   pulse(weapon?:string) {
     if (!this.hits || this.hits % this.cadence) return null;
     const value = PULSES[this.kind];
     if (!value) return null;
     this.flash = .55;
-    return { limit:value[0], power:value[1] * this.strength * (weapon === 'needler' ? .8 : 1), slow:['ice','thunder','vine','charm','dance'].includes(this.kind), heal:this.kind === 'meteor' ? .035 : 0 };
+    return { limit:value[0], power:value[1] * this.strength * (weapon === 'needler' ? .8 : 1), slow:['ice','thunder','vine','charm','dance'].includes(this.kind), heal:this.kind === 'meteor' ? .01 : 0 };
   }
-  onKill() { if (this.kind !== 'soul' || this.souls >= 8) return 0; this.souls++; return .022; }
+  onKill() {
+    if (this.kind === 'revive') this.souls = Math.min(12,this.souls+1);
+    if (this.kind !== 'soul' || this.souls >= 8) return 0;
+    this.souls++; return .01;
+  }
   revive() { if (this.kind !== 'revive' || this.revived) return false; this.revived = true; return true; }
   defend() {
-    if (this.kind === 'ward' && this.availableBlocks > 0) { this.blocks++; this.flash = .55; return 100; }
+    if (this.kind === 'ward' && this.availableBlocks > 0) { this.blocks++; this.flash = .55; return 45; }
     if (this.kind === 'bubble' && this.time % 17 >= 15) return 100;
     if (this.kind === 'bulwark' && this.steps >= 1.25) { this.steps = 0; this.flash = .55; return Math.min(65, 30 * this.strength); }
-    if (this.kind === 'evade' && Math.random() < Math.min(.22,.11 * this.strength)) { this.flash = .55; return 100; }
+    if (this.kind === 'evade' && Math.random() < .09*this.strength) { this.flash = .55; return 100; }
     return 0;
   }
 }

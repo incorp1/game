@@ -128,6 +128,7 @@ interface Maneuver {
 interface Enemy extends RenderPosition {
   impulse?: { dx: number; dy: number; left: number; strength: number };
   impactUntil?: number;
+  verdict?: number;
   maneuver?: Maneuver;
   lastTrick?: Trick;
   nextRoll?: number;
@@ -1098,7 +1099,7 @@ export class Engine {
       pierce: 0, bounce: 0, dmg: this.attackPower() * amp * damage * (crit ? critPower : 1),
     });
     const extras = this.ability.extras?.(h.hp / h.max) ?? 0;
-    for (let i = 0; i < extras; i++) journal.arrows(this.arrows,extraShot(ang + (i % 2 === 0 ? 1 : -1) * (.06 + Math.floor(i / 2) * .075), .42));
+    for (let i = 0; i < extras; i++) journal.arrows(this.arrows,extraShot(ang + (i % 2 === 0 ? 1 : -1) * (.06 + Math.floor(i / 2) * .075), this.ability.extraPower ?? .42));
     if (warGod) journal.arrows(this.arrows,extraShot(ang + .045, .7));
     const split = this.gearRank('split_bracelet');
     if (split >= 0 && a.shots % 4 === 1) journal.arrows(this.arrows,extraShot(ang, .32 * (split >= 5 ? 1.15 : 1) * (split >= 7 ? 1 + (1 - h.hp / h.max) * (split >= 14 ? .45 : .30) : 1), true));
@@ -1257,7 +1258,12 @@ export class Engine {
     const primary = a.ranged === 0 && a.hit.size === 1 && !a.banked;
     const bonus = primary ? (a.heroBonus || this.ability.hit(e.id)) : 0;
     let dmg = a.dmg * (1 + bonus / 100) * (this.perks.has('close') && a.dist < 3 ? 1.18 : 1);
-    if (this.ability?.build?.id === 'athena' && a.dist < 3) dmg *= 1.5;
+    if (this.ability?.build?.id === 'athena' && a.dist < 3) dmg *= 1.18;
+    if (primary && this.ability?.kind === 'flare') {
+      e.verdict = (e.verdict ?? 0) + 1;
+      if (e.verdict === 3) { dmg *= 1 + .48 * this.ability.hitStrength; e.verdict = 0; }
+    }
+    if (primary && this.ability?.kind === 'staff' && e.hp < .25 * e.max) dmg *= 1.12;
     if (bonus) {
       const hero = HEROES[this.ability.build.id];
       this.addFx(e.x + 0.35, e.y - 1.25, hero.sigil, hero.color);
@@ -1333,15 +1339,22 @@ export class Engine {
       const element = this.ability.element?.();
       if (element) {
         const before = e.frostUntil ?? 0;
-        this.applyArrowElements(e, a, new Set([element]), false);
+        this.applyArrowElements(e, a, new Set([element]), false, this.ability.elementScale?.() ?? 1);
         if (this.ability.build?.id === 'rolla' && !isBoss(e.type) && (e.frostUntil ?? 0) > before) e.frostUntil! += .35;
       }
       const pulse = this.ability.pulse?.(this.stats.weapon);
       if (pulse) {
-        const color = HEROES[this.ability.build.id].color;
+        const color = element ? ELEMENTS[element].color : HEROES[this.ability.build.id].color;
         for (const target of [e, ...this.elementTargets(e, 3, pulse.limit - 1)]) {
           if (target.hp <= 0) continue;
-          this.damageEnemy(target, this.attackPower() * pulse.power, false, color);
+          const falloff = target === e ? 1 : .5;
+          this.damageEnemy(target, this.attackPower() * pulse.power * falloff, false, color);
+          if (this.ability.kind === 'thunder' && target.hp > 0 && !isBoss(target.type) && target.st !== 'spawn' && !target.impulse && this.roomClock >= (target.impactUntil ?? 0)) {
+            const dx = target.x - this.hero.x, dy = target.y - this.hero.y;
+            const length = Math.hypot(dx,dy) || 1;
+            target.impulse = {dx:dx*.12/length,dy:dy*.12/length,left:.14,strength:.12};
+            target.impactUntil = this.roomClock + .22;
+          }
           if (pulse.slow && target.hp > 0) {
             target.frostUntil = Math.max(target.frostUntil ?? 0,this.roomClock + (isBoss(target.type) ? .25 : .75));
             this.shatter(target,target.x-this.hero.x,target.y-this.hero.y);
@@ -1389,13 +1402,13 @@ export class Engine {
     for (const foe of behind) this.zap(e,foe,this.attackPower()*.35,'#a3ecff');
   }
 
-  private applyArrowElements(e: Enemy, a: Arrow, granted?: Set<Element>, includePerks = true) {
+  private applyArrowElements(e: Enemy, a: Arrow, granted?: Set<Element>, includePerks = true, heroScale = 1) {
     const activeElements = ELEMENT_IDS.filter((id) => granted?.has(id) || includePerks && this.perks.has(id));
     if (!activeElements.length) return false;
     let applied = false;
     const now = this.roomClock, timers = e.elemental ??= {};
     const power = this.attackPower() * (a.ranged === 0 && a.hit.size === 1 && !a.banked ? 1 : ARROW_TUNING.extraElementPower);
-    const scale = (id: Element) => power * (1 + relicFraction(this.stats?.relic, 'skill')) * (1 + .02*(this.stats.training?.rune ?? 0)) * (1 + Math.min(.6, this.gearBonus(id) + this.gearBonus('magic'))) * (id !== 'holyArrow' && this.perks.has('elementBoost') ? ELEMENT_BOOST : 1) *
+    const scale = (id: Element) => heroScale * power * (1 + relicFraction(this.stats?.relic, 'skill')) * (1 + .02*(this.stats.training?.rune ?? 0)) * (1 + Math.min(.6, this.gearBonus(id) + this.gearBonus('magic'))) * (id !== 'holyArrow' && this.perks.has('elementBoost') ? ELEMENT_BOOST : 1) *
       (id !== 'holyArrow' && this.perks.has('elementCrit') && Math.random() < ELEMENT_CRIT_CHANCE ? ELEMENT_CRIT_POWER : 1);
     for (const id of activeElements) {
       if ((timers[id] ?? 0) > now) continue;
@@ -1409,7 +1422,6 @@ export class Engine {
         if (current) { current.damage = damage; current.remaining = ticks; }
         else (e.burns ??= []).push({ id, next: now + cfg.interval, remaining: ticks, damage });
         applied = true;
-        this.addFx(e.x, e.y - 1, id === 'ember' ? 'Горение' : 'Яд', cfg.color);
       } else if (id === 'frostArrow' && e.hp > 0) {
         applied = true;
         const cfg = ELEMENTS[id]; timers[id] = now + cfg.cooldown;
@@ -1430,7 +1442,6 @@ export class Engine {
         applied = true;
         const cfg = ELEMENTS[id]; timers[id] = now + cfg.cooldown;
         (this.darkMarks ??= []).push({ enemy: e, at: now + cfg.duration, damage: scale(id) * cfg.damage });
-        this.addFx(e.x, e.y - 1, 'Метка тьмы', cfg.color);
       } else if (id === 'holyArrow') {
         if (a.volleyBursts?.has(id)) continue;
         a.volleyBursts?.add(id);
@@ -1496,7 +1507,7 @@ export class Engine {
     this.armorReadyAt = this.roomClock + 2;
     const damage = this.attackPower() * (rank >= 9 ? .60 : .44) * (1 + relicFraction(this.stats?.relic, 'skill')) * (1 + .02 * (this.stats?.training?.rune ?? 0)) * (1 + Math.min(.6, this.gearBonus('boltArrow') + this.gearBonus('magic')));
     this.zaps.push({ x1: this.hero.x, y1: this.hero.y, x2: e.x, y2: e.y, t: .25, color: '#99ddff' });
-    this.damageEnemy(e, damage, false, '#99ddff');
+    this.damageEnemy(e, damage, false, ELEMENTS.boltArrow.color);
   }
 
   private armorStrike(target: Enemy) {
@@ -1510,7 +1521,7 @@ export class Engine {
     if (gold >= 3 && !close) return;
     const element = gold >= 3 ? 'ember' : poison >= 3 ? 'poisonArrow' : 'darkArrow';
     const fraction = gold >= 3 ? .24 : poison >= 3 ? (poison >= 9 ? .40 : .30) : (dark >= 9 ? .72 : .54);
-    const color = gold >= 3 ? '#ffab64' : poison >= 3 ? '#bfe78e' : '#cb9cf7';
+    const color = ELEMENTS[element].color;
     const power = this.attackPower() * fraction * (1 + .02*(this.stats?.training?.rune ?? 0)) * (1 + relicFraction(this.stats?.relic, 'skill')) *
       (1 + Math.min(.6, this.gearBonus(element) + this.gearBonus('magic')));
     this.armorReadyAt = this.roomClock + (gold >= 3 ? 1.5 : poison >= 3 ? 2 : 3);
@@ -1636,7 +1647,7 @@ export class Engine {
     const h = this.hero; if (h.inv > 1e-8 || h.dead || this.cleared) return;
     const w = this.stats.weapon, r = this.stats.weaponRank ?? 0, a = this.arsenal;
     const agile = this.gearRank('agile_locket');
-    const dodge = (this.stats.rawDodge ?? this.stats.dodge) + this.runBonuses().dodge + (this.walking ? this.gearBonus('movingDodge') : 0) + (agile >= 0 && h.hp < h.max * .2 ? agile >= 7 ? .24 : .08 : 0) + (w === 'needler' && a?.stackUntil > this.roomClock ? a.stacks * (r >= 13 ? .009 : .006) : 0) +
+    const dodge = (this.ability?.evasion?.(h.hp/h.max) ?? 0) + (this.stats.rawDodge ?? this.stats.dodge) + this.runBonuses().dodge + (this.walking ? this.gearBonus('movingDodge') : 0) + (agile >= 0 && h.hp < h.max * .2 ? agile >= 7 ? .24 : .08 : 0) + (w === 'needler' && a?.stackUntil > this.roomClock ? a.stacks * (r >= 13 ? .009 : .006) : 0) +
       (w === 'demon' ? (r >= 5 && this.walking ? .10 : 0) + (r === 14 ? .10 * (1 - h.hp / h.max) : 0) : 0);
     if (src !== 'junctionPulse' && dodge && Math.random() < evadeRate(dodge, this.spec.horizon, this.spec.kind === 'boss')) {
       h.inv = .35;
@@ -1647,6 +1658,7 @@ export class Engine {
     }
     let d = raw * keeperDamage(this.spec.bargain, this.spec.extendedDeal) * dmgMulH(this.spec.horizon) * (this.spec.challengeVersion === 2 && src !== 'junctionPulse' ? 1.3 : 1);
     const relic = this.stats.relic;
+    if (this.ability?.kind === 'charm' && attacker && (attacker.frostUntil ?? 0) > this.roomClock) d *= .85;
     const beforeGuard=d;
     const projectile = src === 'copper' || src === 'moth' || src === 'motherFan' || src === 'ribbon' || (src === 'echo' && (attacker?.type === 'moth' || attacker?.type === 'copper'));
     const contact = src === 'contact' || src === 'bossContact';
@@ -1678,7 +1690,6 @@ export class Engine {
     const protectedByShield = h.shield > 0 && Math.round(d * Math.max(.55,100/(100+this.stats.armor))) <= h.shield;
     const reduction = d > 0 && !(protectedByShield && this.ability.kind === 'ward') ? this.ability.defend() : 0;
     if (reduction === 100 && this.ability.kind === 'evade') { journal.hurt(src,attacker,origin??zone,beforeGuard,0,0,0,'dodge'); h.inv = .35; if (this.perks.has('dodgeMaster')) this.counterShot = .45; this.addFx(h.x,h.y-.8,this.counterShot === .45 ? 'Уворот · залп +45%' : 'Уворот','#8fe1cc'); return; }
-    if (reduction === 100 && this.ability.kind === 'ward') h.inv = Math.max(h.inv, .4);
     d = Math.round(d * Math.max(0.55, 100 / (100 + this.stats.armor)) * (1 - reduction / 100));
     if (this.gearRank('ss-armor') >= 0 && d > h.max * .10 && this.roomClock >= this.divineGuardUntil) {
       d = Math.round(d * .8); this.divineGuardUntil = this.roomClock + 5;
@@ -1725,7 +1736,7 @@ export class Engine {
       const counter = this.gearRank('counterattack_charm');
       if (h.hp > 0 && attacker.hp > 0 && counter >= 3 && this.roomClock < this.counterWindowUntil && Math.random() < (counter >= 10 ? .45 : .30)) this.damageEnemy(attacker, this.attackPower() * (counter >= 7 && isBoss(attacker.type) ? 2.2 : 1));
     }
-    if (h.hp <= 0 && this.ability?.revive()) { journal.event('revive','hero'); h.hp = Math.ceil(h.max * .30); h.inv = 2; }
+    if (h.hp <= 0 && this.ability?.revive()) { journal.event('revive','hero'); h.hp = Math.ceil(h.max * .30); h.inv = this.ability.reviveTime ?? 2; }
     if (h.hp <= 0 && !this.angelUsed && this.gearRank('angel_locket') >= 0) {
       this.angelUsed = true;
       const angel = this.gearRank('angel_locket');
@@ -2607,13 +2618,20 @@ export class Engine {
   }
   private addFx(x: number, y: number, text: string, color: string, targetId?: number) {
     if (targetId !== undefined) {
-      const previous = this.fx.find(f => f.targetId === targetId && f.t > .62);
+      const previous = this.fx.find(f => f.targetId === targetId && f.color === color && f.t > .62);
       if (previous) { previous.text = String(+previous.text + +text); return; }
     }
     if (this.fx.length >= 24) {
       const number = this.fx.findIndex(f => f.targetId !== undefined);
       if (number < 0 && targetId !== undefined) return;
       this.fx.splice(Math.max(0, number),1);
+    }
+    if (targetId !== undefined) {
+      // Разноцветные числа одной цели расходятся, но не меняют общий лимит эффектов.
+      let lane = 0;
+      for (const f of this.fx) if (f.targetId === targetId && f.t > .45) lane++;
+      x += [0, -.58, .58, 0][lane % 4];
+      y -= [0, .34, .34, .72][lane % 4];
     }
     const slip = text === 'Промах' ? -1 : text.startsWith('Уворот') ? 1 : 0;
     const duration = slip ? (text.length > 8 ? .95 : .68) : targetId === undefined ? 1.15 : .8;
