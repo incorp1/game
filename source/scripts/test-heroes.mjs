@@ -986,7 +986,7 @@ test('Отбрасывание: вес, ближний режим, заряд, �
     return mob.x - 5;
   }
   const heavy = push('scythe');
-  assert.ok(heavy > .5 && heavy < .55);
+  assert.ok(Math.abs(heavy - .338) < 1e-8);
   assert.ok(push('crossbow') > 0 && push('crossbow') < push('crossbow',{chargedShot:true}));
   assert.ok(push('crossbow',{chargedShot:true}) < heavy);
   for (const w of ['sword','demon']) {

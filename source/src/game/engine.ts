@@ -1954,7 +1954,7 @@ export class Engine {
     const speed = Math.hypot(a.vx, a.vy);
     if (!speed) return;
     const weight = e.type === 'watcher' ? 1.4 : e.type === 'root' ? 1.25 : e.type === 'moth' ? .9 : 1;
-    const distance = force * (e.elite ? .45 : 1) / weight;
+    const distance = force * .65 * (e.elite ? .45 : 1) / weight;
     // Сдвоенный выстрел и повторный залп не складываются. Более сильное
     // попадание добавляет только разницу, даже если пришло вторым.
     const active = this.roomClock < (e.impactUntil ?? 0);
