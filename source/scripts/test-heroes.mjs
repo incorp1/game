@@ -971,6 +971,38 @@ test('Боевая роль и улучшение уровня влияют на
 });
 
 const enemy = (type = 'watcher', x = 2, y = 6) => ({ type, x, y, r: 0.5, st: 'pos', cd: 0, t: 0, attacks: 0, fx: 1, fy: 0 });
+test('Отбрасывание: вес, ближний режим, заряд, стены и устойчивость к повторам', () => {
+  function push(weapon, options = {}) {
+    const eng = combatFixture();
+    eng.stats.weapon = weapon;
+    const mob = { ...enemy(options.type ?? 'salt', 5, 6), r: .36, elite: options.elite };
+    if (options.wall) eng.pillars = [{x:5.5,y:5,w:.1,h:2}];
+    const shot = {vx:14, vy:0, ...options};
+    eng.pushOnHit(mob, shot);
+    if (options.repeat) eng.pushOnHit(mob, shot);
+    const fps = options.fps ?? 60;
+    for (let i=0; i<fps; i++) eng.stepImpulse(mob, 1/fps);
+    assert.equal(mob.impulse, undefined);
+    return mob.x - 5;
+  }
+  const heavy = push('scythe');
+  assert.ok(heavy > .5 && heavy < .55);
+  assert.ok(push('crossbow') > 0 && push('crossbow') < push('crossbow',{chargedShot:true}));
+  assert.ok(push('crossbow',{chargedShot:true}) < heavy);
+  for (const w of ['sword','demon']) {
+    assert.equal(push(w), 0);
+    assert.ok(push(w,{melee:true}) > 0);
+  }
+  assert.ok(push('sword',{melee:true,twoHand:true}) > push('sword',{melee:true}));
+  for (const type of ['mother','bull','bell']) assert.equal(push('scythe',{type}),0);
+  assert.equal(push('bow'),0);
+  assert.ok(push('scythe',{elite:true}) > 0 && push('scythe',{elite:true}) < heavy/2);
+  assert.ok(push('scythe',{type:'watcher'}) < heavy);
+  assert.ok(push('scythe',{wall:true}) <= .141);
+  assert.equal(push('scythe',{repeat:true}),heavy);
+  assert.ok(Math.abs(push('scythe',{fps:30}) - heavy) < 1e-8);
+});
+
 function arena(e, x, y, pillars = []) {
   const hits = [];
   const eng = Object.assign(Object.create(Engine.prototype), {

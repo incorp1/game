@@ -126,6 +126,8 @@ interface Maneuver {
   wait: number; fired: number; angle: number;
 }
 interface Enemy extends RenderPosition {
+  impulse?: { dx: number; dy: number; left: number; strength: number };
+  impactUntil?: number;
   maneuver?: Maneuver;
   lastTrick?: Trick;
   nextRoll?: number;
@@ -1302,6 +1304,7 @@ export class Engine {
       this.burst(e.x,e.y,'#ffbc59',5);
     }
     this.damageEnemy(e, dmg, a.crit,undefined,this.stats.weapon,a);
+    if (e.hp > 0 && dmg > 0) this.pushOnHit(e, a);
     if (a.ricochet && a.origin && a.origin.hp > 0 && this.perks.has('boltArrow') &&
         this.los(e.x,e.y,a.origin.x,a.origin.y) && this.comboReady('storm',1.5)) {
       this.zap(e,a.origin,this.attackPower() * .35,'#75ecff');
@@ -1942,6 +1945,45 @@ export class Engine {
     e.fx=Math.cos(angle); e.fy=Math.sin(angle);
   }
 
+  private pushOnHit(e: Enemy, a: Arrow) {
+    const w = this.stats.weapon;
+    const force = w === 'scythe' ? .52 : w === 'crossbow' ? (a.chargedShot ? .34 : .23)
+      : a.melee && w === 'sword' ? (a.twoHand ? .48 : .36)
+      : a.melee && w === 'demon' ? .32 : 0;
+    if (!force || a.elementalOnly || isBoss(e.type) || e.st === 'spawn') return;
+    const speed = Math.hypot(a.vx, a.vy);
+    if (!speed) return;
+    const weight = e.type === 'watcher' ? 1.4 : e.type === 'root' ? 1.25 : e.type === 'moth' ? .9 : 1;
+    const distance = force * (e.elite ? .45 : 1) / weight;
+    // Сдвоенный выстрел и повторный залп не складываются. Более сильное
+    // попадание добавляет только разницу, даже если пришло вторым.
+    const active = this.roomClock < (e.impactUntil ?? 0);
+    const previous = active ? e.impulse?.strength ?? Infinity : 0;
+    if (previous >= distance) return;
+    const move = distance - previous;
+    const old = e.impulse;
+    const remaining = old ? (old.left / .14) ** 2 : 0;
+    e.impulse = {
+      dx: (old?.dx ?? 0) * remaining + move * a.vx / speed,
+      dy: (old?.dy ?? 0) * remaining + move * a.vy / speed,
+      strength: distance, left: .14,
+    };
+    e.impactUntil = this.roomClock + .22;
+    e.nav = undefined;
+  }
+
+  private stepImpulse(e: Enemy, dt: number) {
+    const impulse = e.impulse;
+    if (!impulse) return;
+    const next = Math.max(0, impulse.left - dt);
+    // Интеграл линейно убывающей скорости одинаков при разных частотах кадров.
+    const fraction = (impulse.left ** 2 - next ** 2) / (.14 ** 2);
+    this.moveCircle(e, impulse.dx * fraction, impulse.dy * fraction, e.r,
+      [{ x: this.hero.x, y: this.hero.y, r: HERO_RADIUS }]);
+    impulse.left = next;
+    if (!next) { e.impulse = undefined; e.nav = undefined; }
+  }
+
   private updateEnemies(dt: number) {
     if (this.inkTrail?.length) retain(this.inkTrail, p => p.until > this.roomClock);
     if (this.pillars.some(p => p.expires && p.expires <= this.roomClock)) {
@@ -1951,6 +1993,7 @@ export class Engine {
     const enemies = this.enemies;
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
+      if (e.impulse) this.stepImpulse(e, dt);
       if (e.dotT > 0) { e.dotT -= dt; this.damageEnemyQuiet(e, (e.dot / 3) * dt); if (e.hp <= 0) continue; }
       if (e.burns?.length) {
         retain(e.burns, (dot) => {
