@@ -57,6 +57,12 @@ export function inMeleeArea(dx: number, dy: number, angle: number, reach: number
     dx * Math.cos(angle) + dy * Math.sin(angle) >= distance * Math.cos(half) - 1e-8;
 }
 
+export const braceletUpgrades: [number, string][] = [
+  [7, 'Неуязвимость длится 2,5 с и даёт +30 п. п. силы крита.'],
+  [13, 'Во время неуязвимости бонус силы крита растёт до +55 п. п.'],
+  [14, 'Во время неуязвимости темп стрельбы +21%.'],
+];
+
 export function returnRatio(rank: number) {
   return rank >= 9 ? .88 : rank >= 3 ? .78 : .67;
 }

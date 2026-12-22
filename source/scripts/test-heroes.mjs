@@ -206,7 +206,7 @@ test('Карточка оружия: порядок редкостей, эффе
   assert.deepEqual(rows.slice(3, 6).map(({ q, status }) => [game.Q_NAMES[q], status]), [
     ['Эпическое', 'current'], ['Идеальное эпическое', 'next'], ['Легендарное', 'locked'],
   ]);
-  assert.deepEqual(rows[2].effects, ['Второе случайное свойство для этого слота.', 'Заряженная стрела пробивает цель.']);
+  assert.deepEqual(rows[2].effects, ['Заряженная стрела пробивает цель.']);
   assert.ok(!rows[3].effects.some(x => /Случайный условный/.test(x)));
   assert.match(rows.at(-1).effects[0], /Шанс крита растёт с расстоянием/);
   const max = game.itemRarityChecklist({ ...item, q: 15 });
@@ -238,7 +238,7 @@ test('У кольца сокола ускорение не масштабиру�
 test('Карточка брони и старого именного трофея показывает правильную лестницу', () => {
   const armor = game.itemRarityChecklist({ base: 'golden_chestplate', q: 2 });
   assert.deepEqual(armor.map(({ q }) => q), weapons.WEAPON_TIERS);
-  assert.match(armor[1].effects[0], /случайное свойство/);
+  assert.deepEqual(armor[1].effects, []);
   assert.equal(armor[3].status, 'next');
   assert.ok(armor[3].effects.some((text) => text.includes('поджигает')));
   assert.ok(armor.find(({ q }) => q === 11).effects.some((text) => text.includes('здоровья')));
@@ -641,6 +641,36 @@ function combatFixture() {
     addFx(){},attackImpact(){},los:()=>true,
   });
 }
+
+test('Время этажа не обрезается на трёх минутах', () => {
+  assert.equal(game.floorTime(7.1), '00:07');
+  assert.equal(game.floorTime(59.8), '01:00');
+  assert.equal(game.floorTime(308), '05:08');
+});
+
+test('Браслет сохраняется за щитом, блокирует опасный удар только раз и спасает от смертельного', () => {
+  for (const [q, duration] of [[0,1.5],[8,2.5],[15,2.5]]) {
+    const e = combatFixture();
+    e.stats.gearRanks = {invincible_bracelet:q};
+    e.roomClock = 22;
+    e.braceletUntil = 0;
+    e.hero.shield = 80;
+    e.hurt(80, 'contact');
+    assert.equal(e.braceletUntil, 0);
+    e.hurt(10, 'contact');
+    assert.equal(e.hero.hp, 110);
+    e.hero.inv = 0;
+    e.hurt(q === 0 ? 50 : 150, 'contact');
+    assert.equal(e.hero.hp, 110);
+    assert.equal(e.hero.inv, duration);
+    assert.equal(e.braceletUntil, 22 + duration);
+    e.hurt(150, 'contact');
+    assert.equal(e.hero.hp, 110);
+    e.roomClock = 30; e.hero.inv = 0;
+    e.hurt(60, 'contact');
+    assert.equal(e.hero.hp, 50);
+  }
+});
 
 test('Одна волна списывает урон ровно один раз, даже при полном поглощении', () => {
   for (const src of ['bullStomp','chime']) for (const shield of [0,22,30,50]) {

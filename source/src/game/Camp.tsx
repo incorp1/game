@@ -1,3 +1,4 @@
+import { braceletUpgrades } from './weapons';
 import JournalPanel from './JournalPanel';
 import {write} from './history';
 import {snapshot} from './ledger';
@@ -447,7 +448,7 @@ function ActiveBonuses({it}: {it: Item}) {
   const b = baseOf(it.base);
   const rows: {q:number; text:string}[] = [];
   const add = (q:number, text:string) => {
-    if (!rows.some(row => row.text === text)) rows.push({q,text});
+    if (!rows.some(row => row.q === q && row.text === text)) rows.push({q,text});
   };
   if (b.armor) add(0, 'Броня +' + b.armor);
   if (b.hp) add(0, 'Здоровье +' + b.hp);
@@ -456,11 +457,15 @@ function ActiveBonuses({it}: {it: Item}) {
     const tier = trait.startsWith('С эпического:') ? 3 : 0;
     if (weaponRank(it.q) >= tier && trait !== b.desc) add(tier,trait.replace(/^С эпического: */,''));
   }
+  if (it.base === 'invincible_bracelet') for (const [rank, text] of braceletUpgrades) {
+    if (rank <= weaponRank(it.q)) add(WEAPON_TIERS[rank], text);
+  }
   if (weaponOf(it.base)) for (const [rank,text] of weaponEffects(it.base as WeaponId,it.q)) {
     if(text !== b.desc) add(WEAPON_TIERS[rank],text);
   }
   it.props.forEach((k,i)=>add(i ? 2 : 1, PROPS[k]));
   const tiers = Array.from(new Set(rows.map(row => row.q))).sort((a,b)=>weaponRank(a)-weaponRank(b));
+  if (!tiers.length) return null;
   return <div className="stat-stack">{tiers.map(q=><div className="stat-tier" key={q} style={gemStyle(q)}>
     <b>{q === 0 ? 'База' : Q_NAMES[q]}</b>
     <ul>{rows.filter(row=>row.q===q).map(({text})=><li key={text}><StatText text={text}/></li>)}</ul>
@@ -474,10 +479,8 @@ function GearCardBody({ it, p, act }: { it: Item; p: Profile; act: Act }) {
   const weapon = weaponOf(it.base);
   const SlotIcon = { weapon: Swords, armor: Shield, bracelet: Zap, ring: Sparkles, amulet: RelicGem }[b.slot];
   const inscription = it.named ? NAMED_FX[it.named] : undefined;
-  const next = nextItemQuality(it);
   const [showPath,setShowPath] = useState(false);
-  const tiers = itemRarityChecklist(it);
-  const upcoming = tiers.find(t => t.status === 'next');
+  const tiers = itemRarityChecklist(it).filter(tier => tier.effects.length > 0);
   return <>
     <div className="gear-detail-hero">
       <div className="gear-detail-icon">
@@ -485,7 +488,7 @@ function GearCardBody({ it, p, act }: { it: Item; p: Profile; act: Act }) {
         {[0, 1].map((wing) => <svg key={wing} className="gear-detail-wing" viewBox="0 0 28 22" aria-hidden="true"><path className="gear-rarity-fold" strokeWidth="1.5" d="M27 5Q18 7 3 2l6 7-6 1 9 5-3 2q8 5 18 2z"/><path fill="none" stroke="var(--gear-rarity)" d="m8 5 17 5m-14 3 14 3"/></svg>)}
         <span className="gear-detail-seal"><SlotIcon size={13} aria-hidden="true" /></span>
       </div>
-      <div><p className="gear-detail-meta">{SLOT_NAMES[b.slot]}{isEquipped(p, it.id) && <small>Надето</small>}</p><p className="gear-detail-desc">{b.desc}</p></div>
+      <div><p className="gear-detail-meta">{SLOT_NAMES[b.slot]}{isEquipped(p, it.id) && <small>Надето</small>}</p>{(weapon || SIGNATURES[it.base]) && <p className="gear-detail-desc">{b.desc}</p>}</div>
     </div>
     {SIGNATURES[it.base] && <div className="field-tip"><Effect text={SIGNATURES[it.base]}/></div>}
     <div className="item-switch" role="group" aria-label="Сведения о предмете">
@@ -493,15 +496,14 @@ function GearCardBody({ it, p, act }: { it: Item; p: Profile; act: Act }) {
       <button aria-pressed={showPath} onClick={()=>setShowPath(true)}>Все редкости</button>
     </div>
     {showPath ? <ol className="stat-stack">{tiers.map(({q,effects,status})=><li key={q} className="stat-tier" style={gemStyle(q)} aria-current={status==='current'?'step':undefined}>
-      <b>{Q_NAMES[q]}<small>{status==='current'?'Сейчас':status==='next'?'Далее':status==='open'?'Открыто':'Закрыто'}</small></b>
-      <ul>{effects.map(text=><li key={text}><StatText text={text === 'Нет новых гарантированных эффектов.' ? 'Без нового эффекта' : text}/></li>)}</ul>
+      <b>{Q_NAMES[q]}{status==='current' && <small>Сейчас</small>}</b>
+      <ul>{effects.map(text=><li key={text}><StatText text={text}/></li>)}</ul>
     </li>)}</ol> : <>
       {weapon && <div className="weapon-metrics"><span>Урон <b>×{weapon.atk.toLocaleString('ru-RU')}</b></span><span>Темп <b>×{weapon.rate.toLocaleString('ru-RU')}</b></span></div>}
       <ActiveBonuses it={it}/>
       {(it.alt ? inscription : inscription?.slice(0,1))?.map(([,name,desc],i)=><div key={name} className="inscription-line"><strong>{name}</strong> · {desc}
         {it.alt && <button className="gear-inscription" aria-pressed={(it.ins??0)===i} onClick={()=>act(()=>setInscription(p,it.id,i),'')}>{(it.ins??0)===i?'Активна':'Выбрать'}</button>}
       </div>)}
-      {upcoming && next !== undefined && <More title={`Далее · ${Q_NAMES[next]}`}><div className="stat-tier next-tier" style={gemStyle(next)}><ul>{upcoming.effects.map(text=><li key={text}><StatText text={text === 'Нет новых гарантированных эффектов.' ? 'Без нового эффекта' : text}/></li>)}</ul></div></More>}
       <GearMastery p={p} item={it} act={act} />
     </>}
   </>;

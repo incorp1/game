@@ -367,6 +367,7 @@ export class Engine {
   angelUsed = false;
   get heroRevived() { return this.ability.revived; }
   set heroRevived(value: boolean) { this.ability.revived = value; }
+  private braceletUntil = 0;
   private nextElementAt = 0;
   private rescueUsed = false;
   private divineGuardUntil = 0;
@@ -592,7 +593,7 @@ export class Engine {
     if (this.perks.has('ward')) this.giveShield(16, 8, 'ward');
     this.acc = 0; this.hudT = 0; this.snapshotPositions();
     this.nextElementAt = 0; this.phantomUntil = 0; this.rescueUsed = false; this.divineGuardUntil = 0;
-    if (this.gearRank('invincible_bracelet') >= 0) this.hero.inv = Math.max(this.hero.inv, this.gearRank('invincible_bracelet') >= 7 ? 3.5 : 1.5);
+    this.braceletUntil = 0;
     if (this.gearRank('shield_bracelet') >= 0) this.giveShield(Math.max(10, this.hero.max * .08) * (this.gearRank('shield_bracelet') >= 5 ? 1.25 : 1), this.gearRank('shield_bracelet') >= 7 ? 4 : 2.5);
     this.closeTarget = null;
     this.spawnWave();
@@ -860,7 +861,7 @@ export class Engine {
     if (h.still >= (this.stats.weapon === 'staff' ? (this.stats.weaponRank ?? 0) >= 13 ? .036 : (this.stats.weaponRank ?? 0) >= 7 ? .06 : .12 : .12) && h.cd <= 0 && target) {
       this.fire(target); this.aimReady = true;
       if (this.walkedOnce && this.onFirstStopShot) { this.onFirstStopShot(); this.onFirstStopShot = undefined; }
-      if (this.sound) sfx('shot'); h.cd = this.stats.period / (this.resonance === 'utility' ? 1.2 : 1) / (this.ability.rate?.(h.hp/h.max) ?? 1) / (this.gearRank('invincible_bracelet') >= 14 && this.roomClock < 3.5 ? 1.21 : 1) * (this.gearRank('quickshot_bracelet') >= 0 && this.roomClock < (this.gearRank('quickshot_bracelet') >= 7 ? 3.5 : 1.5) ? .8 : 1) * (this.perks.has('string') ? 0.88 : 1) / ((this.perks.has('quick') ? 1.03 : 1) * this.weaponRate());
+      if (this.sound) sfx('shot'); h.cd = this.stats.period / (this.resonance === 'utility' ? 1.2 : 1) / (this.ability.rate?.(h.hp/h.max) ?? 1) / (this.roomClock < this.braceletUntil && this.gearRank('invincible_bracelet') >= 14 ? 1.21 : 1) * (this.gearRank('quickshot_bracelet') >= 0 && this.roomClock < (this.gearRank('quickshot_bracelet') >= 7 ? 3.5 : 1.5) ? .8 : 1) * (this.perks.has('string') ? 0.88 : 1) / ((this.perks.has('quick') ? 1.03 : 1) * this.weaponRate());
     }
 
     if (this.repeats?.length) retain(this.repeats, (shot) => {
@@ -1019,7 +1020,7 @@ export class Engine {
       : w === 'sword' && melee ? (twoHand ? 1.95 : 1.80) / 1.5 : melee ? (secondPunch ? 2.30 : 1.85) / (w === 's-0-0' ? 1.75 : 1.5)
       : w === 'scythe' && r >= 7 ? 1 + Math.max(0, 1 - distance / 5) * (r >= 13 ? .27 : .18) : 1;
     const invincible = this.gearRank('invincible_bracelet');
-    const critPower = st.critPower + Math.min(r >= 9 ? .50 : .44, stormHits * .02) + run.critPower + (invincible >= 7 && this.roomClock < 3.5 ? invincible >= 14 ? .55 : .30 : 0) + (w === 'demon' && r >= 4 ? a.painCrit : 0);
+    const critPower = st.critPower + Math.min(r >= 9 ? .50 : .44, stormHits * .02) + run.critPower + (invincible >= 7 && this.roomClock < this.braceletUntil ? invincible >= 13 ? .55 : .30 : 0) + (w === 'demon' && r >= 4 ? a.painCrit : 0);
     const distanceRun = this.stopDistance || h.run;
     const bowStep = w === 'bow' && distanceRun >= 1.6 && h.still < .22;
     this.releaseT = 0.10;
@@ -1683,6 +1684,19 @@ export class Engine {
     if (reduction) this.addFx(h.x + 0.25, h.y - 1.2, '⬡', HEROES[this.ability.build.id].color);
     const mitigated=d;
     if (d > 0 && h.shield > 0) { const ab = Math.min(h.shield, d); this.updateShields(0, ab); d -= ab; this.addFx(h.x - 0.24, h.y - 0.95, `◇${ab}`, '#a8d7fb'); if (this.sound) sfx(h.shield ? 'block' : 'break'); }
+    // Сначала работают уворот, защита героя и щиты. Положительная отметка
+    // остаётся после окончания эффекта, пока не начнётся новая комната.
+    if (d > 0 && !this.braceletUntil && h.hp - d <= h.max * .5) {
+      const bracelet = this.gearRank('invincible_bracelet');
+      if (bracelet >= 0) {
+        h.inv = bracelet >= 7 ? 2.5 : 1.5;
+        this.braceletUntil = this.roomClock + h.inv;
+        journal.hurt(src, attacker, origin ?? zone, beforeGuard, mitigated, 0, mitigated - d, 'block');
+        this.addFx(h.x, h.y - .9, 'Неуязвимость', '#ffe298');
+        if (this.sound) sfx('block');
+        return;
+      }
+    }
     if (d > 0) this.lostHealth = true;
     journal.hurt(src,attacker,origin??zone,beforeGuard,mitigated,Math.min(h.hp,d),mitigated-d,reduction===100?'block':''); h.hp -= d;
     if (d > 0 && h.hp > 0 && h.hp <= h.max * .25 && !this.rescueUsed && this.gearRank('s-0-4') >= 0) {

@@ -3,7 +3,7 @@ import {reason,snapshot} from './ledger';
 import {log} from './telemetry';
 import { ASCENDED_BY_ID, ASCENDED_DROPS, ASCENDED_GEAR, EQUIPMENT_CHEST_PRICE, EQUIPMENT_GUARANTEE, FORGE_ESSENCE, S_REDEEM_COST, NORMAL_CHEST_ODDS, STONE_CHANCE } from './ascended';
 import { ARCHERO_GEAR, GEAR_SLOTS, gearEffectText, type GearSlot, type GearBonus, type GearEffect } from './gear-catalog';
-import { WEAPONS, WEAPON_TIERS, weaponEffects, weaponOf, weaponPower, weaponRank, weaponTempo, type WeaponId } from './weapons';
+import { braceletUpgrades, WEAPONS, WEAPON_TIERS, weaponEffects, weaponOf, weaponPower, weaponRank, weaponTempo, type WeaponId } from './weapons';
 import { awardHeroMastery, addChestShards, chestMisses, chestReward, HERO_CHEST_PRICE, heroBuild, HEROES, heroBase, collectionCrit, migrateHeroes, STARTER, type HeroArchive, type HeroBuild, type HeroId, type HeroProgress } from './heroes';
 
 // Модель профиля, предметов, экономики и добычи по кодексу «Колодец погасших маяков» (ред. 1.0).
@@ -435,6 +435,11 @@ export function nextItemQuality(item: Item): number | undefined {
 }
 export function itemQualityRank(item: Item) { return !item.named ? weaponRank(item.q) : item.q; }
 
+export function floorTime(seconds: number) {
+  const whole = Number.isFinite(seconds) ? Math.max(0, Math.round(seconds)) : 0;
+  return `${String(Math.floor(whole / 60)).padStart(2, '0')}:${String(whole % 60).padStart(2, '0')}`;
+}
+
 /** Справочник ступеней: не меняет предмет и не разыгрывает случайные свойства. */
 export function itemRarityChecklist(item: Item) {
   const weapon = weaponOf(item.base);
@@ -446,9 +451,7 @@ export function itemRarityChecklist(item: Item) {
   const weaponLines = weapon ? weaponEffects(item.base as WeaponId, tiers[tiers.length - 1]) : [];
   return tiers.map((q, index) => {
     const effects: string[] = [];
-    if (q === 0) effects.push(weapon?.trait ?? 'Базовые свойства предмета.');
-    if (q === 1) effects.push('Одно случайное свойство для этого слота.');
-    if (q === 2) effects.push('Второе случайное свойство для этого слота.');
+    if (q === 0 && weapon) effects.push(weapon.trait);
     const base = baseOf(item.base);
     if (base?.effects) effects.push(...base.effects.filter(([tier]) => weaponRank(tier) === weaponRank(q) && (extended || q !== 5)).map(gearEffectText));
     for (const trait of base?.traits ?? []) if (q === (trait.startsWith('С эпического:') ? 3 : 0)) effects.push(trait);
@@ -457,9 +460,9 @@ export function itemRarityChecklist(item: Item) {
       const rank = weaponRank(q);
       effects.push(...weaponLines.filter(([r]) => r > previous && r <= rank).map(([, text]) => text));
     }
+    if (item.base === 'invincible_bracelet') effects.push(...braceletUpgrades.filter(([rank]) => rank === weaponRank(q)).map(([, text]) => text));
     const inscription = q === 5 && item.named ? NAMED_FX[item.named]?.[1] : undefined;
     if (inscription) effects.push(`Вторая надпись «${inscription[1]}»: ${inscription[2]}`);
-    if (!effects.length) effects.push('Нет новых гарантированных эффектов.');
     const status = q === item.q ? 'current' : q === next ? 'next' : (extended ? weaponRank(q) : index) < current ? 'open' : 'locked';
     return { q, effects, status } as const;
   });
@@ -1243,6 +1246,7 @@ export function previewFusion(p: Profile, item: Item) {
     effects.push(...weaponEffects(item.base as WeaponId, next).filter(([r]) => r > rank).map(([, text]) => text));
   }
   const base = baseOf(item.base);
+  if (item.base === 'invincible_bracelet') effects.push(...braceletUpgrades.filter(([r]) => r > weaponRank(item.q) && r <= weaponRank(next)).map(([, text]) => text));
   effects.push(...(base.effects ?? []).filter(([tier]) => weaponRank(tier) > weaponRank(item.q) && weaponRank(tier) <= weaponRank(next)).map(gearEffectText));
   if (item.q < 3 && next >= 3) effects.push(...(base.traits ?? []).filter((trait) => trait.startsWith('С эпического:')));
   const inscription = next === 5 && item.named && !item.alt ? NAMED_FX[item.named]?.[1] : undefined;

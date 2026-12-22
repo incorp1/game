@@ -1,3 +1,4 @@
+import { floorTime } from './model';
 import * as journal from './telemetry';
 import {snapshot,reason} from './ledger';
 import { Values, More } from './QuickInfo';
@@ -33,7 +34,7 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
   const cv = useRef<HTMLCanvasElement>(null);
   const eng = useRef<Engine | null>(null);
   const [node, setNode] = useState(training ? 9 : resume?.node ?? 1);
-  const combatSeconds = useRef(Math.min(180, Math.max(0, resume?.combatSeconds ?? 0)));
+  const combatSeconds = useRef(Number.isFinite(resume?.combatSeconds) ? Math.max(0, resume?.combatSeconds ?? 0) : 0);
   const [battleStats] = useState(() => (!training && resume?.battleStats) || heroStats(profile, resume && !training ? readHeroBuild(resume.hero) : heroBuild(profile, profile.activeHero)));
   const [hud, setHud] = useState<Hud>({ hp: 1, max: 1, shield: 0, potionRegen: false, alive: 0 });
   const [ov, setOv] = useState<Overlay>({ k: 'none' });
@@ -161,7 +162,7 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
         const n = nodeRef.current;
         journal.log('clear',{kills,seconds,hp:e.hero.hp});
         if (training) { journal.end('win'); setOv({ k: 'end', win: true }); return; }
-        combatSeconds.current = Math.min(180, combatSeconds.current + seconds);
+        combatSeconds.current += seconds;
         if (p.run) p.run.combatSeconds = combatSeconds.current;
         const encounter = roll.current!;
         if (e.veinTaken) encounter.r.coins += 15;
@@ -451,7 +452,7 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
             {ov.k === 'end' && ov.win && !training && <section aria-labelledby="battle-result-title">
               <header className="battle-result-heading">
                 <Trophy size={22} aria-hidden="true" />
-                <div><h2 id="battle-result-title" className="font-display">Этаж {horizon} пройден</h2><p>{routeName(route)}</p></div>
+                <div><h2 id="battle-result-title" className="font-display">Этаж {horizon} пройден</h2><p>{routeName(route)} · Время боя <strong className="tabular-nums">{floorTime(combatSeconds.current)}</strong></p></div>
               </header>
               {(openedFloor || openedRoute) && <p className="battle-result-unlock">{[openedFloor && `Открыт этаж ${p.maxHorizon}`, openedRoute && `Открыт режим «${routeName(openedRoute)}»`].filter(Boolean).join(' · ')}</p>}
               {total.beacon && <p className="battle-result-unlock">{total.beacon}</p>}
