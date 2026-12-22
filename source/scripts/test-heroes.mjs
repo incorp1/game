@@ -231,7 +231,7 @@ test('У кольца сокола ускорение не масштабиру�
   p.items.push({id:'falcon',base:'falcon_ring',q:13,props:[]});
   p.equip.ring = 'falcon';
   const stats = game.heroStats(p);
-  assert.equal(stats.gear.rate, .1);
+  assert.equal(stats.gear.rate, .08);
   assert.ok(Math.abs(stats.gear.air - .15) < 1e-8);
 });
 
@@ -1657,11 +1657,30 @@ test('Эпический моб метит остановку, а босс фи�
 });
 
 
-test('Оружейный каталог: восемь баз, исходные множители и достижимый Хаос', () => {
+test('Все предметы: характеристики конечны, улучшения не снижают расчётную силу', () => {
+  for (const base of game.BASES) {
+    const p = newProfile();
+    const item = {id: 'check', base: base.id, props: [], q: 0};
+    p.items.push(item);
+    p.equip[base.slot] = item.id;
+    let previous = 0;
+    const start = base.id.startsWith('ss-') ? 7 : base.id.startsWith('s-') ? 3 : 0;
+    for (const q of weapons.WEAPON_TIERS.slice(start)) {
+      item.q = q;
+      const stats = game.heroStats(p);
+      const score = gearScore(p);
+      assert.ok([stats.maxHp,stats.dmg,stats.period,score].every(v => Number.isFinite(v) && v > 0), base.id);
+      assert.ok(score >= previous, `${base.id} q=${q}: ${previous} → ${score}`);
+      previous = score;
+    }
+  }
+});
+
+test('Оружейный каталог: девять баз, исходные множители и достижимый Хаос', () => {
   const { WEAPONS, WEAPON_TIERS, weaponPower } = weapons;
   const ordinary = Object.keys(WEAPONS).filter((id) => !/^(s|ss)-/.test(id));
-  assert.equal(Object.keys(WEAPONS).length, 12);
-  assert.equal(ordinary.length, 8);
+  assert.equal(Object.keys(WEAPONS).length, 13);
+  assert.equal(ordinary.length, 9);
   for (const id of ['s-0-0', 's-1-0', 's-2-0']) {
     assert.equal(weaponPower(id, 3), 1);
     assert.equal(weaponPower(id, 9), 1.1);
@@ -1671,8 +1690,8 @@ test('Оружейный каталог: восемь баз, исходные �
   assert.equal(weaponPower('ss-weapon', 8), 1.15);
   assert.equal(weaponPower('ss-weapon', 10), 1.30);
   assert.equal(weaponPower('ss-weapon', 12), 1.30 * 1.12);
-  assert.deepEqual(ordinary.map((id) => WEAPONS[id].atk), [1, 1.45, .8, 1, 1.2, 1.45, 1.5, 1.5]);
-  assert.deepEqual(ordinary.map((id) => WEAPONS[id].rate), [1, .75, 1.5, 1.15, .95, .85, .67, .75]);
+  assert.deepEqual(ordinary.map((id) => WEAPONS[id].atk), [1, 1.55, .8, 1, 1.2, 1.45, 1.5, 1.5, .8]);
+  assert.deepEqual(ordinary.map((id) => WEAPONS[id].rate), [1.10, .70, 1.5, 1.15, .95, .81, .70, .72, .91]);
   for (const id of ordinary) {
     const p = newProfile();
     assert.equal(game.baseOf(id).period, .75 / WEAPONS[id].rate);
@@ -1718,6 +1737,21 @@ test('Оружейный каталог: восемь баз, исходные �
   }
   assert.equal(game.nextItemQuality({ base: 'golden_chestplate', q: 3 }), 6);
   assert.equal(game.nextItemQuality({ base: 'bow', named: 'trophy', q: 4 }), 5);
+});
+
+test('Бумеранг: два прохода, одна цель не срабатывает дважды на проходе', () => {
+  for (const rank of [0, 3, 5, 7, 9, 13, 14]) {
+    const e = combatFixture(), hits = [];
+    Object.assign(e.stats, { weapon: 'boomerang', weaponRank: rank, range: 6, arrowSpeed: 15 });
+    e.enemies = [arrowTarget(1, 5, 6), arrowTarget(2, 7, 6)];
+    e.arrows = [{ x: 3.1, y: 6, vx: 15, vy: 0, dist: 0, dmg: 80, ranged: 0, pierce: 0, hit: new Set() }];
+    e.hitEnemy = (enemy, arrow) => hits.push([enemy.id, arrow.dmg, arrow.ranged]);
+    for (let i = 0; i < 100; i++) e.updateArrows(1 / 60);
+    assert.deepEqual(hits.map(h => h[0]), [1, 2, 2, 1]);
+    assert.equal(e.arrows.length, 0);
+    assert.equal(hits[2][2], 1);
+    if (!rank) assert.ok(Math.abs(hits[2][1] - 53.6) < .001);
+  }
 });
 
 test('Сила бури: накопление и предел урона при чередовании движения и выстрелов', () => {
@@ -2006,7 +2040,7 @@ test('Поздние этажи усиливают рядовых врагов �
 
 // Без основного попадания жилет не атакует, даже если цель рядом.
 for (const [base, epic, mythic, cooldown, splash] of [
-  ['golden_chestplate', 18, 18, 1.5, 2], ['void_robe', 18, 24, 2, 0], ['shadow_robe', 26, 36, 3, 1],
+  ['golden_chestplate', 24, 24, 1.5, 2], ['void_robe', 30, 40, 2, 2], ['shadow_robe', 54, 72, 3, 1],
 ]) {
   test(base + ': только попадание, порог, радиус, предел целей и откат', () => {
     for (const [q, amount] of [[2, 0], [3, epic], [9, epic], [10, mythic]]) {
@@ -2030,7 +2064,7 @@ for (const [base, epic, mythic, cooldown, splash] of [
     }
   });
 }
-for (const [rank, expected] of [[2, 0], [3, 25], [9, 25], [10, 35]]) {
+for (const [rank, expected] of [[2, 0], [3, 44], [9, 44], [10, 60]]) {
   const target = { x: 1, y: 0, hp: 500 };
   let damage = 0;
   const eng = Object.assign(Object.create(Engine.prototype), {

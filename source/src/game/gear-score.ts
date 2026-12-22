@@ -1,6 +1,7 @@
 import { HEROES, heroAbilityCadence, heroAbilityScales, heroAbilityStrength, heroBuild, usesCadence } from './heroes';
 import { EQUIP_SLOTS, baseOf, dodgeValue, findItem, guardValue, heroStats, itemQualityRank, slotKind, type Profile } from './model';
 import { relicFraction, type RelicBonuses } from './relics';
+import { returnRatio } from './weapons';
 import type { GearBonus } from './gear-catalog';
 
 // Приближённая доля времени, когда работают эффекты без постоянной характеристики.
@@ -51,7 +52,10 @@ export function gearScore(p: Profile, st = heroStats(p)) {
     .60 * (1 - (1 - st.crit) ** 12) * r('afterCrit');
   const elements = .02 * t.rune + r('skill') + Math.min(.6, g('magic') +
     (g('frostArrow') + g('ember') + g('boltArrow') + g('poisonArrow') + g('darkArrow') + g('holyArrow')) / 6);
-  const damage = st.dmg / st.period * st.accuracy * (1 + st.crit * (st.critPower - 1)) *
+  // При движении часть обратных проходов не задевает исходную цель.
+  const rank = st.weaponRank ?? 0;
+  const flight = st.weapon === 'boomerang' ? (1 + .65 * returnRatio(rank)) * (rank >= 5 ? 1.04 : 1) * (rank >= 13 ? 1.10 : rank >= 7 ? 1.06 : 1) : 1;
+  const damage = flight * st.dmg / st.period * st.accuracy * (1 + st.crit * (st.critPower - 1)) *
     (1 + Math.min(.16, target(r) + .20 * r('first'))) * (1 + conditional) *
     (1 + Math.min(.30, target(g) + .30 * g('human'))) * (1 + .20 * g('fullHealth') + .25 * g('closeHit')) *
     (1 + .20 * elements + skill + .08 * t.glory);

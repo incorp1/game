@@ -3,7 +3,7 @@ import { DEMON_MELEE_HALF, DEMON_MELEE_RADIUS, meleeArea, type MeleeWeapon, type
 
 // Номер ячейки атласа и размер в логических пикселях Canvas.
 export const PROJECTILES: Record<WeaponId, readonly [number, number]> = {
-  bow: [0, 32], crossbow: [1, 34], needler: [2, 18], staff: [3, 21],
+  boomerang: [-1, 26], bow: [0, 32], crossbow: [1, 34], needler: [2, 18], staff: [3, 21],
   spear: [4, 38], scythe: [5, 29], demon: [6, 29], sword: [7, 30],
   's-0-0': [8, 24], 's-1-0': [9, 25], 's-2-0': [10, 33], 'ss-weapon': [11, 35],
 };

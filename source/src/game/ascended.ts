@@ -15,9 +15,9 @@ const ART = [
   ['dk/dk-shieldspear', 'dk/dk-armour', 'dk/dk-ring', 'dk/dk-bracelet', 'dk/dk-locket'],
 ];
 const EFFECTS: GearEffect[][][] = [
-  [[[3,'crit',.08],[7,'attack',.15],[6,'movingDodge',.08]], [[3,'hp',.1],[3,'heart',.25],[4,'heal',.3],[11,'hp',.18]], [[3,'speed',.04],[3,'fullHealth',.15],[4,'crit',.07],[8,'boss',.09],[10,'fullHealth',.05],[11,'xp',.04],[14,'boss',.04]], [[4,'critPower',.4],[7,'attack',.07],[11,'attack',.15]], [[3,'xp',.07],[7,'hp',.07],[11,'hp',.15]]],
-  [[[3,'attack',.12]], [[3,'hp',.12],[11,'hp',.2],[15,'boss',.25]], [[3,'attack',.05],[3,'crit',.05],[6,'closeHit',.04],[4,'projectile',.06],[8,'boltArrow',.15],[10,'attack',.01],[10,'crit',.01],[14,'boltArrow',.05]], [[4,'contact',.2],[7,'attack',.07],[11,'hp',.10]], [[7,'hp',.1],[11,'hp',.15]]],
-  [[[3,'crit',.12],[6,'darkArrow',.12]], [[3,'hp',.15],[3,'crit',.04],[3,'darkArrow',.16]], [[3,'attack',.06],[3,'ranged',.1],[6,'rate',.06]], [[3,'attack',.08],[3,'dodge',.04],[7,'attack',.08]], [[3,'darkArrow',.1],[3,'heal',.12],[11,'hp',.15]]],
+  [[[3,'crit',.08],[7,'attack',.15],[6,'movingDodge',.08]], [[3,'guard',.05],[3,'hp',.1],[3,'heart',.25],[4,'heal',.3],[11,'hp',.18]], [[3,'speed',.04],[3,'fullHealth',.15],[4,'crit',.07],[8,'boss',.09],[10,'fullHealth',.05],[11,'xp',.04],[14,'boss',.04]], [[3,'fullHealth',.20],[3,'crit',.04],[4,'critPower',.4],[7,'attack',.07],[11,'attack',.15]], [[3,'xp',.12],[7,'hp',.07],[11,'hp',.15]]],
+  [[[3,'attack',.12]], [[3,'hp',.12],[11,'hp',.2],[15,'boss',.25]], [[3,'attack',.05],[3,'crit',.05],[6,'closeHit',.04],[4,'projectile',.06],[8,'boltArrow',.15],[10,'attack',.01],[10,'crit',.01],[14,'boltArrow',.05]], [[3,'boltArrow',.25],[3,'rate',.06],[4,'contact',.14],[7,'attack',.07],[11,'hp',.10]], [[3,'projectile',.10],[3,'boltArrow',.15],[7,'hp',.10],[11,'hp',.10]]],
+  [[[3,'crit',.12],[6,'darkArrow',.12]], [[3,'hp',.15],[3,'crit',.04],[3,'darkArrow',.25]], [[3,'attack',.06],[3,'ranged',.1],[6,'rate',.06]], [[3,'attack',.08],[3,'dodge',.04],[7,'attack',.08]], [[3,'darkArrow',.25],[3,'heal',.25],[3,'dodge',.045],[11,'hp',.15]]],
 ];
 export const SIGNATURES: Record<string, string> = {
   's-0-0': 'Вблизи — усиленный удар. На мифической редкости потерянное здоровье усиливает атаку.',
@@ -38,6 +38,14 @@ const divine: { slot: GearSlot; name: string; art: string; effects: GearEffect[]
   { slot: 'bracelet', name: 'Браслет бога войны', art: '/contributed_images/s-equipments/ss-bracelet-1260401.png', effects: [[8,'attack',.12],[9,'attack',.04],[11,'attack',.04],[12,'critPower',.3],[14,'hp',.15]] },
 ];
 export const ASCENDED_GEAR = [...sItems, ...divine.map((d) => ({ ...d, id: `ss-${d.slot}`, grade: 'SS' as const, series: 'Пробуждение', weight: 0 }))];
+// Старшие серии сохраняют ценность улучшений после мифического ранга.
+for (const item of ASCENDED_GEAR) {
+  if (item.slot === 'weapon') continue;
+  const bonus = item.slot === 'armor' ? 'guard' : item.slot === 'amulet' ? 'hp' : item.slot === 'ring' ? 'boss' : 'attack';
+  const effects: GearEffect[] = item.effects;
+  effects.push([10, bonus, .025], [15, bonus, item.grade === 'SS' ? .065 : .045]);
+  if (item.slot === 'bracelet') effects.push([9, 'baseStat', .06], [12, 'baseStat', .10], [13, 'baseStat', .10]);
+}
 export const ASCENDED_BY_ID = new Map(ASCENDED_GEAR.map((item) => [item.id, item]));
 export const ASCENDED_DROPS = sItems;
 export const S_TOTAL_WEIGHT = sItems.reduce((sum, item) => sum + item.weight, 0);
