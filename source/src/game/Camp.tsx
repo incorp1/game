@@ -45,7 +45,9 @@ import { drawArrow } from './engine';
 import { useRef } from 'react';
 import { createContext, useContext } from 'react';
 
-import { relicBonuses } from './relics';
+import { relicBonuses, relicWeights, RELIC_RARITIES, BOSS_SHARDS, WHOLE_CHANCE, MOB_SHARDS_CHANCE, ELITE_SHARDS_CHANCE } from './relics';
+import { relicDifficulty } from './difficulty';
+import { REPEAT_EPIC_PERCENT, SALVAGE_PERCENT } from './model';
 
 type Tab = 'run' | 'gear' | 'forge' | 'hero' | 'bestiary' | 'shop' | 'relic';
 const TABS: [Tab, string][] = [['run', 'Бой'], ['gear', 'Инвентарь'], ['bestiary', 'Монстры'], ['shop', 'Магазин']];
@@ -896,6 +898,7 @@ function BestiaryTab({ p, onStart }: { p: Profile; onStart: Start }) {
 }
 
 function DropTable({ profile, b, depth, route }: { profile: Profile; b: Biome; depth: number; route: Route }) {
+  const weights = relicWeights(depth, relicDifficulty(route));
   const { enemy, elite, boss, junction } = floorLoot(depth, route, relicBonuses(profile));
   const pct = (x: number) => `${Number((x * 100).toFixed(1))}%`;
   const amount = (x: number) => Number.isInteger(x) ? String(x) : `${Math.floor(x)}–${Math.ceil(x)}`;
@@ -917,7 +920,18 @@ function DropTable({ profile, b, depth, route }: { profile: Profile; b: Biome; d
         <Popover.Portal><Popover.Content className="inv-resource-tip" sideOffset={5} collisionPadding={10}><strong>Редкость выпавшей вещи</strong>{gearQualityWeights(row.quality, depth, route).map((x, q) => x > 0 && <p key={q} style={{ color: Q_COLORS[q] }}>{Q_NAMES[q]} · {pct(x / 100)}</p>)}</Popover.Content></Popover.Portal>
       </Popover.Root>}</div>
     </section>)}
-    <p className="floor-loot-note">Добыча — только за победу над боссом.</p>
+    {weights.length ? <section className="text-xs leading-5 border-t border-[#414852] py-2">
+      <strong>Реликвии · Босс даёт одну награду</strong>
+      <p className="text-[#c6d1dc]">Редкость · шанс · осколки или целая</p>
+      {weights.map((weight, i) => weight > 0 && <div key={i} className="flex justify-between tabular-nums">
+        <span style={{color: RELIC_RARITIES[i].color}}>{RELIC_RARITIES[i].name} · {pct(weight)}</span>
+        <span>×{BOSS_SHARDS[i]} или целая {pct(WHOLE_CHANCE[i])}</span>
+      </div>)}
+      <p className="text-[#c6d1dc]">Шанс целой указан внутри редкости.</p>
+      <p>Враг: ×1 до {pct(MOB_SHARDS_CHANCE)} · Элита: ×2 {pct(ELITE_SHARDS_CHANCE)}</p>
+    </section> : <p className="floor-loot-note">Реликвии — с 3-го этажа</p>}
+    {route === 'epic' && <p className="floor-loot-note">Повторная победа: +{REPEAT_EPIC_PERCENT}% базовых монет</p>}
+    <p className="floor-loot-note">Вся добыча — за победу. При гибели в комнатах 7–9 остаётся {SALVAGE_PERCENT}% собранных монет.</p>
   </div>;
 }
 

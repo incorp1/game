@@ -118,22 +118,31 @@ export function grantRelicDrop(p: RelicState, drop: RelicDrop) {
     : { ...old, shards: Math.min(9999, old.shards + amount) };
 }
 
+export const BOSS_SHARDS = [4, 5, 6, 8] as const;
+export const WHOLE_CHANCE = [.045, .03, .02, .012] as const;
+export const MOB_SHARDS_CHANCE = .065;
+export const ELITE_SHARDS_CHANCE = .30;
+export function relicWeights(depth: number, difficulty: number, boss = true, elite = false) {
+  if (depth < RELIC_FLOOR) return [];
+  const high = depth >= RELIC_RARITIES[3].floor && boss ? .018 + difficulty * .006 + Math.min(.027, (depth - 25) * .00065) : 0;
+  const gold = depth >= RELIC_RARITIES[2].floor && boss ? .145 + difficulty * .025 : 0;
+  const purple = depth >= RELIC_RARITIES[1].floor ? (boss ? .39 : elite ? .32 : .19) : 0;
+  return [1 - high - gold - purple, purple, gold, high];
+}
+
 export function rollRelicDrop(_p: RelicState, depth: number, kind: 'fight' | 'elite' | 'boss', kills: number, difficulty: number, random: () => number, eliteEnemy = true): RelicDrop | undefined {
   if (depth < RELIC_FLOOR) return;
   const boss = kind === 'boss';
   const elite = kind === 'elite' && eliteEnemy;
-  const chance = boss ? 1 : elite ? .30 : .065 * Math.min(1, 5 / Math.max(1, kills));
+  const chance = boss ? 1 : elite ? ELITE_SHARDS_CHANCE : MOB_SHARDS_CHANCE * Math.min(1, 5 / Math.max(1, kills));
   if (!boss && random() >= chance) return;
   const roll = random();
-  const high = depth >= 25 && boss ? .018 + difficulty * .006 + Math.min(.027, (depth - 25) * .00065) : 0;
-  // В походах двух высших редкостей нет в обычной добыче; их выдаёт только босс.
-  const gold = depth >= 13 && boss ? .145 + difficulty * .025 : 0;
-  const purple = depth >= 7 ? (boss ? .39 : elite ? .32 : .19) : 0;
+  const [, purple, gold, high] = relicWeights(depth, difficulty, boss, elite);
   const tier = (roll < high ? 3 : roll < high + gold ? 2 : roll < high + gold + purple ? 1 : 0) as Tier;
   const pool = POOLS[tier];
   const target = pool[Math.floor(random() * pool.length)];
-  const complete = boss && random() < [.045, .03, .02, .012][tier];
-  return { id: target.id, amount: complete ? RELIC_RARITIES[tier].unlock : boss ? [4, 5, 6, 8][tier] : elite ? 2 : 1, ...(complete ? { complete } : {}) };
+  const complete = boss && random() < WHOLE_CHANCE[tier];
+  return { id: target.id, amount: complete ? RELIC_RARITIES[tier].unlock : boss ? BOSS_SHARDS[tier] : elite ? 2 : 1, ...(complete ? { complete } : {}) };
 }
 
 export const BONUS = {

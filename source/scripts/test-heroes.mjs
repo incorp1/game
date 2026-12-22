@@ -2483,3 +2483,53 @@ test('Варкан: от стены короткий возврат, от опо
     if(!pillar){assert.ok(mob.fx>0);eng.release(mob,1);assert.equal(mob.dash,3);}
   }
 });
+
+
+test('Добыча изменяет поток копии профиля, а не предыдущего объекта', () => {
+  const old = newProfile(); old.rng = 13579; game.bindRng(old);
+  const current = {...old};
+  const a = rollRoom(current, 'boss', 1, 9, 'salt', false, 7);
+  assert.equal(old.rng,13579); assert.notEqual(current.rng,old.rng);
+  const copy = JSON.parse(JSON.stringify({...current, run:{roll:a}}));
+  assert.deepEqual(copy.run.roll.vis, JSON.parse(JSON.stringify(a.vis)));
+  const b = rollRoom(copy, 'boss', 1, 9, 'salt', false, 7);
+  assert.notEqual(current.rng,copy.rng); assert.notDeepEqual(a.vis,b.vis);
+});
+
+test('Поражение: только четверть монет завершённых комнат и только один раз', () => {
+  for (const node of [6,7,8,9]) {
+    const p = newProfile(); const start = p.coins;
+    const roll = rollRoom(p, 'fight', 5, 1, 'salt'); roll.r.coins = 103;
+    const boss = rollRoom(p, 'boss', 1, 9, 'salt');
+    p.run = {node,pending:[{roll},{roll},{roll:boss}]};
+    const expected = node === 6 ? 0 : 25;
+    assert.equal(game.settleDefeat(p),expected); assert.equal(game.settleDefeat(p),0);
+    assert.equal(p.coins,start+expected); assert.equal(p.run,null);
+  }
+});
+
+test('Эпический повтор: надбавка от базовых монет без повторной выдачи', () => {
+  const p = newProfile(); p.routeClears.heroic=[1]; p.routeClears.epic=[1];
+  const boss = rollRoom(p,'boss',1,9,'salt',false,1,'epic'); boss.r.coins=200;
+  p.run={node:9,route:'epic',h:1,roll:boss,total:emptyReward(),pending:[]};
+  const before=p.coins;
+  const result=game.finishFloor(p,boss,1,p.activeHero,1);
+  assert.equal(result.coins,230);assert.equal(p.coins,before+230);
+  assert.equal(game.finishFloor(p,boss,1,p.activeHero,1),null);
+});
+
+test('Защитные залпы: предел и расход контратаки', () => {
+  const e=Object.create(Engine.prototype);
+  e.hero={hp:100,max:100,shield:16,still:2};
+  e.perks=new Set(['vitality','slowProjectile','ward','satisfaction']);
+  e.counterShot=.45; assert.equal(e.defensiveVolley(),1.70); assert.equal(e.defensiveVolley(),1.25);
+  e.hero.shield=0;e.hero.still=0;e.hero.hp=40;assert.equal(e.defensiveVolley(),1.04);
+});
+
+test('Реликвии: уровни доступности и сумма шансов',()=>{
+  for(const [depth,count] of [[2,0],[3,1],[7,2],[13,3],[25,4],[99,4]]) {
+    const weights=relicModule.relicWeights(depth,2);
+    assert.equal(weights.filter(Boolean).length,count);
+    if(count)assert.ok(Math.abs(weights.reduce((a,b)=>a+b)-1)<1e-10);
+  }
+});

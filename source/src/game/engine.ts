@@ -169,17 +169,17 @@ export const STYLE_ORDER:FightStyle[] = ['dash','focus','guard'];
 const BASIC_PERK_BONUS = 0.05;
 export const PERKS: Perk[] = [
   { id: 'force', name: 'Сила', desc: `+${BASIC_PERK_BONUS * 100}% к атаке.`, rarity: 'common', role: 'attack', icon: 0 },
-  { id: 'vitality', name: 'Запас сил', desc: `+${BASIC_PERK_BONUS * 100}% к макс. HP (мин. 1)`, rarity: 'common', role: 'defense', icon: 12 },
+  { id: 'vitality', name: 'Запас сил', desc: 'HP и максимум +5% · Залп +4%', rarity: 'common', role: 'defense', icon: 12 },
   { id: 'quick', name: 'Быстрые руки', desc: 'Темп стрельбы +3%', rarity: 'common', role: 'attack', icon: 4 },
-  { id: 'padding', name: 'Подкладка', desc: 'Входящий урон −3%', rarity: 'common', role: 'defense', icon: 7 },
+  { id: 'padding', name: 'Подкладка', desc: 'Урон −3% · После ранения залп +25%', rarity: 'common', role: 'defense', icon: 7 },
   { id: 'bowline', name: 'Дальний выстрел', desc: 'Дальность +8%', rarity: 'common', role: 'utility', icon: 5 },
   { id: 'close', name: 'В упор', desc: 'До 3 клеток: урон стрел +18%', rarity: 'rare', role: 'attack', icon: 15 },
-  { id: 'ward', name: 'Первый заслон', desc: 'Вход в комнату: щит 16 на 8 с', rarity: 'rare', role: 'defense', icon: 2 },
+  { id: 'ward', name: 'Первый заслон', desc: 'На старте щит 16 на 8 с · Под щитом залп +15%', rarity: 'rare', role: 'defense', icon: 2 },
   { id: 'swift', name: 'Лёгкий шаг', desc: 'Бег +8% (лимит +15%)', rarity: 'common', role: 'utility', icon: 3 },
   { id: 'string', name: 'Тугая тетива', desc: 'Пауза между выстрелами −12%', rarity: 'rare', role: 'attack', icon: 4 },
   { id: 'pierce', name: 'Просвет', desc: 'Пробитие · Второй цели 65% урона', rarity: 'rare', role: 'attack', icon: 5 },
   { id: 'eye', name: 'Зоркий глаз', desc: 'Шанс крита +10 п. п. до лимита', rarity: 'common', role: 'attack', icon: 6 },
-  { id: 'hide', name: 'Дублёная кожа', desc: 'Текущие и макс. HP +24', rarity: 'rare', role: 'defense', icon: 7 },
+  { id: 'hide', name: 'Дублёная кожа', desc: 'HP и максимум +24 · При HP ≤50% залп +10%', rarity: 'rare', role: 'defense', icon: 7 },
   { id: 'ember', name: 'Огненная стрела', desc: 'Поджог: 38% атаки за 1,5 с.', rarity: 'rare', role: 'attack', icon: 8, glyph: 'flame', tint: ELEMENTS.ember.color },
   { id: 'sole', name: 'Мягкая подошва', desc: 'После 2 клеток бега остановись: щит 8 на 1 с. Раз в 4 с.', rarity: 'rare', role: 'defense', icon: 9 },
   { id: 'split', name: 'Раздвоение', desc: '2 стрелы по 65% · Навык 1 раз', rarity: 'epic', role: 'attack', icon: 10 },
@@ -382,6 +382,22 @@ export class Engine {
   private openingWave = false;
   private closeTarget: Enemy | null = null;
   private nextTrick = Infinity;
+  private counterShot = 0;
+  private defensiveVolley() {
+    const {hp, max, still, shield} = this.hero;
+    const ratio = hp / max;
+    const cards = this.perks;
+    let bonus = 0;
+    if (cards.has('vitality')) bonus += .04;
+    if (cards.has('satisfaction') && ratio >= .75) bonus += .06;
+    if (cards.has('hide') && ratio <= .5) bonus += .10;
+    if (cards.has('agility')) bonus += .12 * (1 - ratio);
+    if (cards.has('slowProjectile') && still >= 1) bonus += .12;
+    if (cards.has('ward') && shield > 0) bonus += .15;
+    const counter = this.counterShot || 0;
+    this.counterShot = 0;
+    return 1 + Math.min(.25, bonus) + counter;
+  }
   private roomClock = 0; private junctionClock = 0; private pulseClock = 0;
   private waveIdx = 0; private kills = 0; private nextId = 1; private cleared = false; private clearT = 0;
   hero = { reloadCd: 0, shotN: 0, x: 6, y: 13, vx: 0, vy: 0, hp: 120, max: 120, inv: 0, still: 0, cd: 0, shield: 0, run: 0, soleCd: 0, aim: -Math.PI / 2, target: -1, dead: false };
@@ -565,6 +581,7 @@ export class Engine {
     this.bossHealUsed = false;
     this.healNotice = undefined;
     this.nextTrick = this.trickDelay(true);
+    this.counterShot = 0;
     this.roomClock = 0; this.inspireUntil = 0; this.schedulePotion(rng(((spec.seed ?? 1) ^ 0x81a56e39) >>> 0)); this.junctionClock = 0; this.pulseClock = spec.extendedDeal && spec.bargain === 'collapse' ? keeperPulse.interval : 4;
     if (spec.extendedDeal && spec.bargain === 'silence') this.potionRegen = [];
     this.inkTrail = []; this.waveIdx = 0; this.kills = 0; this.cleared = false; this.clearT = 0;
@@ -1010,7 +1027,7 @@ export class Engine {
     const doubleCrit = crit && w === 'ss-weapon' && Math.random() < (.10 + (r >= 10 ? .05 * h.hp / h.max : 0));
     const warGod = this.gearRank('ss-bracelet') >= 0 && rank < 6;
     const rage = w === 's-0-0' && r >= 7 ? 1 + .35 * (1 - h.hp / h.max) : 1;
-    const base = this.attackPower() * (melee ? 1 + this.gearBonus('closeHit') : 1) * rage * (warGod ? 1.20 : 1) * (doubleCrit ? (r >= 10 ? 1.8 : 1.5) : 1) * damageMul * (swordFinisher ? 1.25 : 1) * (bowStep && r >= 7 ? (r >= 13 ? 1.25 : 1.16) : 1) * (crit ? critPower : 1) * (this.charged ? 1.2 : 1); this.charged = false;
+    const base = this.attackPower() * this.defensiveVolley() * (melee ? 1 + this.gearBonus('closeHit') : 1) * rage * (warGod ? 1.20 : 1) * (doubleCrit ? (r >= 10 ? 1.8 : 1.5) : 1) * damageMul * (swordFinisher ? 1.25 : 1) * (bowStep && r >= 7 ? (r >= 13 ? 1.25 : 1.16) : 1) * (crit ? critPower : 1) * (this.charged ? 1.2 : 1); this.charged = false;
     this.stopDistance = h.run = 0;
     const style = this.spec?.style;
     const dash = style === 'dash' && distanceRun >= 3;
@@ -1581,7 +1598,8 @@ export class Engine {
     if (src !== 'junctionPulse' && dodge && Math.random() < evadeRate(dodge, this.spec.horizon, this.spec.kind === 'boss')) {
       h.inv = .35;
       journal.hurt(src,attacker,origin??zone,raw,0,0,0,'dodge'); this.ability?.onDodge?.();
-      this.addFx(h.x, h.y - .8, 'Уворот', '#8fe1cc');
+      if (this.perks.has('dodgeMaster')) this.counterShot = .45;
+      this.addFx(h.x, h.y - .8, this.counterShot === .45 ? 'Уворот · залп +45%' : 'Уворот', '#8fe1cc');
       return;
     }
     let d = raw * keeperDamage(this.spec.bargain, this.spec.extendedDeal) * dmgMulH(this.spec.horizon) * (this.spec.challengeVersion === 2 && src !== 'junctionPulse' ? 1.3 : 1);
@@ -1615,7 +1633,7 @@ export class Engine {
     if (h.hp < h.max * .40 && this.perks.has('resolve')) d *= .8;
     const protectedByShield = h.shield > 0 && Math.round(d * Math.max(.55,100/(100+this.stats.armor))) <= h.shield;
     const reduction = d > 0 && !(protectedByShield && this.ability.kind === 'ward') ? this.ability.defend() : 0;
-    if (reduction === 100 && this.ability.kind === 'evade') { journal.hurt(src,attacker,origin??zone,beforeGuard,0,0,0,'dodge'); h.inv = .35; this.addFx(h.x,h.y-.8,'Уворот','#8fe1cc'); return; }
+    if (reduction === 100 && this.ability.kind === 'evade') { journal.hurt(src,attacker,origin??zone,beforeGuard,0,0,0,'dodge'); h.inv = .35; if (this.perks.has('dodgeMaster')) this.counterShot = .45; this.addFx(h.x,h.y-.8,this.counterShot === .45 ? 'Уворот · залп +45%' : 'Уворот','#8fe1cc'); return; }
     if (reduction === 100 && this.ability.kind === 'ward') h.inv = Math.max(h.inv, .4);
     d = Math.round(d * Math.max(0.55, 100 / (100 + this.stats.armor)) * (1 - reduction / 100));
     if (this.gearRank('ss-armor') >= 0 && d > h.max * .10 && this.roomClock >= this.divineGuardUntil) {
@@ -1630,6 +1648,7 @@ export class Engine {
     if (d > 0 && h.hp > 0 && h.hp <= h.max * .25 && !this.rescueUsed && this.gearRank('s-0-4') >= 0) {
       this.rescueUsed = this.restoreHealth(h.max * .30) > 0;
     }
+    if (d > 0 && this.perks.has('padding')) this.counterShot = Math.max(this.counterShot || 0, .25);
     if (d > 0) { if (a) {
       a.hurtUntil = this.roomClock + 2.5;
       if (this.stats.weapon === 's-1-0') a.powerUntil = this.roomClock + 5;

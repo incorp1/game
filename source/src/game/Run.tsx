@@ -15,7 +15,7 @@ import { ELEMENT, HEROES, heroBuild, heroEffect, readHeroBuild } from './heroes'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Engine, H, W, motherThreshold, stickPower, COLS, setRows, PERKS, PERK_RARITY, ATTACK_NAMES, LESSONS, STYLE, STYLE_ORDER, ROWS, resonanceText, journeyRoom, makeRoom, NODE_KINDS, perkOptions, type Hud, type RoomSpec } from './engine';
 import { sfx, unlockAudio } from './sfx';
-import { rollRoom, finishFloor, biomeOf, BIOMES, lawsOf, LAWS, type Roll, heroStats, equippedGearBases, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward, type RunSave, type PendingRoom, routeUnlocked, floorLoot } from './model';
+import { settleDefeat, SALVAGE_PERCENT, rollRoom, finishFloor, biomeOf, BIOMES, lawsOf, LAWS, type Roll, heroStats, equippedGearBases, emptyReward, saveProfile, Q_COLORS, Q_NAMES, itemName, type Profile, type Reward, type RunSave, type PendingRoom, routeUnlocked, floorLoot } from './model';
 import { skinOf, ENGRAVINGS } from './model';
 import { milestones, collectNotices } from './notices';
 
@@ -99,9 +99,9 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
     cv.current!.height = H;
   }, []);
   /** Снимок на границе комнаты: приёмы, здоровье и предопределённый дроп. */
-  const snap = (n: number, cleared: boolean, openingOptions?: string[]) => {
+  const snap = (n: number, cleared: boolean, openingOptions?: string[], restCards?: string[]) => {
     if (training) return; const e = eng.current!;
-    p.run = { tactics, style:style.current, arenaRows:ROWS, journey:attempt, trial:trial.current, damage:{...e.dmgBy}, keeperVersion: extended ? 2 : undefined, bargain: accepted.current, openingOptions, battleStats, heroRevived: e.heroRevived, combatSeconds: combatSeconds.current, gearBases, combatVersion: legacyCombat ? undefined : 2, hero: build, h: horizon, route, seed, junction: junction.current, pending: pending.current, inv: e.hero.inv, angelUsed: e.angelUsed, weaponProgress: e.weaponProgress, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, potionRegen: e.potionRegen.map((effect) => ({ ...effect })), roll: cleared || (n === 6 && junction.current !== 'elite') ? null : roll.current, total: resume?.total ?? emptyReward() };
+    p.run = { restCards, tactics, style:style.current, arenaRows:ROWS, journey:attempt, trial:trial.current, damage:{...e.dmgBy}, keeperVersion: extended ? 2 : undefined, bargain: accepted.current, openingOptions, battleStats, heroRevived: e.heroRevived, combatSeconds: combatSeconds.current, gearBases, combatVersion: legacyCombat ? undefined : 2, hero: build, h: horizon, route, seed, junction: junction.current, pending: pending.current, inv: e.hero.inv, angelUsed: e.angelUsed, weaponProgress: e.weaponProgress, node: n, cleared, perks: [...taken.current], hp: e.hero.hp, max: e.hero.max, potionRegen: e.potionRegen.map((effect) => ({ ...effect })), roll: cleared || (n === 6 && junction.current !== 'elite') ? null : roll.current, total: resume?.total ?? emptyReward() };
     saveProfile(p);
   };
   const startRoom = (spec: RoomSpec, saved?: Roll | null) => {
@@ -125,7 +125,7 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
     const restored = saved?.flatMap(id => PERKS.filter(perk => perk.id === id));
     const opts = restored?.length ? restored : perkOptions(taken.current, (seed + n * 268582165) >>> 0, n, hero.kind === 'elements' ? 'random' : ELEMENT[hero.kind], eyeBonus());
     if (n === 6 && junction.current === 'rest' && p.run && !restored?.length) {
-      p.run.restCards = opts.map(o=>o.id); saveProfile(p);
+      snap(6, false, undefined, opts.map(o=>o.id));
     }
     if (n === 0 && !restored?.length) snap(1, false, opts.map(o => o.id));
     journal.log('offer',{n,cards:opts.map(o=>o.id),active:[...taken.current],restored:!!restored?.length,styles:n===3&&tactics?STYLE_ORDER:undefined});
@@ -183,7 +183,7 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
         journal.end('win',{reward,maxHorizon:p.maxHorizon});setTotal(reward); setOv({ k: 'end', win: true });
       },
       onDefeat: (src) => {
-        journal.end('death',{src});
+        const recovered = training ? 0 : settleDefeat(p);
         if (!training) {
           const previous = milestones(p);
           p.lastLesson = src; if (nodeRef.current === 9) {
@@ -191,8 +191,10 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
             (p.practicePlan ??= {})[horizon] = room(9).plan ?? 'classic';
           }
           collectNotices(p, previous);
-          p.run = null; saveProfile(p);
+          saveProfile(p);
+          setTotal({...emptyReward(), coins: recovered});
         }
+        journal.end('death',{src,recovered});
       },
       onDeath: (src) => {
         setOv({ k: 'end', win: false, src });
@@ -301,9 +303,15 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
     const d = eng.current?.dmgBy ?? {}; const k = Object.keys(d).filter(id => d[id] > 0).sort((a, b) => d[b] - d[a])[0];
     return k ? `${ATTACK_NAMES[k] ?? k} — ${d[k]} урона` : 'Без попаданий!';
   };
-  const restHeal = () => { journal.log('rest',{choice:'heal'}); eng.current!.heal(0.3); setOv({ k: 'none' }); advance(6); };
-  const restPerk = () => {journal.log('rest',{choice:'perk'});offer(6);};
-  const restHealAmount = Math.round(hud.max * .30 * (1 + relicFraction(battleStats.relic, 'heal')));
+  const restHeal = () => {
+    const e = eng.current!;
+    journal.log('rest',{choice:'recovery'});
+    e.heal(.2);
+    if (perkOptions(taken.current, seed).length) offer(6);
+    else advance(6);
+  };
+
+  const restHealAmount = Math.min(hud.max - hud.hp, Math.round(hud.max * .20 * (1 + relicFraction(battleStats.relic, 'heal'))));
   const openedFloor = p.maxHorizon > startingMaxHorizon;
   const openedRoute = !nextWasOpen && nextRoute && routeUnlocked(p, nextRoute, horizon) ? nextRoute : null;
   const junctionLoot = floorLoot(horizon, route, battleStats.relic).junction;
@@ -392,22 +400,22 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
               <div className="text-xs font-semibold uppercase tracking-wider text-[#a0a5ab]">Комната 6 из 9</div>
               <h2 className="font-display text-xl">Развилка</h2>
               <div className="mt-3 rounded-lg border border-[#49574a] bg-[#202820] p-3">
-                <p className="text-sm text-[#d3dfcf]">До +{restHealAmount} HP или умение</p>
-                <button className="btn-primary mt-2 w-full" onClick={() => { journal.log('junction',{choice:'rest'});junction.current = 'rest'; snap(6, false); setOv({ k: 'rest' }); }}>Привал</button>
+                <p className="text-sm text-[#d3dfcf]">Без боя · {restHealAmount > 0 ? `+${restHealAmount} HP и карта` : 'Выбор карты'}</p>
+                <button className="btn-primary mt-2 w-full" onClick={() => { journal.log('junction',{choice:'rest'});junction.current = 'rest'; restHeal(); }}>Привал</button>
               </div>
               <div className="mt-2 rounded-lg border border-[#7f5147] bg-[#21262c] p-3">
-                <p className="text-xs font-semibold uppercase tracking-wider text-[#ffad98]">Высокий риск</p>
-                <p className="mt-1 text-sm">Подкрепление · Выходи из круга обвала</p>
-                <p className="mt-1 text-xs text-[#d5dae0]">Усиление · экипировка {Math.round(junctionLoot.gearChance * 100)}%</p>
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#ffad98]">Элита · Высокий риск</p>
+                <p className="mt-1 text-sm">Две волны · Избегай обвалов</p>
+                <p className="mt-1 text-xs text-[#d5dae0]">Карта · {Math.floor(junctionLoot.coins)}{Number.isInteger(junctionLoot.coins) ? '' : `–${Math.ceil(junctionLoot.coins)}`} монет · Вещь {Math.round(junctionLoot.gearChance * 100)}%</p>
                 {riskText && <p className="mt-2 text-xs text-[#ffad98]">{riskText}</p>}
                 <button className="btn-sec mt-2 w-full" onClick={() => { journal.log('junction',{choice:'elite'});junction.current = 'elite'; showRoom(6); }}>Бой с элитой</button>
               </div>
             </>)}
             {ov.k === 'rest' && (<>
               <h2 className="font-display text-xl">Отдых</h2>
-              <p className="mt-1 text-sm text-[#a0a5ab]">Выбери одно:</p>
-              <button className="btn-primary mt-2 w-full" disabled={hud.hp >= hud.max && perkOptions(taken.current, seed).length > 0} onClick={restHeal}>❤ До +{restHealAmount} HP</button>
-              <button className="btn-sec mt-2 w-full" disabled={!perkOptions(taken.current, seed).length} onClick={restPerk}>✦ Выбрать умение</button>
+              <p className="mt-1 text-sm text-[#a0a5ab]">Без боя · Лечение и карта</p>
+              <button className="btn-primary mt-2 w-full" onClick={restHeal}>Продолжить</button>
+
             </>)}
             {ov.k === 'perk' && <section aria-labelledby="perk-heading">
               <header className="perk-banner"><Sparkles size={18} aria-hidden="true" /><h2 id="perk-heading" className="font-display">{ov.opening ? 'Слава · первое умение' : chooseStyle ? 'Стиль боя' : 'Усиление'}</h2><Sparkles size={18} aria-hidden="true" /></header>
@@ -424,7 +432,7 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
                       setOv({ k: 'none' }); advance(nodeRef.current);
                     }
                   }}>
-                    <small>{rarity.name}</small><b>{o.name}</b>
+                    <small>{rarity.name} · {o.role === 'defense' ? 'Защита' : o.role === 'utility' ? 'Тактика' : 'Атака'}</small><b>{o.name}</b>
                     <Rune index={artIndex(o.id)}/>
                     <span className="perk-card-desc">{tactic && <span className="fight-style"><strong>{STYLE[tactic].name}</strong> · <Values text={STYLE[tactic].desc}/></span>}{o.id === 'eye' ? 'Крит +' + +(100*eyeBonus()).toFixed(1) + ' п. п. сейчас' : <Values text={o.desc}/>}{combo ? <span className="resonance"><b>{combo.name}</b>{combo.effect}</span> : partner && <small className="block">Связка: {perkName(partner)}</small>}{elementHint(o.id) && <small className="block text-amber-200">{elementHint(o.id)}</small>}</span>
                   </button>
@@ -466,7 +474,7 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
               <h2 className="font-display text-2xl" style={{ color: ov.win ? '#f2b544' : '#d9543f' }}>
                 {training ? (ov.win ? `${BIOMES[biome].boss} повержен(а)` : 'Тренировка окончена') : ov.win ? 'Победа!' : 'Поражение'}
               </h2>
-              {!training && <p className="mt-1 text-sm text-[#c1c6cc]">{`${node - 1} из 9 комнат · Без добычи`}</p>}
+              {!training && <p className="mt-1 text-sm text-[#c1c6cc]">{`${node - 1} из 9 комнат · ${total.coins ? `Сохранено ${SALVAGE_PERCENT}%: +${total.coins} монет` : 'Без добычи'}`}</p>}
               {!ov.win && ov.src && LESSONS[ov.src] && <div className="mt-3 rounded-md border border-[#804b41] bg-[#21262c] px-3 py-2 text-sm">
                 <b className="text-[#ffad98]">{ATTACK_NAMES[ov.src]}</b><p className="mt-1 text-[#d5dae0]">{LESSONS[ov.src]}{ov.src === 'motherFan' || ov.src === 'motherRoot' ? ` Ярость — ниже ${phase}% здоровья.` : ''}</p>
               </div>}

@@ -764,6 +764,8 @@ export function floorLoot(depth: number, route: RunRoute = 'standard', relic?: R
 const lootAmount = (mean: number) => Math.floor(mean) + Number(mean % 1 > 0 && rnd() < mean % 1);
 
 export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: number, node: number, biome: Biome, challenge = false, depth = p.horizon, route: RunRoute = 'standard', lootRelics = relicBonuses(p)): Roll {
+  // После выхода из лагеря профиль может быть новой копией. Продвигаем именно сохраняемый поток.
+  bindRng(p);
   const r = emptyReward(); const vis: DropVis[] = []; const eff: Roll['eff'] = {};
   const bonus = ROUTE_REWARDS[route];
   r.xp = kind === 'boss' ? 75 + bonus.xp : 15;
@@ -816,6 +818,27 @@ export function rollRoom(p: Profile, kind: 'fight' | 'elite' | 'boss', kills: nu
 
 export interface PendingRoom { roll: Roll; kills: number }
 
+export const REPEAT_EPIC_PERCENT = 15;
+export const SALVAGE_PERCENT = 25;
+
+// Привал тоже завершает узел 6. Незаконченная комната и бонусы босса не участвуют.
+export function settleDefeat(p: Profile) {
+  const run = p.run;
+  if (!run) return 0;
+  p.run = null;
+  if (run.node < 7 || run.node > 9) return 0;
+  const seen = new Set([p.lastEnc]);
+  let bank = 0;
+  for (const {roll} of run.pending ?? []) {
+    if (seen.has(roll.enc) || roll.kind === 'boss') continue;
+    seen.add(roll.enc);
+    if (Number.isSafeInteger(roll.r.coins) && roll.r.coins > 0) bank += roll.r.coins;
+  }
+  const coins = Math.floor(bank * SALVAGE_PERCENT / 100);
+  if (coins) { reason('salvage'); p.coins += coins; }
+  return coins;
+}
+
 /** Начисляет добычу только после победы в финальной комнате. Повторный вызов ничего не выдаёт. */
 export function finishFloor(p: Profile, boss: Roll, kills: number, hero: HeroId, depth: number) {
   const run = p.run;
@@ -831,9 +854,16 @@ export function finishFloor(p: Profile, boss: Roll, kills: number, hero: HeroId,
   }
   const relic = run.battleStats?.relic ?? relicBonuses(p);
   const gear = run.battleStats?.gear ?? equipmentBonuses(p).gear;
+  const repeat = run.route === 'epic' && p.routeClears.epic.includes(depth)
+    ? Math.floor(total.coins * REPEAT_EPIC_PERCENT / 100) : 0;
   const coins = Math.floor(total.coins * (.02*(run.battleStats?.training ?? p.attr).patrol + relicFraction(relic, 'gold') + Math.min(.25, gear.coins ?? 0)));
   const xp = Math.floor(total.xp * (relicFraction(relic, 'xp') + (gear.xp ?? 0)));
   log('passiveBonus',{coins,xp});total.coins += coins; p.coins += coins;
+  if (repeat) {
+    p.coins += repeat;
+    total.coins += repeat;
+    total.notes.push(`Повторная эпическая победа: +${repeat} монет`);
+  }
   total.xp += xp; addXp(p, xp);
   total.equipmentXp = awardGearXp(p, run.gearBases ?? equippedGearBases(p), depth, run.route ?? 'standard');
   const rewards = ROUTE_REWARDS[run.route ?? 'standard'];
