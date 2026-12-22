@@ -74,8 +74,8 @@ export function gearScore(p: Profile, st = heroStats(p)) {
   const economy = .02 * t.patrol + r('gold') + r('xp') + r('gearDrop') + Math.min(.25, g('coins')) + g('xp');
   const utility = 1 + equipmentUtility(p) + .035 * st.named.length + .06 * economy +
     .30 * (st.moveMul - 1) + .10 * (st.range / 9 - 1) + .05 * (st.arrowSpeed / 12 - 1);
-  // Эталон: 120 здоровья, 1% уклонения, 40 урона/с, 82% точности и 2% крита ×1,35.
-  const offense = damage / (40 * .82 * 1.007);
+  // Эталон: 120 здоровья, 1% уклонения, 40 урона/с, 85% точности и 2% крита ×1,35.
+  const offense = damage / (40 * .85 * 1.007);
   const defense = survival / (120 / .99);
   return Math.round(1000 * offense ** .55 * defense ** .45 * utility);
 }

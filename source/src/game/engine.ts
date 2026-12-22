@@ -155,7 +155,7 @@ type ElementBurst = 'boltArrow' | 'darkArrow' | 'holyArrow';
 interface Arrow { returning?: boolean; outward?: number; struck?: number; origin?: Enemy; rush?: boolean; x: number; y: number; vx: number; vy: number; dist: number; dmg: number; crit: boolean; pierce: number; hit: Set<number>; target: number; ranged: number; heroBonus?: number; chargedShot?: boolean; melee?: boolean; twoHand?: boolean; passesCover?: boolean; bounce?: number; homing?: boolean; perkBounce?: boolean; ricochet?: boolean; banked?: boolean; elementalOnly?: boolean; maxRange?: number; volleyBursts?: Set<ElementBurst>; stormStrike?: boolean }
 interface Shot { owner?: Enemy; x: number; y: number; vx: number; vy: number; dmg: number; src: string; bounce?: number; ribbon?: boolean }
 interface Hazard { cancelled?: boolean; repeatShot?: Shot; dashLength?: number; owner?: Enemy; warn?: number; w?: number; h?: number; label?: string; kind: 'arc' | 'circle' | 'ring' | 'rect'; x: number; y: number; r: number; dir: number; half: number; t: number; dmg: number; src: string; echo?: boolean; R?: number; gap?: number; fired?: boolean; threatened?: boolean }
-interface Fx { targetId?: number; x: number; y: number; t: number; text: string; color: string; }
+interface Fx { targetId?: number; slip?: number; x: number; y: number; t: number; text: string; color: string; }
 
 export const PERK_RARITY = {
   common: { name: 'Обычное', color: '#d0c1af' }, rare: { name: 'Редкое', color: '#8fc5f6' }, epic: { name: 'Эпическое', color: '#dcb2f1' },
@@ -2615,7 +2615,9 @@ export class Engine {
       if (number < 0 && targetId !== undefined) return;
       this.fx.splice(Math.max(0, number),1);
     }
-    this.fx.push({ x, y, t: targetId === undefined ? 1.15 : .8, text, color, targetId });
+    const slip = text === 'Промах' ? -1 : text.startsWith('Уворот') ? 1 : 0;
+    const duration = slip ? (text.length > 8 ? .95 : .68) : targetId === undefined ? 1.15 : .8;
+    this.fx.push({ x, y, t: duration, text, color, targetId, slip });
   }
 
   // ——— Отрисовка ———
@@ -3055,7 +3057,13 @@ export class Engine {
       g.lineJoin = 'round';
       g.lineWidth = 3;
       g.save(); view.upright(g, f.x * C, f.y * C);
-      const y = -32 - (0.8 - f.t) * C;
+      let y = -32 - (0.8 - f.t) * C;
+      if (f.slip) {
+        const age = (f.text.length > 8 ? .95 : .68) - f.t;
+        const ease = Math.max(0, 1 - age / .17);
+        g.translate(f.slip * (5 - 11 * ease * ease), 0);
+        y = -23 - age * 20;
+      }
       g.textAlign = 'center'; g.strokeText(f.text, 0, y); g.fillText(f.text, 0, y); g.restore();
     }
     const heal = this.healNotice;
@@ -3090,6 +3098,22 @@ export class Engine {
 
   private drawEnemy(e: Enemy, alpha: number, ts: number, view: BattleView, warnings: boolean) {
     const g = this.ctx, C = CELL, x = drawX(e, alpha) * C, y = drawY(e, alpha) * C, r = e.r * C;
+    if (!warnings && e.impulse) {
+      // След исчезает вместе с импульсом, без отдельных частиц.
+      const fade = e.impulse.left / .14;
+      const travel = (1 - fade * fade) * C;
+      const px = x - e.impulse.dx * travel;
+      const py = y + r * .85 - e.impulse.dy * travel;
+      const spread = 8 - 5 * fade;
+      const opacity = g.globalAlpha, fill = g.fillStyle;
+      g.globalAlpha = opacity * fade * .62;
+      g.fillStyle = '#ebd5ac';
+      g.fillRect(px - spread, py - spread * .4, 3, 2);
+      g.fillRect(px + spread, py - 2, 2, 2);
+      g.fillRect(px - 1, py + 1, 4, 2);
+      g.globalAlpha = opacity;
+      g.fillStyle = fill;
+    }
     if (warnings) {
     if (e.st === 'spawn') {
       const progress = 1 - Math.max(0, e.t) / (e.spawnTime ?? 1);

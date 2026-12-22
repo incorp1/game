@@ -451,12 +451,12 @@ test('Слава, цена, лимит, распределение и сохра
 test('Базовые параметры растут без экипировки и не сбрасываются на раннем этаже', () => {
   const p = newProfile(); p.equip = {};
   const first = game.heroStats(p);
-  assert.deepEqual([first.accuracy,first.crit,first.critPower,first.dodge,first.armor,first.range],[.82,.02,1.35,.01,0,9]);
-  assert.ok(Math.abs(missRate(first.accuracy,1,false,false)-.18)<1e-8);
+  assert.deepEqual([first.accuracy,first.crit,first.critPower,first.dodge,first.armor,first.range],[.85,.02,1.35,.01,0,9]);
+  assert.ok(Math.abs(missRate(first.accuracy,1,false,false)-.15)<1e-8);
   assert.equal(evadeRate(0,99,true),0);
   p.maxHorizon = 99;
   const late = game.heroStats(p);
-  assert.deepEqual([late.accuracy,late.crit,late.critPower,late.dodge],[.96,.08,1.59,.05]);
+  assert.deepEqual([late.accuracy,late.crit,late.critPower,late.dodge],[.99,.08,1.59,.05]);
   assert.ok(missRate(late.accuracy,99,true,false)<.10);
   p.attr.accuracy=8; assert.equal(game.heroStats(p).accuracy,1);
 });

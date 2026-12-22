@@ -520,7 +520,7 @@ export function characterBase(frontier: number) {
   const progress = Math.max(0, Math.min(98, Math.floor(frontier) - 1));
   return {
     hp: 120, armor: 0, range: 9,
-    accuracy: (82 + Math.floor(14 * progress / 98)) / 100,
+    accuracy: (85 + Math.floor(14 * progress / 98)) / 100,
     dodge: (1 + Math.floor(progress / 24)) / 100,
     crit: (2 + Math.floor(progress / 16)) / 100,
     critPower: (135 + Math.floor(progress / 4)) / 100,
