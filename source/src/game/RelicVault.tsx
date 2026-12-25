@@ -17,7 +17,10 @@ const groups = RELIC_RARITIES.map((rarity, tier) => ({ ...rarity, cards: RELICS.
 type Act = (fn: () => string | null, ok?: string) => void;
 export default function RelicVault({ profile: p, act }: { profile: Profile; act: Act }) {
   const [onlyOwned, setOnlyOwned] = useState(false);
-  const owned = RELICS.filter((item) => relicProgress(p, item.id).level >= 0).length;
+  const order = new Map(p.relicOrder?.map((id, index) => [id, index] as const));
+  const collected = RELICS.filter(item => relicProgress(p, item.id).level >= 0)
+    .sort((a, b) => (order.get(a.id) ?? RELICS.length) - (order.get(b.id) ?? RELICS.length) || b.tier - a.tier);
+  const owned = collected.length;
   const bonuses = Object.entries(relicBonuses(p)) as [Bonus, number][];
   return <section className="relic-vault">
     <header className="relic-header">
@@ -40,11 +43,14 @@ export default function RelicVault({ profile: p, act }: { profile: Profile; act:
     </details>
     <div className="relic-toolbar"><span>КОЛЛЕКЦИЯ</span><button type="button" aria-pressed={onlyOwned} onClick={() => setOnlyOwned(!onlyOwned)}>Только собранные</button></div>
     {onlyOwned && !owned && <p className="relic-empty">Осколки · с этажа 3</p>}
-    {groups.map(({ short, color, cards }) => {
-      const acquired = cards.filter((item) => relicProgress(p, item.id).level >= 0);
-      const visible = onlyOwned ? acquired : cards;
+    {owned > 0 && <section className="relic-group">
+      <h3>Собранные<span>{owned}</span></h3>
+      <div className="relic-grid">{collected.map(item => <RelicCard key={item.id} relic={item} profile={p} act={act} />)}</div>
+    </section>}
+    {!onlyOwned && groups.map(({ short, color, cards }) => {
+      const visible = cards.filter(item => relicProgress(p, item.id).level < 0);
       return visible.length > 0 && <section className="relic-group" key={short} style={{ borderTopColor: color }}>
-        <h3>{short}<span>{acquired.length} / {cards.length}</span></h3>
+        <h3>{short}<span>Осталось: {visible.length}</span></h3>
         <div className="relic-grid">{visible.map((item) => <RelicCard key={item.id} relic={item} profile={p} act={act} />)}</div>
       </section>;
     })}

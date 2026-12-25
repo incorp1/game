@@ -661,6 +661,56 @@ function combatFixture() {
   });
 }
 
+test('Добыча: все 37 обычных основ доступны на каждой ступени до эпической', () => {
+  const p = newProfile(); p.rng = 48219; game.bindRng(p);
+  const bases = new Map();
+  const slots = Object.fromEntries(game.SLOTS.map(slot => [slot, 0]));
+  for (let i = 0; i < 100000; i++) {
+    const item = game.genItem(p, 'enemy');
+    slots[game.baseOf(item.base).slot]++;
+    if (!bases.has(item.base)) bases.set(item.base, [0,0,0,0]);
+    bases.get(item.base)[item.q]++;
+    if (item.q === 3) {
+      const recipe = game.fusionRule(item);
+      assert.equal(recipe.next, 6);
+      assert.equal(recipe.count, 2);
+      assert.equal(recipe.same, true);
+    }
+  }
+  console.log('Распределение по слотам', slots, 'основ', bases.size);
+  assert.equal(bases.size, 37);
+  for (const count of Object.values(slots)) assert.ok(Math.abs(count - 20000) < 650);
+  for (const counts of bases.values()) assert.ok(counts.every(n => n > 0));
+});
+
+test('Порядок реликвий сохраняется, дубликат не меняет позицию', () => {
+  const p = newProfile();
+  const [a,b] = relicModule.RELICS.filter(r => r.tier === 0);
+  relicModule.grantRelicDrop(p,{id:a.id,amount:30});
+  assert.equal(relicModule.upgradeRelic(p,a.id),null);
+  for (const id of [b.id,a.id]) relicModule.grantRelicDrop(p,{id,amount:30,complete:true});
+  relicModule.normalizeRelics(p);
+  assert.deepEqual(p.relicOrder,[b.id,a.id]);
+});
+
+test('Переплётчик: реакция на удар и три цели без перелечения', () => {
+  const eng = combatFixture();
+  const [binder,a,b,c] = eng.enemies = ['binder','salt','root','moth'].map((type,i) => ({
+    ...enemy(type,2+i,4),id:i+1,hp:i ? i*10 : 90,max:90,
+  }));
+  eng.position(binder,1,0,4,1/60);
+  assert.equal(binder.link,a.id);
+  eng.applyEnemyDamage(binder,20);
+  assert.equal(binder.link,binder.id);
+  eng.release(binder,1);
+  assert.equal(binder.hp,90); assert.equal(a.hp,10); assert.ok(binder.cd < 6);
+  Object.assign(binder,{st:'pos',cd:0,attacks:2,hp:65});
+  eng.position(binder,1,0,4,1/60);
+  assert.deepEqual(binder.healTargets,[binder.id,a.id,b.id]);
+  eng.release(binder,1);
+  assert.deepEqual([binder.hp,a.hp,b.hp,c.hp],[90,38,48,30]);
+});
+
 test('Время этажа не обрезается на трёх минутах', () => {
   assert.equal(game.floorTime(7.1), '00:07');
   assert.equal(game.floorTime(59.8), '01:00');
@@ -2043,6 +2093,7 @@ test('Сопротивления кольца и брони учитывают �
   p.equip.ring2 = 'r';
   Object.assign(eng, { hurt: Engine.prototype.hurt, stats: { ...game.heroStats(p), dodge: 0, armor: 0 }, perks: new Set(), spec: { horizon: 1 }, ability: { defend: () => 0 }, dmgBy: {}, roomClock: 1 });
   Object.assign(eng.hero, { hp: 120, max: 120, aim: 0, shield: 0 });
+  eng.stats.rawDodge = 0; // Проверяем сопротивление гарантированному попаданию.
   eng.hurt(100, 'watcher', source);
   assert.equal(eng.hero.hp, 32); // нагрудник 5% + кольцо 7%
 });

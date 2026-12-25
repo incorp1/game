@@ -518,7 +518,8 @@ function BattleLoot({ r, heroName }: { r: Reward; heroName: string }) {
     { key: 'hero-xp', label: 'Мастерство героя', note: heroName, value: r.heroXp ?? 0, art: <Trophy size={19} color="#e9c377" /> },
     { key: 'hero-ticket', label: 'Сундук героев', note: 'Бесплатное открытие в магазине', value: r.heroTicket ? 1 : 0, art: <img width="30" height="30" src="./assets/ui/shop-chest.webp" alt="" /> },
   ].filter(({ value }) => value > 0);
-  loot.sort((a, b) => (b.rank ?? -1) - (a.rank ?? -1));
+  const category = (key: string) => key.startsWith('item-') ? 0 : key.startsWith('relic-') ? 1 : 2;
+  loot.sort((a, b) => category(a.key) - category(b.key) || (b.rank ?? -1) - (a.rank ?? -1));
   return <section className="battle-reward" aria-labelledby="battle-reward-title">
     <h3 id="battle-reward-title">Добыча</h3>
     {loot.length ? <ul className="battle-reward-grid">{loot.map(({ key, label, value, art, note, tier, color }) => <li key={key}>

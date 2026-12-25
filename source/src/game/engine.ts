@@ -70,7 +70,7 @@ export function drawArrow(g: CanvasRenderingContext2D, x: number, y: number, ang
   g.restore();
 }
 export type EType = 'salt' | 'moth' | 'watcher' | 'root' | 'binder' | 'bull' | 'mother' | 'copper' | 'bell';
-export const ENEMY_BASE_HP: Record<EType, number> = { salt: 60, moth: 45, watcher: 90, root: 75, binder: 60, bull: 960, mother: 880, copper: 80, bell: 1040 };
+export const ENEMY_BASE_HP: Record<EType, number> = { salt: 60, moth: 45, watcher: 90, root: 75, binder: 90, bull: 960, mother: 880, copper: 80, bell: 1040 };
 export const ENAMES: Record<EType, string> = {
   salt: 'Солевик', moth: 'Мольписец', watcher: 'Щитоносец', root: 'Корневик', binder: 'Переплётчик', bull: BIOMES.salt.boss, mother: BIOMES.archive.boss, copper: 'Медник', bell: BIOMES.bronze.boss,
 };
@@ -93,7 +93,7 @@ export const LESSONS: Record<string, string> = {
   moth: 'Мольписец фиксирует направление при раскрытии крыльев. Уходи вбок, а не назад, или прячься за колонну.',
   watcher: 'Щитоносец фиксирует полосу за 0,85 с. Шагни вбок или укройся за опорой — от столкновения он уязвим 1,5 с.',
   root: 'Корневик фиксирует круг под тобой или впереди. Короткий шаг в сторону, не беги через весь зал.',
-  binder: 'Переплётчик тянет нить к раненому союзнику 2 с. Попади в него или пересеки нить для щита 10 на 3 с.',
+  binder: 'Лечит раненых, под ударами — себя. Каждый третий раз лечит до трёх целей. Пересеки любую нить, чтобы сорвать лечение и получить щит 10 на 3 с.',
   motherFan: 'Морвейна раскрывает листы-укрытия. В ярости выпускает второй веер с новым прицелом: останься за листом или смени сторону.',
   motherRoot: 'Если два круга появились вместе, уходи поперёк линии между ними. Двигайся до последней отметки, затем используй паузу для выстрелов.',
   leafTrap: 'Лист с трещиной исчезает до веера. Выбери другой или отойди от круга.',
@@ -150,7 +150,7 @@ interface Enemy extends RenderPosition {
   fx: number; fy: number; dash: number; mod?: 'echo' | 'sealed'; elite: boolean;
   nav?: { point: Point; goal: Point; t: number; pillars: Rect[] };
   shield: number; attacks: number; dot: number; dotT: number;
-  flash?: number; reverse?: boolean; charges: number; back: boolean; ax: number; ay: number; hitHero: boolean; slow: number; link: number;
+  flash?: number; reverse?: boolean; charges: number; back: boolean; ax: number; ay: number; hitHero: boolean; slow: number; link: number; healTargets?: number[]; threatenedUntil?: number;
 }
 type ElementBurst = 'boltArrow' | 'darkArrow' | 'holyArrow';
 interface Arrow { returning?: boolean; outward?: number; struck?: number; origin?: Enemy; rush?: boolean; x: number; y: number; vx: number; vy: number; dist: number; dmg: number; crit: boolean; pierce: number; hit: Set<number>; target: number; ranged: number; heroBonus?: number; chargedShot?: boolean; melee?: boolean; twoHand?: boolean; passesCover?: boolean; bounce?: number; homing?: boolean; perkBounce?: boolean; ricochet?: boolean; banked?: boolean; elementalOnly?: boolean; maxRange?: number; volleyBursts?: Set<ElementBurst>; stormStrike?: boolean }
@@ -495,6 +495,13 @@ export class Engine {
 
   private applyEnemyDamage(e: Enemy, damage: number, raw=damage,crit=false,source="effect",arrow?:Arrow) {
     const before = e.hp;
+    if (e.type === 'binder' && damage > 0) {
+      e.threatenedUntil = this.roomClock + 4;
+      if (e.st === 'sig' && e.healTargets && !e.healTargets.includes(e.id)) {
+        e.healTargets[0] = e.link = e.id;
+        this.addFx(e.x, e.y - 1, 'САМОЛЕЧЕНИЕ', '#97f2d7');
+      }
+    }
     e.hp -= damage; journal.hit(e,raw,damage,before,crit,source,arrow);
     if (this.bossHealUsed || !isBoss(e.type) || before <= e.max / 2 || e.hp > e.max / 2) return;
     this.bossHealUsed = true;
@@ -1274,7 +1281,6 @@ export class Engine {
       if (dot < -0.2) { dmg *= 0.4; if (this.sound) sfx('block'); }
     }
     if (this.perks.has('finisher') && !isBoss(e.type) && e.hp < e.max * .30) dmg *= 1.4;
-    if (e.type === 'binder' && e.st === 'sig') { this.retreat(e); e.st = 'rec'; e.t = 0.6; e.cd = 6; e.link = 0; this.addFx(e.x, e.y - 1, 'ЛЕЧЕНИЕ СОРВАНО', '#f2b544'); }
     const nm = this.stats.named;
     if (primary && a.crit && nm.includes('critReload') && this.hero.reloadCd <= 0) { this.hero.cd = 0; this.hero.reloadCd = 3; this.addFx(this.hero.x, this.hero.y - 0.8, 'отдача', '#f2b544'); }
     const w = this.stats.weapon, r = this.stats.weaponRank ?? 0, state = this.arsenal, now = this.roomClock;
@@ -1842,12 +1848,14 @@ export class Engine {
   }
 
   private interruptLink(e: Enemy) {
-    const ally = this.enemies.find(o => o.id === e.link);
+    const ally = this.enemies.find(o => {
+      if (o === e || o.hp <= 0 || !(e.healTargets?.includes(o.id) ?? (o.id === e.link))) return false;
+      const dx = o.x-e.x, dy = o.y-e.y;
+      const t = ((this.hero.x-e.x)*dx+(this.hero.y-e.y)*dy) / (dx*dx+dy*dy || 1);
+      return t > .08 && t < .92 && dist(this.hero.x,this.hero.y,e.x+t*dx,e.y+t*dy) <= HERO_RADIUS+.12;
+    });
     if (!ally) return;
-    const dx = ally.x-e.x, dy = ally.y-e.y;
-    const t = ((this.hero.x-e.x)*dx+(this.hero.y-e.y)*dy) / (dx*dx+dy*dy || 1);
-    if (t <= .08 || t >= .92 || dist(this.hero.x,this.hero.y,e.x+t*dx,e.y+t*dy) > HERO_RADIUS+.12) return;
-    this.retreat(e); e.link = 0; e.st = 'rec'; e.t = .8; e.cd = 6;
+    this.retreat(e); e.link = 0; e.healTargets = undefined; e.st = 'rec'; e.t = .8; e.cd = 4;
     this.giveShield(10,3,'intercept');
     ally.windowUntil = e.windowUntil = this.roomClock + 1.6;
     if (this.sound) sfx('intercept');
@@ -2194,12 +2202,20 @@ export class Engine {
         if (!sight) chase(1.4);
         else if (want) drift(nx * want, ny * want, 1.4);
         if (e.cd <= 0) {
-          const ally = this.enemies.filter((o) => o !== e && o.st !== 'spawn' && o.type !== 'binder' && (o.hp < o.max || (this.spec?.scenario === 'intercept' && !e.attacks)))
-            .sort((a, b) => dist(a.x, a.y, e.x, e.y) - dist(b.x, b.y, e.x, e.y))[0];
-          if (ally && this.los(e.x,e.y,ally.x,ally.y)) {
-            e.link = ally.id; sig(2);
-            if (!this.linkHint) { this.linkHint = true; this.addFx(e.x,e.y-1,'Пересеки нить → щит','#97f2d7'); }
-          } else e.cd = 1;
+          const intercept = this.spec?.scenario === 'intercept' && !e.attacks;
+          const targets = this.enemies.filter(o => o.hp > 0 && o.st !== 'spawn' && (o === e
+            ? o.hp < o.max
+            : o.type !== 'binder' && (o.hp < o.max || intercept) && this.los(e.x,e.y,o.x,o.y)));
+          const priority = (o: Enemy) => o === e && (e.threatenedUntil ?? 0) > this.roomClock ? -1 : o.hp / o.max;
+          targets.sort((a,b) => priority(a) - priority(b));
+          if (targets.length) {
+            e.healTargets = targets.slice(0, e.attacks % 3 === 2 ? 3 : 1).map(o => o.id);
+            e.link = e.healTargets[0];
+            sig(intercept ? 2 : 1.35);
+            if (e.healTargets.length > 1 || e.link === e.id) {
+              this.addFx(e.x,e.y-1,e.healTargets.length > 1 ? 'ОБЩЕЕ ЛЕЧЕНИЕ' : 'САМОЛЕЧЕНИЕ','#97f2d7');
+            } else if (!this.linkHint) { this.linkHint = true; this.addFx(e.x,e.y-1,'Пересеки нить → щит','#97f2d7'); }
+          } else e.cd = .45;
         }
         break;
       }
@@ -2391,9 +2407,15 @@ export class Engine {
     }
     switch (e.type) {
       case 'binder': {
-        const a = this.enemies.find((o) => o.id === e.link);
-        if (a) { const heal = Math.min(a.max - a.hp, Math.round(18 * this.attackMultiplier(e))); a.hp += heal; this.addFx(a.x, a.y - 0.8, `+${heal}`, '#6fbf73'); }
-        e.lastTrick=undefined; e.link = 0; e.st = 'rec'; e.t = 0.5; e.cd = 6; break;
+        for (const a of this.enemies) {
+          if (!e.healTargets?.includes(a.id) || a.hp <= 0 || a.hp >= a.max || a.st === 'spawn') continue;
+          if (a !== e && !this.los(e.x,e.y,a.x,a.y)) continue;
+          const power = Math.max(28 * this.attackMultiplier(e), a.max * (a === e ? .12 : .22));
+          const heal = Math.min(a.max - a.hp, Math.round(power));
+          a.hp += heal;
+          this.addFx(a.x, a.y - .8, '+' + Math.round(heal), '#6fbf73');
+        }
+        e.healTargets = undefined; e.lastTrick=undefined; e.link = 0; e.st = 'rec'; e.t = .5; e.cd = 3.4; break;
       }
       case 'mother': {
         const base = Math.atan2(e.fy, e.fx);
@@ -3186,8 +3208,15 @@ export class Engine {
       }
     }
     if (e.st === 'sig' && e.type === 'binder' && e.link) {
-      const a = this.enemies.find((o) => o.id === e.link);
-      if (a) { g.strokeStyle = '#7cf3bb'; g.lineWidth = 3; g.setLineDash([5, 3]); g.beginPath(); g.moveTo(x, y); g.lineTo(drawX(a, alpha) * C, drawY(a, alpha) * C); g.stroke(); g.setLineDash([]); }
+      g.strokeStyle = '#7cf3bb'; g.lineWidth = 3; g.setLineDash([5, 3]);
+      for (const a of this.enemies) {
+        if (a.hp <= 0 || !e.healTargets?.includes(a.id)) continue;
+        g.beginPath();
+        if (a === e) g.arc(x, y, r + 4, 0, Math.PI * 2);
+        else { g.moveTo(x, y); g.lineTo(drawX(a, alpha) * C, drawY(a, alpha) * C); }
+        g.stroke();
+      }
+      g.setLineDash([]);
     }
     return;
     }

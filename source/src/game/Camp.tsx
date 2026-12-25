@@ -483,7 +483,7 @@ function GearCardBody({ it, p, act }: { it: Item; p: Profile; act: Act }) {
   const tiers = itemRarityChecklist(it).filter(tier => tier.effects.length > 0);
   return <>
     <div className="gear-detail-hero">
-      <div className="gear-detail-icon">
+      <div className="gear-detail-icon" data-frame={rarityFrame(it.q)}>
         <ItemImg base={it.base} s={46} />
         {[0, 1].map((wing) => <svg key={wing} className="gear-detail-wing" viewBox="0 0 28 22" aria-hidden="true"><path className="gear-rarity-fold" strokeWidth="1.5" d="M27 5Q18 7 3 2l6 7-6 1 9 5-3 2q8 5 18 2z"/><path fill="none" stroke="var(--gear-rarity)" d="m8 5 17 5m-14 3 14 3"/></svg>)}
         <span className="gear-detail-seal"><SlotIcon size={13} aria-hidden="true" /></span>
@@ -531,7 +531,7 @@ function GearTab({ p, act, st, score, initialItem = null }: { p: Profile; act: A
 
   const slots = (group: readonly EquipSlot[], label: string) => <div className="inv-slots" role="group" aria-label={label}>{group.map((slot) => {
     const item = findItem(p, p.equip[slot]);
-    return <button key={slot} type="button" aria-label={`${SLOT_NAMES[slot]}: ${item ? itemName(item) : 'пусто, показать предметы'}`} aria-pressed={!item ? filter === slotKind(slot) : undefined} onClick={() => item ? openItem(item.id) : setFilter(slotKind(slot))} className={item ? 'inv-slot-equipped' : undefined} style={item ? rarityStyle(item.q) : undefined}>
+    return <button key={slot} type="button" aria-label={`${SLOT_NAMES[slot]}: ${item ? `${itemName(item)}, ${Q_NAMES[item.q]}` : 'пусто, показать предметы'}`} aria-pressed={!item ? filter === slotKind(slot) : undefined} onClick={() => item ? openItem(item.id) : setFilter(slotKind(slot))} className={item ? 'inv-slot-equipped' : undefined} data-frame={item && rarityFrame(item.q)} style={item ? rarityStyle(item.q) : undefined}>
       {item && <GearXpMark p={p} item={item} />}<span className={item ? '' : 'inv-slot-ghost'}><ItemImg s={32} base={item?.base ?? BASES.find((b) => b.slot === slotKind(slot))!.id} /></span>
       <b>{SLOT_NAMES[slot]}</b>
     </button>;

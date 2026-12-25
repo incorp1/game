@@ -152,7 +152,17 @@
 
 /* Ячейки экипировки и материалов используют один визуальный язык редкости. */
 .rarity-cell { position: relative; isolation: isolate; border: 2px solid var(--gear-rarity); border-radius: 6px; background: radial-gradient(ellipse at 48% 0%, #ffffff23, transparent 70%), linear-gradient(165deg, #0e131933, #0e1319d6), var(--gear-rarity); box-shadow: inset 0 0 0 1px #0f141a8a; }
-.rarity-cell[data-frame='perfect'], .rarity-cell[data-frame='legendary'] { box-shadow: inset 0 0 0 2px #13181eba, inset 0 0 0 3px var(--gear-rarity); }
+body .inv-grid .rarity-cell[data-frame='perfect'], body .inv-slots button[data-frame='perfect'],
+body .gear-detail-icon[data-frame='perfect'], body .fusion-tile[data-frame='perfect'] {
+  position: relative; border-color: #f4daff;
+  box-shadow: inset 0 0 0 2px #52266c, inset 0 0 0 4px #dfabff;
+}
+body [data-frame='perfect']::after {
+  content: '★'; position: absolute; top: 1px; right: 1px; z-index: 3;
+  width: 16px; text-align: center; font: bold 12px/16px sans-serif;
+  color: #ffe9ac; background: #502466; border-radius: 3px 6px 3px 8px; pointer-events: none;
+}
+.rarity-cell[data-frame='legendary'] { box-shadow: inset 0 0 0 2px #13181eba, inset 0 0 0 3px var(--gear-rarity); }
 .rarity-cell[data-frame='ancient'], .rarity-cell[data-frame='mythic'], .rarity-cell[data-frame='titan'], .rarity-cell[data-frame='chaos'] { box-shadow: inset 0 0 0 2px #13181eba, inset 0 0 0 3px var(--gear-rarity); }
 .rarity-cell:is([data-frame='ancient'], [data-frame='mythic'], [data-frame='titan'], [data-frame='chaos'])::before { content: ''; position: absolute; inset: 1px; pointer-events: none; background: var(--gear-rarity); clip-path: polygon(0 0, 18% 0, 0 18%, 0 0, 100% 0, 100% 18%, 82% 0, 100% 0, 100% 100%, 82% 100%, 100% 82%, 100% 100%, 0 100%, 0 82%, 18% 100%, 0 100%); }
 .rarity-cell[data-frame='chaos'] { background: radial-gradient(ellipse at top, #dcb9ff66, transparent 62%), linear-gradient(145deg, #71287e, #201630 55%, #465694); }

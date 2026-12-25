@@ -46,6 +46,7 @@ export function relicTrial(p: RelicState, id: string, level: number) {
 }
 export type RelicDrop = { id: string; amount: number; complete?: boolean };
 export type RelicState = {
+  relicOrder?: string[];
   relicChestStreak?: { tier: number; misses: number };
   relics?: Record<string, RelicProgress>;
   maxHorizon: number;
@@ -73,6 +74,8 @@ export function normalizeRelics(p: RelicState) {
     };
   }
   p.relics = clean;
+  p.relicOrder = [...new Set(Array.isArray(p.relicOrder) ? p.relicOrder : [])]
+    .filter(id => RELIC_BY_ID.has(id) && clean[id]?.level >= 0);
   const legacy = p as RelicState & { relicSlots?: unknown; relicFocus?: unknown };
   delete legacy.relicSlots;
   delete legacy.relicFocus;
@@ -104,6 +107,7 @@ export function upgradeRelic(p: RelicState, id: string, track: RelicTrack = 'lev
   if (old.shards < cost.shards) return 'Не хватает осколков этой реликвии';
   if (p.coins < cost.coins) return 'Не хватает монет';
   p.coins -= cost.coins;
+  if (cost.kind === 'unlock') (p.relicOrder ??= []).unshift(id);
   (p.relics ??= {})[id] = { ...old, ...(cost.kind === 'unlock' ? startTrial(p, id) : {}), shards: old.shards - cost.shards, level: old.level + Number(cost.kind !== 'star'), stars: old.stars + Number(cost.kind === 'star') };
   return null;
 }
@@ -113,7 +117,9 @@ export function grantRelicDrop(p: RelicState, drop: RelicDrop) {
   const old = relicProgress(p, drop.id);
   const amount = drop.complete === true ? RELIC_RARITIES[relic.tier].unlock : integer(drop.amount, 0, 60);
   if (!amount) return;
-  (p.relics ??= {})[drop.id] = drop.complete === true && old.level < 0
+  const unlocked = drop.complete === true && old.level < 0;
+  if (unlocked) (p.relicOrder ??= []).unshift(drop.id);
+  (p.relics ??= {})[drop.id] = unlocked
     ? { ...old, ...startTrial(p, drop.id), level: 0 }
     : { ...old, shards: Math.min(9999, old.shards + amount) };
 }
