@@ -2949,13 +2949,8 @@ export class Engine {
       g.closePath(); g.fill();
       g.restore();
     }
-    const target = this.aimEnemy;
-    if (target && this.enemies.includes(target)) {
-      g.strokeStyle = this.aimReady ? '#f2b544' : '#ece6da';
-      g.lineWidth = 1.5; g.beginPath();
-      g.arc(drawX(target, alpha) * C, drawY(target, alpha) * C, target.r * C + 5, 0, Math.PI * 2); g.stroke();
-    }
     const h = this.hero, hx = drawX(h, alpha), hy = drawY(h, alpha);
+    const heroFeet = view.feetY(hy * C, HERO_HEIGHT / 2);
     const facing = this.releaseT > 0 ? this.shotAngle : h.aim;
     const drawHero = () => {
     // Контрастная пара засечек не перекрывает здоровье, щит и предупреждения.
@@ -2973,15 +2968,19 @@ export class Engine {
     if (!(h.inv > 0 && Math.floor(h.inv * 20) % 2)) {
       g.drawImage(this.getLantern(), hx * C - 70, hy * C - 70, 140, 140);
       if (this.engr) {
-        const t = ts / 1600; g.save(); g.translate(hx * C, hy * C + 2); g.scale(1, 0.55);
+        const t = ts / 1600; g.save(); g.translate(hx * C, heroFeet); g.scale(1, 0.55);
         g.strokeStyle = this.engr.c; g.globalAlpha = 0.55; g.lineWidth = 1.5; g.beginPath(); g.arc(0, 0, 20, 0, Math.PI * 2); g.stroke();
         g.fillStyle = this.engr.c; g.font = '700 8px Rubik, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
         for (let i = 0; i < 4; i++) { const a = t + (i * Math.PI) / 2; g.fillText(this.engr.rune, Math.cos(a) * 20, Math.sin(a) * 20); }
         g.restore(); g.globalAlpha = 1; g.textBaseline = 'alphabetic';
       }
-      drawBattleShadow(g, hx * C, hy * C + HERO_HEIGHT / 2, HERO_RADIUS * C);
+      drawBattleShadow(g, hx * C, heroFeet, HERO_RADIUS * C);
+      if (h.shield > 0) {
+        g.save(); g.strokeStyle = '#7fb3d9'; g.lineWidth = 2;
+        g.beginPath(); g.ellipse(hx*C, heroFeet, 17, 9, 0, 0, Math.PI*2); g.stroke(); g.restore();
+      }
       g.save(); g.strokeStyle = '#70ffe2'; g.lineWidth = 2;
-      g.beginPath(); g.ellipse(hx*C, hy*C + HERO_HEIGHT / 2, 13, 6, 0, 0, Math.PI*2); g.stroke(); g.restore();
+      g.beginPath(); g.ellipse(hx*C, heroFeet, 13, 6, 0, 0, Math.PI*2); g.stroke(); g.restore();
       const outfit = ok(this.equippedHeroSprite) ? this.equippedHeroSprite : SPR[this.ability.build.id];
       if (ok(outfit)) {
         const bob = this.walking ? Math.sin(ts / 78) * 1.4 : 0;
@@ -2998,7 +2997,6 @@ export class Engine {
       } else {
         g.fillStyle = '#f2b544'; g.beginPath(); g.arc(hx * C, hy * C, 0.3 * C, 0, Math.PI * 2); g.fill();
       }
-      if (h.shield > 0) { g.strokeStyle = '#7fb3d9'; g.lineWidth = 2; g.beginPath(); g.arc(hx * C, hy * C, 0.55 * C, 0, Math.PI * 2); g.stroke(); }
     }
     if (this.releaseT > 0) {
       const x = (hx + 0.7 * Math.cos(facing)) * C, y = (hy + 0.7 * Math.sin(facing)) * C;
@@ -3181,6 +3179,8 @@ export class Engine {
 
   private drawEnemy(e: Enemy, alpha: number, ts: number, view: BattleView, warnings: boolean) {
     const g = this.ctx, C = CELL, x = drawX(e, alpha) * C, y = drawY(e, alpha) * C, r = e.r * C;
+    const halfHeight = r * 1.45;
+    const feet = view.feetY(y, halfHeight);
     if (!warnings && e.impulse) {
       // След исчезает вместе с импульсом, без отдельных частиц.
       const fade = e.impulse.left / .14;
@@ -3210,14 +3210,14 @@ export class Engine {
     }
     const m=e.maneuver;
     if(m?.kind==='pair' && (m.elapsed<.13 || (m.elapsed>.25 && m.elapsed<.40))) {
-      g.save(); g.strokeStyle='#fff4ae'; g.lineWidth=3; g.beginPath(); g.arc(x,y,r+5,0,Math.PI*2); g.stroke(); g.restore();
+      g.save(); g.strokeStyle='#fff4ae'; g.lineWidth=3; g.beginPath(); g.ellipse(x,feet,r+5,(r+5)*.55,0,0,Math.PI*2); g.stroke(); g.restore();
     }
     if(m?.kind==='sprint' && m.wait>0) guide(g,x,y,m.angle,r,Math.hypot(m.dx,m.dy)*C,1-m.wait/.35,'#ffae6e');
     if(e.pendingTrick==='pulse' || (m?.kind==='pulse' && m.fired)) {
       const angle=m?.angle ?? Math.atan2(e.fy,e.fx);
       g.save(); g.strokeStyle='#89e5bb'; g.lineWidth=2; g.setLineDash([6,4]); g.beginPath();
       g.moveTo(x,y); g.lineTo(x+Math.cos(angle)*14*C,y+Math.sin(angle)*14*C); g.stroke();
-      g.setLineDash([]); g.strokeStyle='#ff826e'; g.beginPath(); g.arc(x,y,r+5,0,Math.PI*2); g.stroke(); g.restore();
+      g.setLineDash([]); g.strokeStyle='#ff826e'; g.beginPath(); g.ellipse(x,feet,r+5,(r+5)*.55,0,0,Math.PI*2); g.stroke(); g.restore();
     }
     if(e.pendingTrick==='fan' || e.pendingTrick==='pulse') guide(g,x,y,Math.atan2(e.pendingTrick==='pulse'?e.ay:0,e.ax),r,Math.hypot(e.ax,e.pendingTrick==='pulse'?e.ay:0)*C,1-e.t/(e.windup||1),'#ffd489');
     // Предупреждения контактных атак и опасных зон.
@@ -3255,7 +3255,7 @@ export class Engine {
       for (const a of this.enemies) {
         if (a.hp <= 0 || !e.healTargets?.includes(a.id)) continue;
         g.beginPath();
-        if (a === e) g.arc(x, y, r + 4, 0, Math.PI * 2);
+        if (a === e) g.ellipse(x, feet, r + 4, (r + 4) * .55, 0, 0, Math.PI * 2);
         else { g.moveTo(x, y); g.lineTo(drawX(a, alpha) * C, drawY(a, alpha) * C); }
         g.stroke();
       }
@@ -3266,14 +3266,16 @@ export class Engine {
     const spr = SPR[e.type];
     const col = { salt: '#d9e2e6', moth: '#8a6fb0', watcher: '#7a8a96', root: '#6b8a4e', binder: '#c9a46a', bull: '#a8573f', mother: '#d8cfa8', copper: '#c87a48', bell: '#b08a4a' }[e.type];
     g.fillStyle = col;
-    drawBattleShadow(g, x, y + r * 1.35, r);
+    drawBattleShadow(g, x, feet, r);
     g.save(); g.strokeStyle = isBoss(e.type) ? '#ffb055' : '#ff7785'; g.lineWidth = isBoss(e.type) ? 2 : 1.25;
-    g.beginPath(); g.ellipse(x, y + r * 1.35, r+2, r*.58, 0, 0, Math.PI*2); g.stroke(); g.restore();
+    g.beginPath(); g.ellipse(x, feet, r+2, r*.58, 0, 0, Math.PI*2); g.stroke(); g.restore();
     // Кольца лежат у ног: спрайт закрывает дальнюю дугу, а преграды закрывают дальних врагов целиком.
     const ring = (radius: number, color: string, width: number, dash: number[] = [], start = 0, end = 2 * Math.PI) => {
       g.save(); g.strokeStyle = color; g.lineWidth = width; g.setLineDash(dash);
-      g.beginPath(); g.ellipse(x, y, radius, radius * .55, 0, start, end); g.stroke(); g.restore();
+      g.beginPath(); g.ellipse(x, feet, radius, radius * .55, 0, start, end); g.stroke(); g.restore();
     };
+    if (this.aimEnemy === e) ring(r + 5, this.aimReady ? '#f2b544' : '#ece6da', 1.5);
+    if ((e.windowUntil ?? 0) > this.roomClock) ring(r + 7, '#ffdb84', 2);
     if (e.aura) {
       const epic = this.spec.route === 'epic';
       ring(r * 1.32, epic ? '#e7aaff' : '#ffc979', 2, epic ? [4, 3] : []);
@@ -3294,9 +3296,9 @@ export class Engine {
     }
     if (ok(spr)) {
       const sc = (e.type === 'moth' && e.st === 'sig' ? 1.3 : 1) * (e.st === 'sig' ? 1.08 : 1);
-      const sz = r * 2.9 * sc * (1 + Math.sin(ts / 220 + e.id) * 0.04);
+      const sz = halfHeight * 2 * sc * (1 + Math.sin(ts / 220 + e.id) * 0.04);
       if (e.st === 'sig') { g.fillStyle = 'rgba(217,84,63,0.25)'; g.beginPath(); g.arc(x, y, r + 5, 0, Math.PI * 2); g.fill(); }
-      g.save(); view.upright(g, x, y);
+      g.save(); view.upright(g, x, feet);
       if (e.role) {
         g.save();
         const color = { ink: '#d894ff', sculptor: '#8ceaff', chime: '#ffd27a' }[e.role];
@@ -3307,7 +3309,7 @@ export class Engine {
       }
       if (e.type==='bell' && (e.windowUntil ?? 0) > this.roomClock) { g.rotate(-.16); g.scale(1.05,.84); }
       if(e.maneuver?.kind==='sprint' && e.maneuver.wait>0) g.scale(1.08,.78);
-      drawBattleSprite(g, spr, 0, sz * .5 - 2, sz, e.fx < 0);
+      drawBattleSprite(g, spr, 0, -2, sz, e.fx < 0);
       g.restore();
       if ((e.flash ?? 0) > 0) { g.globalAlpha = 0.55; g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1; }
     } else if (e.type === 'moth') {
@@ -3323,9 +3325,6 @@ export class Engine {
     } else {
       g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
       if (e.type === 'bull') { g.fillStyle = '#ece6da'; g.beginPath(); g.moveTo(x - r, y - r * 0.5); g.lineTo(x - r * 1.4, y - r * 1.2); g.lineTo(x - r * 0.6, y - r * 0.8); g.moveTo(x + r, y - r * 0.5); g.lineTo(x + r * 1.4, y - r * 1.2); g.lineTo(x + r * 0.6, y - r * 0.8); g.fill(); }
-    }
-    if ((e.windowUntil ?? 0) > this.roomClock) {
-      g.strokeStyle='#ffdb84'; g.lineWidth=2; g.beginPath(); g.ellipse(x,y,r+5,r*.6,0,0,Math.PI*2); g.stroke();
     }
     if (e.st === 'stun') { g.save(); view.upright(g, x, y); g.fillStyle = '#f2b544'; g.font = '700 11px Rubik'; g.textAlign = 'center'; g.fillText('★', 0, -r * 3 - 6); g.restore(); }
     if (!isBoss(e.type)) {

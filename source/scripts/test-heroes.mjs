@@ -118,6 +118,10 @@ test('Проекция боя сохраняет направление джой
   const view = await import('../src/game/battle-view.ts');
   for (const height of [480, 540, 660]) {
     const camera = view.battleView(360, height);
+    for (const halfHeight of [18, .36*30*1.45, .85*30*1.45]) {
+      const feet = camera.feetY(180, halfHeight);
+      assert.ok(Math.abs(camera.y(feet) - camera.y(180) - halfHeight) < 1e-6);
+    }
     for (const x of [0, 360]) assert.ok(camera.x(x) >= 12 && camera.x(x) <= 348);
     assert.equal(camera.y(0), 23);
     assert.equal(camera.y(height), height - 11);

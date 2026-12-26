@@ -16,6 +16,8 @@ export function battleView(width: number, height: number) {
     ground(g: CanvasRenderingContext2D) { g.transform(scale, 0, 0, sy, tx, ty); },
     x(x: number) { return tx + scale * x; },
     y(y: number) { return ty + sy * y; },
+    // Координата на полу для нижнего края вертикального спрайта без сжатия камеры.
+    feetY(center: number, halfHeight: number) { return center + halfHeight / sy; },
     upright(g: CanvasRenderingContext2D, x: number, y: number) {
       g.translate(x, y);
       g.scale(1 / scale, 1 / sy);
