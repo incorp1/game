@@ -1,4 +1,6 @@
-import { floorTime } from './model';
+import { S_REDEEM_COST } from './ascended';
+import './forge-panel.css';
+import { floorTime, forgeMarks } from './model';
 import * as journal from './telemetry';
 import {snapshot,reason} from './ledger';
 import { Values, More } from './QuickInfo';
@@ -456,6 +458,10 @@ export default function Run({ profile, training, trainingHorizon, trainingRoute,
               </header>
               {(openedFloor || openedRoute) && <p className="battle-result-unlock">{[openedFloor && `Открыт этаж ${p.maxHorizon}`, openedRoute && `Открыт режим «${routeName(openedRoute)}»`].filter(Boolean).join(' · ')}</p>}
               {total.beacon && <p className="battle-result-unlock">{total.beacon}</p>}
+              {!!total.marksEarned && <div className="victory-marks">
+                <span>Знаки экспедиции <strong>+{total.marksEarned}</strong></span>
+                <span>{forgeMarks(p) >= S_REDEEM_COST ? 'Кузница · обмен S доступен' : <>Кузница · S {forgeMarks(p)}/{S_REDEEM_COST}</>}</span>
+              </div>}
               {!!total.equipmentXp && <p className="text-xs text-center text-[#b6ddcd]">Снаряжение · +{total.equipmentXp} опыта</p>}
               {total.heroTicket && <p className="text-center text-sm text-[#ffe0a1]">Сундук героев · +1 бесплатное открытие в магазине</p>}
               {total.forgeHint && <p className="text-xs text-center text-[#ffdb9b]">{total.forgeHint}</p>}

@@ -5,6 +5,7 @@ import { useState, type CSSProperties } from 'react';
 import { ASCENDED_BY_ID, ASCENDED_GEAR, EQUIPMENT_CHEST_PRICE, EQUIPMENT_GUARANTEE, FORGE_ESSENCE, NORMAL_CHEST_ODDS, SIGNATURES, S_REDEEM_COST, STONE_CHANCE, S_TOTAL_WEIGHT } from './ascended';
 import { dismantleForEssence, divineMaterials, equipmentMisses, essenceMaterials, essenceYield, forgeDivineGear, forgeEssence, forgeMarks, itemName, openEquipmentChest, redeemSAtForge, Q_COLORS, Q_NAMES, type Profile } from './model';
 import './ascended.css';
+import './forge-panel.css';
 
 type Props = { p: Profile; act: (fn: () => string | null, message?: string) => void };
 type Prize = Extract<ReturnType<typeof openEquipmentChest>, { item: unknown }>;
@@ -38,19 +39,55 @@ export function EquipmentShop({ p, act, onBag }: Props & { onBag: (id: string) =
   </section>;
 }
 
-export function DivineForge({ p, act }: Props) {
+type ForgePanel = 'upgrade' | 'ss' | 'scrap' | 'engrave' | 'exchange';
+const choices = ASCENDED_GEAR.filter(item => item.grade === 'S');
+
+export function DivineForge({ p, act, panel, onPanel, children }: Props & {
+  panel: ForgePanel; onPanel: (panel: ForgePanel) => void; children: React.ReactNode;
+}) {
   const [id, setId] = useState('ss-weapon');
   const [scrap, setScrap] = useState('');
   const [sTarget, setSTarget] = useState('s-0-0');
   const [confirm, setConfirm] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const target = ASCENDED_BY_ID.get(id)!;
-  const materials = divineMaterials(p, id);
+  const materials = panel === 'ss' ? divineMaterials(p, id) : [];
   const eligible = selected.filter((id) => materials.some((item) => item.id === id));
-  const allScrap = essenceMaterials(p);
+  const allScrap = panel === 'scrap' ? essenceMaterials(p) : [];
   const scrapItem = allScrap.find((item) => item.id === scrap);
   const essence = forgeEssence(p);
-  return <details className="asc-forge market-chest"><summary className="font-display">Ковка SS</summary>
+  const marks = forgeMarks(p);
+  const ready = marks >= S_REDEEM_COST;
+  const exchange = panel === 'exchange';
+  const reward = ASCENDED_BY_ID.get(sTarget)!;
+  return <div className="smith">
+    <button className="smith-marks" aria-expanded={exchange} onClick={() => onPanel(exchange ? 'upgrade' : 'exchange')}>
+      <span className="smith-rank">S</span>
+      <span className="smith-balance">
+        <span>Знаки экспедиции <b>{marks} / {S_REDEEM_COST}</b></span>
+        <span className="smith-track"><span style={{ width: Math.min(100, marks * 100 / S_REDEEM_COST) + '%' }} /></span>
+      </span>
+      <strong>{exchange ? 'Свернуть' : ready ? 'Обменять' : 'Выбрать'}</strong>
+    </button>
+    {children}
+    {exchange && <section className="smith-body" aria-label="Обмен знаков">
+      <h3 className="font-display">Эпический предмет S</h3>
+      <p>За босса с 7-го этажа: 1 знак на обычном, 2 на героическом, 3 на эпическом.</p>
+      <div className="smith-grid" role="group" aria-label="Выбрать награду">
+        {choices.map(item => <button key={item.id} aria-label={item.name} aria-pressed={item.id === sTarget}
+          onClick={() => { setSTarget(item.id); setConfirm(false); }}><GearArt base={item.id} size={36} /></button>)}
+      </div>
+      <div className="smith-preview" aria-live="polite"><b>{reward.name}</b>
+        {SIGNATURES[sTarget] && <div className="field-tip"><Effect text={SIGNATURES[sTarget]} /></div>}
+      </div>
+      <button className="btn-primary w-full" disabled={!ready} onClick={() => {
+        if (!confirm) return setConfirm(true);
+        setConfirm(false);
+        act(() => redeemSAtForge(p, sTarget), 'Получено: ' + reward.name);
+      }}>{!ready ? 'Осталось собрать: ' + (S_REDEEM_COST - marks) : (confirm ? 'Подтвердить' : 'Обменять') + ' · ' + S_REDEEM_COST + ' знаков'}</button>
+      {confirm && <button className="btn-sec w-full" onClick={() => setConfirm(false)}>Отмена</button>}
+    </section>}
+    {panel === 'ss' && <section className="asc-forge smith-body" aria-label="Ковка SS">
     <label>Предмет<select className="btn-sec" value={id} onChange={(e) => { setId(e.target.value); setSelected([]); setConfirm(false); }}>{ASCENDED_GEAR.filter((item) => item.grade === 'SS').map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
     <div className="asc-recipe"><GearArt base={id} size={60} /><div><b>{target.name}</b><div className="field-tip"><Effect text={SIGNATURES[id]}/></div></div></div>
     <p>Мифические S в слоте: {materials.length} доступны · нужно 2</p>
@@ -58,12 +95,13 @@ export function DivineForge({ p, act }: Props) {
     <p>Эссенция: <b>{essence} / {FORGE_ESSENCE}</b> · Камни: <b>{p.specialStones}</b></p>
     <button className="btn-primary w-full" disabled={eligible.length !== 2 || essence < FORGE_ESSENCE} onClick={() => { if (!confirm) return setConfirm(true); setConfirm(false); act(() => forgeDivineGear(p, id, eligible), 'Предмет SS создан'); }}>{confirm ? 'Подтвердить расход материалов' : 'Выковать SS'}</button>
     {confirm && <button className="btn-sec" onClick={() => setConfirm(false)}>Отмена</button>}
-    <details className="asc-scrap"><summary>Обмен знаков · класс S</summary>
-      <p>{forgeMarks(p)} / {S_REDEEM_COST} знаков · с 7-го этажа: +1 / +2 / +3 по сложности</p>
-      <label>Выбрать награду<select className="btn-sec" value={sTarget} onChange={(event) => setSTarget(event.target.value)}>{ASCENDED_GEAR.filter((item) => item.grade === 'S').map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-      <button className="btn-sec" disabled={forgeMarks(p) < S_REDEEM_COST} onClick={() => act(() => redeemSAtForge(p, sTarget), 'S-предмет получен')}>Обменять · {S_REDEEM_COST} знаков</button>
-    </details>
-    <details className="asc-scrap"><summary>Разбор обычной экипировки</summary><label>Предмет для необратимого разбора<select className="btn-sec" value={scrapItem?.id ?? ''} onChange={(e) => setScrap(e.target.value)}><option value="">Выбрать из сумки</option>{allScrap.map((item) => <option key={item.id} value={item.id}>{itemName(item)} · {Q_NAMES[item.q]} · {item.id}</option>)}</select></label>
-    <button className="btn-sec" disabled={!scrapItem} onClick={() => { if (scrapItem) act(() => dismantleForEssence(p, scrapItem.id), 'Эссенция получена'); setScrap(''); }}>{scrapItem ? `Разобрать · +${essenceYield(scrapItem)} эссенции` : 'Разобрать'}</button></details>
-  </details>;
+    </section>}
+    {panel === 'scrap' && <section className="asc-forge smith-body">
+      <h3 className="font-display">Разбор · {essence} эссенции</h3>
+      <p>Эссенция нужна для ковки SS. Разбор нельзя отменить.</p>
+      <label>Обычная экипировка<select className="btn-sec" value={scrapItem?.id ?? ''} onChange={(e) => { setScrap(e.target.value); setConfirm(false); }}><option value="">Выбрать из сумки</option>{allScrap.map((item) => <option key={item.id} value={item.id}>{itemName(item)} · {Q_NAMES[item.q]} · {item.id}</option>)}</select></label>
+    <button className="btn-sec" disabled={!scrapItem} onClick={() => { if (!confirm) return setConfirm(true); setConfirm(false); if (scrapItem) act(() => dismantleForEssence(p, scrapItem.id), 'Эссенция получена'); setScrap(''); }}>{scrapItem ? `${confirm ? 'Подтвердить' : 'Разобрать'} · +${essenceYield(scrapItem)} эссенции` : 'Разобрать'}</button>
+      {confirm && <button className="btn-sec" onClick={() => setConfirm(false)}>Отмена</button>}
+    </section>}
+  </div>;
 }

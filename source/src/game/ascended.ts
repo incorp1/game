@@ -54,4 +54,4 @@ export const EQUIPMENT_GUARANTEE = 60;
 export const STONE_CHANCE = 3;
 export const FORGE_ESSENCE = 2500;
 export const NORMAL_CHEST_ODDS = [{ q: 1, weight: 5700 }, { q: 2, weight: 3500 }, { q: 3, weight: 599 }] as const;
-export const S_REDEEM_COST = 150;
+export const S_REDEEM_COST = 300;

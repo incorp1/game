@@ -730,6 +730,7 @@ export function forgeDivineGear(p: Profile, id: string, ids: readonly string[]):
 export interface Reward {
   beacon?: string;
   equipmentXp?: number;
+  marksEarned?: number;
   forgeHint?: string;
   bargainReward?: string;
   coins: number;
@@ -879,6 +880,7 @@ export function finishFloor(p: Profile, boss: Roll, kills: number, hero: HeroId,
   total.equipmentXp = awardGearXp(p, run.gearBases ?? equippedGearBases(p), depth, run.route ?? 'standard');
   const rewards = ROUTE_REWARDS[run.route ?? 'standard'];
   if (depth >= 7) {
+    total.marksEarned = rewards.marks;
     p.forgeMarks = forgeMarks(p) + rewards.marks;
     total.notes.push(`Кузница: знаки экспедиции ×${rewards.marks}`);
   }

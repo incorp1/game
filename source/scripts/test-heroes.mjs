@@ -2641,7 +2641,8 @@ test('Бонус режима начисляется один раз, знаки
     const boss=rollRoom(p,'boss',1,9,game.biomeOf(28),false,28,route);
     p.run={node:9,h:28,route,roll:boss,total:game.emptyReward(),pending:[]};
     const stones=p.specialStones;
-    game.finishFloor(p,boss,1,p.activeHero,28);
+    const result=game.finishFloor(p,boss,1,p.activeHero,28);
+    assert.equal(result.marksEarned,i+1);
     assert.equal(game.forgeMarks(p),i+1);
     assert.equal(p.specialStones-stones,[0,1,3][i]);
   }
@@ -2810,4 +2811,23 @@ test('Сравнение героев: одиночная цель и плотн
       }
     }
   } finally { Math.random=random; }
+});
+
+test('Обмен S: порог 300, списание ровно одной цены, выдача выбранного эпика', () => {
+  const p=newProfile();
+  const count=p.items.length;
+  for (const balance of [150,299]) {
+    p.forgeMarks=balance;
+    assert.equal(game.redeemSAtForge(p,'s-0-0'),'Не хватает знаков');
+    assert.equal(p.forgeMarks,balance);
+    assert.equal(p.items.length,count);
+  }
+  p.forgeMarks=603;
+  assert.equal(game.redeemSAtForge(p,'s-0-0'),null);
+  assert.equal(p.forgeMarks,303);
+  assert.equal(p.items.at(-1).base,'s-0-0');
+  assert.equal(p.items.at(-1).q,3);
+  p.forgeMarks=300;
+  assert.equal(game.redeemSAtForge(p,'s-0-0'),null);
+  assert.equal(p.forgeMarks,0);
 });

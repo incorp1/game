@@ -751,13 +751,18 @@ function FusionPanel({ p, item, onCancel, onConfirm }: { p: Profile; item: Item;
 }
 
 function ForgeTab({ p, act }: { p: Profile; act: Act }) {
-  const [engraving, showEngraving] = useState(false);
+  const [panel, setPanel] = useState<'upgrade' | 'ss' | 'scrap' | 'engrave' | 'exchange'>('upgrade');
   return <section className="space-y-2" aria-label="Кузница">
-    <div className="forge-switch" role="group" aria-label="Раздел кузницы">
-      <button aria-pressed={!engraving} onClick={() => showEngraving(false)}>Экипировка</button>
-      <button aria-pressed={engraving} onClick={() => showEngraving(true)}>Гравировка <NoticeMark match="engraving:" compact /></button>
-    </div>
-    {engraving ? <EngravingCard p={p} act={act} /> : <ForgeGear p={p} act={act} />}
+    <DivineForge key={panel} p={p} act={act} panel={panel} onPanel={setPanel}>
+      <div className="smith-tabs" role="group" aria-label="Раздел кузницы">
+        {([['upgrade','Улучшить'],['ss','Ковка SS'],['scrap','Разбор'],['engrave','Гравировка']] as const).map(([key, title]) =>
+          <button key={key} aria-pressed={panel === key} onClick={() => setPanel(key)}>
+            {title}{key === 'engrave' && <NoticeMark match="engraving:" compact />}
+          </button>)}
+      </div>
+    </DivineForge>
+    {panel === 'engrave' && <EngravingCard p={p} act={act} />}
+    {panel === 'upgrade' && <ForgeGear p={p} act={act} />}
   </section>;
 }
 
@@ -766,10 +771,9 @@ function ForgeGear({ p, act }: { p: Profile; act: Act }) {
   const gear = equippedGearItems(p);
   const item = gear.find((choice) => choice.id === selected) ?? gear[0];
   return <section className="space-y-3" aria-label="Улучшение экипировки">
-    <DivineForge p={p} act={act} />
     <section aria-label="Улучшение экипировки">
       <h3 className="font-display text-sm">Улучшение экипировки</h3>
-      <p className="forge-hint">Уровень общий для копий · Опыт за босса</p>
+      <p className="forge-hint">Опыт за боссов · Уровень общий для всех копий</p>
       {item ? <>
         <div className="forge-gear-picker" role="group" aria-label="Надетая экипировка">
           {gear.map((choice) => {
