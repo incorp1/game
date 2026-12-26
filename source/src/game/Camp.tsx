@@ -32,7 +32,7 @@ import './talents.css';
 import { ArrowDownWideNarrow, ChevronLeft, ChevronRight, Clock3, Wind, Zap, Crosshair, Gift, Grid2X2, Heart, Layers, Lock, Shield, Sparkles, Swords, TriangleAlert, X } from 'lucide-react';
 import { Fragment, useState } from 'react';
 import {
-  ROUTES, routeUnlocked, ROUTE_REWARDS, type Biome, type Route,  BASES, SLOTS, gearSlotFor, toggleEquipment, slotKind, type EquipSlot, SLOT_NAMES, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
+  ROUTES, routeUnlocked, ROUTE_REWARDS, type Biome, type Route,  BASES, DROP_BASES, SLOTS, gearSlotFor, toggleEquipment, slotKind, type EquipSlot, SLOT_NAMES, PROPS, Q_COLORS, Q_NAMES, baseOf, itemName, isEquipped, findItem, heroStats,
   setInscription, NAMED_FX, lawsOf, LAWS, isAtlas, floorLoot, gearQualityWeights, gearProgress, equippedGearItems, GEAR_UPGRADES, upgradeGear, fuseItem, previewFusion, fuseAllItems, fusionCopies, fusionRecipes, fusionRule, compareGearByRarity,
   TALENTS, TALENT_IDS, talentPrice, talentBonus, talentCount, talentLimit, trainingLevel, beaconMilestone, lightNeed, victoryLight, talentPool, trainTalent, type Talent,
   saveProfile, importProfile, newProfile, replaceProfile, biomeOf, BIOMES, MAX_OPEN_HORIZON, type Profile, type Item, type Err, type Slot,
@@ -106,6 +106,10 @@ export default function Camp({ profile, onStart }: { profile: Profile; onStart: 
   const [jump, setJump] = useState<{ key: string } | null>(null);
   const main = useRef<HTMLElement>(null);
   const openTab = (next: Tab) => {
+    if (tab === 'gear' && next !== tab && p.items.some(item => item.isNew)) {
+      for (const item of p.items) delete item.isNew;
+      saveProfile(p);
+    }
     setTab(next);
     if (main.current) main.current.scrollTop = 0;
   };
@@ -526,13 +530,17 @@ function GearTab({ p, act, st, score, initialItem = null }: { p: Profile; act: A
   const [ringTarget, setRingTarget] = useState<'ring' | 'ring2' | null>(null);
   const target = it ? (baseOf(it.base).slot === 'ring' && !equipped ? ringTarget : null) ?? gearSlotFor(p, it) : null;
   const replacement = !!target && !!p.equip[target];
-  const openItem = (id: string) => { setFusion(false); setRingTarget(null); setSel(id); };
+  const openItem = (id: string) => {
+    const item = findItem(p, id);
+    if (item?.isNew) { delete item.isNew; saveProfile(p); }
+    setFusion(false); setRingTarget(null); setSel(id);
+  };
   const closeItem = () => { setFusion(false); setSel(null); };
 
   const slots = (group: readonly EquipSlot[], label: string) => <div className="inv-slots" role="group" aria-label={label}>{group.map((slot) => {
     const item = findItem(p, p.equip[slot]);
     return <button key={slot} type="button" aria-label={`${SLOT_NAMES[slot]}: ${item ? `${itemName(item)}, ${Q_NAMES[item.q]}` : 'пусто, показать предметы'}`} aria-pressed={!item ? filter === slotKind(slot) : undefined} onClick={() => item ? openItem(item.id) : setFilter(slotKind(slot))} className={item ? 'inv-slot-equipped' : undefined} data-frame={item && rarityFrame(item.q)} style={item ? rarityStyle(item.q) : undefined}>
-      {item && <GearXpMark p={p} item={item} />}<span className={item ? '' : 'inv-slot-ghost'}><ItemImg s={32} base={item?.base ?? BASES.find((b) => b.slot === slotKind(slot))!.id} /></span>
+      {item?.isNew && <span className="gear-new">new</span>}{item && <GearXpMark p={p} item={item} />}<span className={item ? '' : 'inv-slot-ghost'}><ItemImg s={32} base={item?.base ?? BASES.find((b) => b.slot === slotKind(slot))!.id} /></span>
       <b>{SLOT_NAMES[slot]}</b>
     </button>;
   })}</div>;
@@ -559,7 +567,7 @@ function GearTab({ p, act, st, score, initialItem = null }: { p: Profile; act: A
     </div>
     <div className="inv-bag">
       <header><h2 className="font-display">Сумка <span>{unequipped.length}</span></h2>
-        <div className="inv-bag-tools"><FusionDialog p={p} bag={unequipped} act={act} /></div>
+        <div className="inv-bag-tools"><FusionDialog p={p} act={act} /></div>
       </header>
       <div className="inv-category-strip" role="group" aria-label="Категория предметов">
         {(['all', ...SLOTS] as const).map((slot) => {
@@ -575,7 +583,7 @@ function GearTab({ p, act, st, score, initialItem = null }: { p: Profile; act: A
       </div></div>
       {outcome && <p className="inv-fusion-result" role="status">{outcome}</p>}
       {bag.length ? <div className="inv-grid">{bag.map((item) => <button key={item.id} type="button" className="inv-item rarity-cell" data-plus={rarityPlus(item.q) > 0} data-frame={rarityFrame(item.q)} style={rarityStyle(item.q)} aria-label={`${itemName(item)}, ${Q_NAMES[item.q]}`} onClick={() => openItem(item.id)}>
-        <ItemImg base={item.base} s={39} /><GearXpMark p={p} item={item} />
+        {item.isNew && <span className="gear-new">new</span>}<ItemImg base={item.base} s={39} /><GearXpMark p={p} item={item} />
       <RarityMarks q={item.q} /></button>)}</div> : <p className="inv-empty">{filter === 'all' ? 'Вещи выпадают в бою.' : 'В этой категории пока пусто.'}</p>}
     </div>
     <Dialog.Root open={!!it} onOpenChange={(open) => { if (!open) closeItem(); }}>
@@ -609,7 +617,7 @@ function GearTab({ p, act, st, score, initialItem = null }: { p: Profile; act: A
               act(() => toggleEquipment(p, it, target ?? undefined), equipped ? 'Предмет снят' : 'Предмет экипирован');
               closeItem();
             }}>{equipped ? 'Снять' : replacement ? 'Заменить' : 'Надеть'}</button>
-            {!confirm && !equipped && nextItemQuality(it) !== undefined && <button type="button" className="btn-sec" onClick={() => setFusion(true)}>Объединить</button>}
+            {!confirm && nextItemQuality(it) !== undefined && <button type="button" className="btn-sec" onClick={() => setFusion(true)}>Объединить</button>}
           </div>}
         </Dialog.Content>
       </Dialog.Portal>}
@@ -617,11 +625,11 @@ function GearTab({ p, act, st, score, initialItem = null }: { p: Profile; act: A
   </section>;
 }
 
-function FusionDialog({ p, bag, act }: { p: Profile; bag: Item[]; act: Act }) {
+function FusionDialog({ p, act }: { p: Profile; act: Act }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [result, setResult] = useState('');
   const [confirmAll, setConfirmAll] = useState(false);
-  const recipes = fusionRecipes(bag, p.specialStones);
+  const recipes = fusionRecipes(p.items, p.specialStones, p.equip);
   const materials = recipes.reduce((sum, recipe) => sum + recipe.copies, 0);
   const stoneCost = recipes.reduce((sum, recipe) => sum + recipe.stones, 0);
   const count = recipes.reduce((sum, recipe) => sum + recipe.count, 0);
@@ -651,7 +659,7 @@ function FusionDialog({ p, bag, act }: { p: Profile; bag: Item[]; act: Act }) {
           </> : recipes.length ? <ul className="fusion-grid" aria-label="Доступные объединения">{recipes.map(({ key, item, count: uses }) => (
             <li key={key}><button type="button" className="fusion-option" style={rarityStyle(item.q)} onClick={() => { setResult(''); setSelected(key); }}>
               <ItemImg base={item.base} s={32} />
-              <span><strong>{itemName(item)}</strong><small><span style={{ color: Q_COLORS[item.q] }}>{Q_NAMES[item.q]}</span> → <span style={{ color: Q_COLORS[nextItemQuality(item) ?? item.q] }}>{Q_NAMES[nextItemQuality(item) ?? item.q]}</span></small></span>
+              <span><strong>{itemName(item)}{isEquipped(p,item.id) && ' · надето'}</strong><small><span style={{ color: Q_COLORS[item.q] }}>{Q_NAMES[item.q]}</span> → <span style={{ color: Q_COLORS[nextItemQuality(item) ?? item.q] }}>{Q_NAMES[nextItemQuality(item) ?? item.q]}</span></small></span>
               <span className="inv-fusion-uses" aria-label={`Доступно: ${uses}`}>×{uses}</span>
             </button></li>
           ))}</ul> : <p className="inv-empty">Нет пар для слияния. Рецепт — в карточке вещи.</p>}
@@ -732,7 +740,7 @@ function FusionPanel({ p, item, onCancel, onConfirm }: { p: Profile; item: Item;
       </label>}
     </div>
     <FusionChanges p={p} item={item} />
-    <p className="fusion-caption">Копии исчезнут · Улучшения сохранятся</p>
+    <p className="fusion-caption">{isEquipped(p,item.id) ? 'Останется надето · Копии исчезнут' : 'Копии исчезнут · Улучшения сохранятся'}</p>
     <div className="inv-actions">
       <button type="button" className="btn-sec" onClick={onCancel}>Назад</button>
       <button type="button" className="btn-primary" disabled={materials.length !== rule.count || !hasStones} onClick={() => onConfirm(materials.map((copy) => copy.id))}>
@@ -932,6 +940,12 @@ function DropTable({ profile, b, depth, route }: { profile: Profile; b: Biome; d
       <p className="text-[#c6d1dc]">Шанс целой указан внутри редкости.</p>
       <p>Враг: ×1 до {pct(MOB_SHARDS_CHANCE)} · Элита: ×2 {pct(ELITE_SHARDS_CHANCE)}</p>
     </section> : <p className="floor-loot-note">Реликвии — с 3-го этажа</p>}
+    <details className="drop-catalog">
+      <summary>Экипировка <span>{SLOTS.map(slot => <ItemImg key={slot} base={DROP_BASES.find(base => base.slot === slot)!.id} s={21} />)}</span></summary>
+      {SLOTS.map(slot => <div key={slot}><small>{SLOT_NAMES[slot]}</small>
+        <div>{DROP_BASES.filter(base => base.slot === slot).map(base => <span key={base.id} title={base.name} role="img" aria-label={base.name}><ItemImg base={base.id} s={22} /></span>)}</div>
+      </div>)}
+    </details>
     {route === 'epic' && <p className="floor-loot-note">Повторная победа: +{REPEAT_EPIC_PERCENT}% базовых монет</p>}
     <p className="floor-loot-note">Вся добыча — за победу. При гибели в комнатах 7–9 остаётся {SALVAGE_PERCENT}% собранных монет.</p>
   </div>;

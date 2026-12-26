@@ -349,11 +349,12 @@ test('Три редких нагрудника превращаются в од�
   }
   p.equip.armor = other.id;
   assert.ok(game.fuseItem(p, armor.id, [copy.id, other.id]).error);
-  assert.ok(game.fuseItem(p, other.id, [copy.id, armor.id]).error);
-  p.equip.armor = null;
+  p.equip.armor = armor.id;
   assert.deepEqual(game.fusionCopies(p, armor).map((it) => it.id), [copy.id, other.id]);
   const { item } = game.fuseItem(p, armor.id, [copy.id, other.id]);
   assert.equal(item.base, 'golden_chestplate');
+  assert.equal(p.equip.armor,item.id);
+  assert.equal(item.isNew,true);
   assert.equal(item.q, 3);
   assert.equal(game.gearProgress(p, item.base).level, 2);
   assert.equal(item.props[0], 'armor');
@@ -414,7 +415,8 @@ test('Массовое объединение тратит только гото
   const count = game.fusionRecipes(p.items.filter((item) => !game.isEquipped(p, item.id))).reduce((sum, recipe) => sum + recipe.count, 0);
   assert.equal(count, 3);
   assert.equal(game.fuseAllItems(p), count);
-  assert.equal(equipped.q, 2);
+  assert.equal(equipped.q, 3);
+  assert.equal(equipped.isNew,true);
   assert.equal(p.equip.armor, equipped.id);
   assert.equal(upgraded.q, 3);
   assert.equal(upgraded.crafted, true);
@@ -422,7 +424,12 @@ test('Массовое объединение тратит только гото
   assert.equal(p.items.filter(({ base, q }) => base === 'vest_of_dexterity' && q === 3).length, 3);
   assert.equal(p.items.filter(({ base, q }) => base === 'bear_ring' && q === 2).length, 1);
   assert.equal(p.items.filter(({ base, q }) => base === 'iron_locket' && q === 15).length, 3);
+  // Одна надетая и одна ремесленная основа не могут стать материалом друг для друга.
+  assert.equal(game.fuseAllItems(p), 0);
+  add('vest_of_dexterity',3);
   assert.equal(game.fuseAllItems(p), 1);
+  assert.equal(equipped.q,6);
+  assert.ok(p.items.includes(upgraded));
   assert.equal(game.fuseAllItems(p), 0);
 });
 
@@ -703,12 +710,12 @@ test('Переплётчик: реакция на удар и три цели б
   eng.applyEnemyDamage(binder,20);
   assert.equal(binder.link,binder.id);
   eng.release(binder,1);
-  assert.equal(binder.hp,90); assert.equal(a.hp,10); assert.ok(binder.cd < 6);
+  assert.equal(binder.hp,90); assert.equal(a.hp,10); assert.equal(binder.cd,4);
   Object.assign(binder,{st:'pos',cd:0,attacks:2,hp:65});
   eng.position(binder,1,0,4,1/60);
   assert.deepEqual(binder.healTargets,[binder.id,a.id,b.id]);
   eng.release(binder,1);
-  assert.deepEqual([binder.hp,a.hp,b.hp,c.hp],[90,38,48,30]);
+  assert.deepEqual([binder.hp,a.hp,b.hp,c.hp],[87.5,32.5,42.5,30]);
 });
 
 test('Время этажа не обрезается на трёх минутах', () => {
@@ -759,9 +766,11 @@ test('Волна достигает дальнего угла, безопасн�
   e.hazards.push({kind:'ring',R:14.95,r:.22,x:1,y:1,dmg:12,gap:0,src:'chime'});
   for(let i=0;i<30;i++) e.updateHazards(1/30);
   assert.equal(e.hero.hp,108);
-  e.hero.inv=0; e.hero.x=3.32;
+  e.hero.inv=0; e.hero.x=3.35;
   e.hazards=[{kind:'rect',x:0,y:0,w:3,h:16,t:0,dmg:22,src:'bellToll'}];
   e.updateHazards(1/30);assert.equal(e.hero.hp,108);
+  e.hero.x=3.33; e.hazards=[{kind:'rect',x:0,y:0,w:3,h:16,t:0,dmg:22,src:'bellToll'}];
+  e.updateHazards(1/30);assert.equal(e.hero.hp,86);
 });
 
 test('Эхо повторяет выпущенный снаряд или полосу рывка без повторного прицела', () => {
@@ -1131,6 +1140,39 @@ test('Рывок Варкана разбивает первую колонну �
   assert.deepEqual(hits, []);
 });
 
+test('Развилка ускоряет только врагов элитной ветки', () => {
+  const eng = combatFixture(), mob = enemy('salt');
+  const standard = eng.movementMultiplier(mob);
+  eng.spec.kind = 'elite';
+  assert.equal(eng.movementMultiplier(mob),standard);
+  eng.spec.challenge = true;
+  assert.equal(eng.movementMultiplier(mob),standard*1.3);
+  Object.assign(mob,{hp:60,max:60,cd:2,st:'rec',t:1});
+  eng.enemies = [mob];
+  eng.updateEnemies(.1);
+  assert.ok(Math.abs(mob.cd-1.87)<1e-6);
+});
+
+test('Варкан отступает после рывка в героя у стены', () => {
+  const {eng,mob} = motionArena('bull');
+  Object.assign(eng.hero,{x:.35,y:5,prevX:.35,prevY:5});
+  Object.assign(mob,{x:2,y:5,fx:-1,fy:0,dash:6,st:'atk',r:.7});
+  eng.hurt=()=>{};
+  eng.attackStep(mob,.1,1);
+  assert.ok(mob.hitHero);
+  assert.ok(mob.x-eng.hero.x > 1.5);
+  assert.equal(eng.hero.x,.35);
+});
+
+test('Граница корпуса: касание снарядом и пролёт рядом', () => {
+  for (const offset of [.46,.49]) {
+    const {eng,hits} = arena(enemy(),5,5);
+    eng.shots = [{x:3,y:5+offset,vx:40,vy:0,dmg:16,src:'moth'}];
+    eng.updateShots(.1);
+    assert.equal(hits.length,Number(offset < .47));
+  }
+});
+
 test('Вражеские снаряды проверяют движение героя и останавливаются на стене', () => {
   for (const src of ['moth', 'motherFan', 'copper']) {
     for (const covered of [false, true]) {
@@ -1271,7 +1313,7 @@ test('Моб и крупный босс обходят широкую опору
       eng.steer(e, 9, 6, 2.2, 1 / 60);
       assert.ok(!eng.inPillar(e.x, e.y, e.r));
     }
-    assert.ok(e.x > 6 + e.r && Math.abs(Math.hypot(e.x - 9, e.y - 6) - (e.r + .25)) < .001, JSON.stringify(e));
+    assert.ok(e.x > 6 + e.r && Math.abs(Math.hypot(e.x - 9, e.y - 6) - (e.r + .34)) < .001, JSON.stringify(e));
   }
 });
 
@@ -1431,7 +1473,7 @@ test('Старый поход теряет только невыданный т�
   assert.deepEqual(q.run.roll.vis[0].gear, [{ base: retained.base, q: retained.q }]);
   assert.ok(!('pity' in q.run.roll.eff));
   const reward = game.finishFloor(q, q.run.roll, 1, q.activeHero, 1);
-  assert.deepEqual(reward.items, [retained]);
+  assert.deepEqual(reward.items, [{...retained,isNew:true}]);
   assert.deepEqual(q.items.filter((item) => item.q >= 4), [owned]);
   assert.ok(reward.notes.every((note) => !note.startsWith('Именной трофей:')));
 });
@@ -1637,12 +1679,12 @@ test('Враг выходит из опоры и добирается до ге�
   const pillar = { x: 4, y: 4, w: 2, h: 4 };
   for (const start of [2.5, 5, 3.1499]) {
     const mob = { ...enemy('bell', start, 6), r: 0.85 };
-    const { eng } = arena(mob, 6.27, 6, [pillar]);
+    const { eng } = arena(mob, 6.36, 6, [pillar]);
     for (let i = 0; i < 650; i++) {
-      eng.steer(mob, 6.27, 6, 2.2, 1 / 60);
+      eng.steer(mob, 6.36, 6, 2.2, 1 / 60);
       assert.ok(!eng.inPillar(mob.x, mob.y, mob.r));
     }
-    assert.ok(mob.x > 6.85 && Math.abs(Math.hypot(mob.x - 6.27, mob.y - 6) - 1.1) < .001, JSON.stringify(mob));
+    assert.ok(mob.x > 6.85 && Math.abs(Math.hypot(mob.x - 6.36, mob.y - 6) - 1.19) < .001, JSON.stringify(mob));
   }
 });
 
@@ -2443,10 +2485,10 @@ test('Офелия, Гугу и Тайга: ограничение лечени�
 });
 
 test('Бронтар: край входа в полосу не засчитывает касание соседней зоны',()=>{
-  for(const x of [3.02,3.3,5.7,5.98]) {
+  for(const x of [3.02,3.33,3.35,5.65,5.67,5.98]) {
     const e=combatFixture();e.hero.x=x;e.enemies=[{hp:1}];
     e.hazards=[0,6].map(x=>({kind:'rect',x,y:0,w:3,h:16,t:0,dmg:22,src:'bellToll'}));
-    e.updateHazards(1/30);assert.equal(e.hero.hp,x<3.25||x>5.75?98:120);
+    e.updateHazards(1/30);assert.equal(e.hero.hp,x<=3.34||x>=5.66?98:120);
   }
 });
 

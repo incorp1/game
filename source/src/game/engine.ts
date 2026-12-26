@@ -150,7 +150,7 @@ interface Enemy extends RenderPosition {
   fx: number; fy: number; dash: number; mod?: 'echo' | 'sealed'; elite: boolean;
   nav?: { point: Point; goal: Point; t: number; pillars: Rect[] };
   shield: number; attacks: number; dot: number; dotT: number;
-  flash?: number; reverse?: boolean; charges: number; back: boolean; ax: number; ay: number; hitHero: boolean; slow: number; link: number; healTargets?: number[]; threatenedUntil?: number;
+  flash?: number; reverse?: boolean; charges: number; back: boolean; ax: number; ay: number; hitHero: boolean; slow: number; link: number; healTargets?: number[]; threatenedUntil?: number; passUntil?: number;
 }
 type ElementBurst = 'boltArrow' | 'darkArrow' | 'holyArrow';
 interface Arrow { returning?: boolean; outward?: number; struck?: number; origin?: Enemy; rush?: boolean; x: number; y: number; vx: number; vy: number; dist: number; dmg: number; crit: boolean; pierce: number; hit: Set<number>; target: number; ranged: number; heroBonus?: number; chargedShot?: boolean; melee?: boolean; twoHand?: boolean; passesCover?: boolean; bounce?: number; homing?: boolean; perkBounce?: boolean; ricochet?: boolean; banked?: boolean; elementalOnly?: boolean; maxRange?: number; volleyBursts?: Set<ElementBurst>; stormStrike?: boolean }
@@ -245,8 +245,16 @@ export interface EngineCb { onDefeat?: (src: string) => void; onClear: (kills: n
 
 const dist = (ax: number, ay: number, bx: number, by: number) => Math.hypot(ax - bx, ay - by);
 
-const HERO_RADIUS = 0.25;
-const ARROW_RADIUS = .07, SHOT_RADIUS = .1;
+// Радиус корпуса без оружия и плаща. Высота фигуры — 1,2 клетки.
+const HERO_RADIUS = .34;
+const HERO_HEIGHT = CELL * 1.2;
+// Высота тела и ось опоры в исходном кадре Атрея, без прозрачных полей.
+const ATREUS_FRAMES: Record<string, [number, number]> = {
+  crossbow: [108, 80], demon: [99, 68], needler: [75, 82], scythe: [75, 82],
+  spear: [58, 77], sword: [67, 84], staff: [122, 65], 's-0-0': [122, 81],
+  's-1-0': [67, 84], 's-2-0': [122, 94], 'ss-weapon': [57, 87],
+};
+const ARROW_RADIUS = .1, SHOT_RADIUS = 4 / CELL;
 const HEART_SECONDS = 4;
 const WALL_GAP = .0001, HIT_EPSILON = 1e-7;
 
@@ -836,7 +844,7 @@ export class Engine {
       const blend = Math.min(1, dt / response);
       h.vx += (tx - h.vx) * blend; h.vy += (ty - h.vy) * blend;
       const ox = h.x, oy = h.y;
-      this.moveCircle(h, h.vx * dt, h.vy * dt, HERO_RADIUS, this.enemies.filter((e) => e.hp > 0 && e.st !== 'spawn'), this.perks.has('throughWall'));
+      this.moveCircle(h, h.vx * dt, h.vy * dt, HERO_RADIUS, this.enemies.filter((e) => e.hp > 0 && e.st !== 'spawn' && !(e.passUntil && e.passUntil > this.roomClock)), this.perks.has('throughWall'));
       const walked = dist(ox, oy, h.x, h.y);
       if (walked > 1e-6) { h.target = -1; this.walking = this.walkedOnce = true; }
       this.ability.walk(walked);
@@ -1757,7 +1765,7 @@ export class Engine {
     if (this.contactCd || h.inv > 0 || h.dead || this.cleared) return;
     let raw = 0, src = 'contact', attacker: Enemy | undefined;
     for (const e of this.enemies) {
-      if (e.hp <= 0 || e.st === 'spawn' || e.st === 'stun' || e.st === 'atk') continue;
+      if (e.hp <= 0 || e.st === 'spawn' || e.st === 'stun' || e.st === 'atk' || (e.passUntil && e.passUntil > this.roomClock)) continue;
       const px = e.prevX ?? e.x, py = e.prevY ?? e.y;
       const touch = movingHit(px, py, e.x - px, e.y - py, h, e.r + HERO_RADIUS + HIT_EPSILON);
       if (touch > 1) continue;
@@ -2010,8 +2018,10 @@ export class Engine {
     }
     const h = this.hero;
     const enemies = this.enemies;
+    const tempo = this.enemyTempo();
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
+      const cooldownStep = e.type === 'binder' ? dt : dt * tempo / this.balance.cooldown;
       if (e.impulse) this.stepImpulse(e, dt);
       if (e.dotT > 0) { e.dotT -= dt; this.damageEnemyQuiet(e, (e.dot / 3) * dt); if (e.hp <= 0) continue; }
       if (e.burns?.length) {
@@ -2026,12 +2036,12 @@ export class Engine {
       }
       if ((e.frostUntil ?? 0) > this.roomClock && !isBoss(e.type) && (e.st === 'pos' || e.st === 'rec')) {
         e.flash = Math.max(0,(e.flash ?? 0)-dt); e.slow = Math.max(0,(e.slow ?? 0)-dt);
-        e.cd -= dt / this.balance.cooldown; continue;
+        e.cd -= cooldownStep; continue;
       }
-      if (e.maneuver) { e.flash=Math.max(0,(e.flash??0)-dt); this.stepManeuver(e,e.maneuver,dt); continue; }
+      if (e.maneuver) { e.flash=Math.max(0,(e.flash??0)-dt); this.stepManeuver(e,e.maneuver,dt * tempo); continue; }
       if (e.st !== 'pos') this.freeEnemy(e);
       e.slow = Math.max(0, (e.slow ?? 0) - dt);
-      e.t -= dt; e.cd -= dt / this.balance.cooldown; e.flash = Math.max(0, (e.flash ?? 0) - dt);
+      e.t -= e.st === 'rec' ? dt * tempo : dt; e.cd -= cooldownStep; e.flash = Math.max(0, (e.flash ?? 0) - dt);
       const dx = h.x - e.x, dy = h.y - e.y, d = Math.hypot(dx, dy) || 1;
       const em = this.attackMultiplier(e);
       switch (e.st) {
@@ -2062,8 +2072,12 @@ export class Engine {
     return this.balance.damage * (e.elite ? 1.2 : 1);
   }
 
+  private enemyTempo() {
+    return this.spec?.challenge && this.spec.kind === 'elite' ? 1.3 : 1;
+  }
+
   private movementMultiplier(e: Enemy) {
-    return ((e.frostUntil ?? 0) > this.roomClock && isBoss(e.type) ? ELEMENTS.frostArrow.bossSpeed : 1) * this.balance.speed * (e.slow > 0 ? (isBoss(e.type) ? .91 : .76) : 1);
+    return ((e.frostUntil ?? 0) > this.roomClock && isBoss(e.type) ? ELEMENTS.frostArrow.bossSpeed : 1) * this.enemyTempo() * this.balance.speed * (e.slow > 0 ? (isBoss(e.type) ? .91 : .76) : 1);
   }
 
   private heroicFlank(e: Enemy, nx: number, ny: number, d: number, speed: number, dt: number) {
@@ -2129,7 +2143,7 @@ export class Engine {
     };
     const drift = (dx: number, dy: number, speed: number) => this.steer(e, e.x + dx * 1.65, e.y + dy * 1.65, speed * move, dt);
     const variant = this.spec?.plan ? this.spec.plan === 'alternate' : this.spec?.horizon >= 14 && this.spec.horizon % 2 === 0;
-    const sig = (t: number) => { if (!e.pendingTrick && e.type!=='moth' && e.type!=='binder' && e.type!=='bull') e.lastTrick=undefined; journal.warn(e,t); e.st = 'sig'; e.t = e.windup = t; e.attacks++; };
+    const sig = (seconds: number) => { const t = seconds / this.enemyTempo(); if (!e.pendingTrick && e.type!=='moth' && e.type!=='binder' && e.type!=='bull') e.lastTrick=undefined; journal.warn(e,t); e.st = 'sig'; e.t = e.windup = t; e.attacks++; };
     switch (e.type) {
       case 'salt': {
         if (sight && d>=3 && d<=5 && this.chooseTrick(e,'sprint',this.hero.still > .65 ? .65 : .32)) {
@@ -2143,7 +2157,7 @@ export class Engine {
         } else if (d > 1.1 || !sight) meleeChase(2.3);
         if (sight && d < 1.4 * area && e.cd <= 0) {
           e.fx = nx; e.fy = ny; sig(0.6);
-          journal.trace(this.hazards,{ owner: e, kind: 'arc', x: e.x, y: e.y, r: 1.5 * area, dir: Math.atan2(ny, nx), half: 1.05, t: 0.6, dmg: 18 * am, src: 'salt' });
+          journal.trace(this.hazards,{ owner: e, kind: 'arc', x: e.x, y: e.y, r: 1.5 * area, dir: Math.atan2(ny, nx), half: 1.05, t: e.t, dmg: 18 * am, src: 'salt' });
         }
         break;
       }
@@ -2193,7 +2207,7 @@ export class Engine {
           const warning = open ? 1.45 : 1;
           journal.warn(e, warning);
           journal.attack(e);
-          journal.trace(this.hazards,{ owner:e, kind:'circle', x:open?x:hx, y:open?y:hy, r:(open?1:.8)*area, label:open && predict ? '»' : undefined, dir:0,half:0,t:warning,dmg:20*am,src:'root' });
+          journal.trace(this.hazards,{ owner:e, kind:'circle', x:open?x:hx, y:open?y:hy, r:(open?1:.8)*area, label:open && predict ? '»' : undefined, dir:0,half:0,t:warning/this.enemyTempo(),dmg:20*am,src:'root' });
           this.afterAttack(e, { kind: 'circle', x: this.hero.x, y: this.hero.y, r: 0.8 * area, dir: 0, half: 0, t: 1, dmg: 20 * am, src: 'root' });
         }
         break;
@@ -2255,13 +2269,13 @@ export class Engine {
             struck.forEach(lane => strike(lane, start, '1'));
             this.delayed.push({ t: start, fn: () => {
               if (!this.enemies.includes(e)) return;
-              this.laneEntered = Math.abs(this.hero.x-(free+.5)*width) <= width/2-HERO_RADIUS;
+              this.laneEntered = Math.abs(this.hero.x-(free+.5)*width) < width/2-HERO_RADIUS;
               this.safe = { x: current * width, t: total - start };
               strike(free, shift, '2');
               struck.forEach(lane => { if (lane !== current) strike(lane, shift + .75, '3'); });
             } });
             this.delayed.push({t:total,fn:()=>{
-              if (this.laneEntered && Math.abs(this.hero.x-(current+.5)*width) <= width/2-HERO_RADIUS && this.enemies.includes(e)) this.openWindow(e,1.5);
+              if (this.laneEntered && Math.abs(this.hero.x-(current+.5)*width) < width/2-HERO_RADIUS && this.enemies.includes(e)) this.openWindow(e,1.5);
             }});
             sig(total + .06);
             break;
@@ -2410,12 +2424,11 @@ export class Engine {
         for (const a of this.enemies) {
           if (!e.healTargets?.includes(a.id) || a.hp <= 0 || a.hp >= a.max || a.st === 'spawn') continue;
           if (a !== e && !this.los(e.x,e.y,a.x,a.y)) continue;
-          const power = Math.max(28 * this.attackMultiplier(e), a.max * (a === e ? .12 : .22));
-          const heal = Math.min(a.max - a.hp, Math.round(power));
+          const heal = Math.min(a.max - a.hp, a.max * .25);
           a.hp += heal;
           this.addFx(a.x, a.y - .8, '+' + Math.round(heal), '#6fbf73');
         }
-        e.healTargets = undefined; e.lastTrick=undefined; e.link = 0; e.st = 'rec'; e.t = .5; e.cd = 3.4; break;
+        e.healTargets = undefined; e.lastTrick=undefined; e.link = 0; e.st = 'rec'; e.t = .5; e.cd = 4; break;
       }
       case 'mother': {
         const base = Math.atan2(e.fy, e.fx);
@@ -2470,6 +2483,7 @@ export class Engine {
         }
         e.st = 'atk'; e.hitHero = false;
         if (e.type === 'bull' && e.dash === -1) {
+          this.releaseBullPin(e);
           journal.trace(this.hazards,{ owner: e, kind: 'ring', x: e.x, y: e.y, r: 0.45 * (e.aura ? this.balance.hazard : 1), dir: 0, half: 0, t: 0, dmg: 22 * this.attackMultiplier(e), src: 'bullStomp', R: 0.5, gap: e.ax });
           e.st = 'rec'; e.t = 1.2; e.cd = 1.5;
         } else if (e.type === 'bull') { e.reverse = e.dash === -2; e.dash = e.reverse ? 3 : 6; }
@@ -2525,7 +2539,30 @@ export class Engine {
       else { e.st = 'rec'; e.t = 1.25; this.addFx(e.x, e.y - 1, 'ОКНО ДЛЯ ВЫСТРЕЛА', '#f2b544'); this.endCharge(e); }
     }
   }
+  // Освобождаем пространство для выхода, не перемещая героя за стену.
+  private releaseBullPin(e: Enemy) {
+    const h = this.hero;
+    const gap = e.r + HERO_RADIUS;
+    if (dist(e.x,e.y,h.x,h.y) > gap + .45) return;
+    const angle = Math.atan2(e.y-h.y,e.x-h.x);
+    const target = gap + .85;
+    for (const offset of [0, .42, -.42, .85, -.85, 1.3, -1.3, Math.PI]) {
+      const dx = h.x + Math.cos(angle + offset)*target - e.x;
+      const dy = h.y + Math.sin(angle + offset)*target - e.y;
+      const wall = firstWall(e.x,e.y,dx,dy,this.pillars,e.r);
+      const t = wall ? Math.max(0,wall.t - .003) : 1;
+      const x = e.x + dx*t, y = e.y + dy*t;
+      if (dist(x,y,h.x,h.y) < gap + .55 || this.inPillar(x,y,e.r)) continue;
+      if ((e.x-h.x)*dx + (e.y-h.y)*dy < 0) continue;
+      e.x = x; e.y = y; e.nav = undefined;
+      return;
+    }
+    // В тесном тупике даём герою выйти сквозь босса на время восстановления.
+    e.passUntil = this.roomClock + 1.25;
+  }
+
   private endCharge(e: Enemy) {
+    this.releaseBullPin(e);
     if (!e.reverse) e.lastTrick=undefined;
     e.cd = 0.6; e.charges++;
     if (e.hp <= e.max / 2 && !e.reverse && e.charges < 2) e.back = true;
@@ -2584,7 +2621,7 @@ export class Engine {
       }
       if (z.kind === 'ring') {
         z.R! += (z.src === 'chime' ? 2.8 : 4.5) * dt; const dd = dist(h.x, h.y, z.x, z.y);
-        if (Math.abs(dd - z.R!) < z.r + 0.25) {
+        if (Math.abs(dd - z.R!) < z.r + HERO_RADIUS) {
           const ang = Math.atan2(h.y - z.y, h.x - z.x) - z.gap!;
           const along = Math.cos(ang) * dd, perp = Math.abs(Math.sin(ang) * dd);
           if (!z.fired && !(along > 0 && perp < (z.src === 'chime' ? 1.55 : 1))) {
@@ -2942,15 +2979,21 @@ export class Engine {
         for (let i = 0; i < 4; i++) { const a = t + (i * Math.PI) / 2; g.fillText(this.engr.rune, Math.cos(a) * 20, Math.sin(a) * 20); }
         g.restore(); g.globalAlpha = 1; g.textBaseline = 'alphabetic';
       }
-      drawBattleShadow(g, hx * C, hy * C, HERO_RADIUS * C);
+      drawBattleShadow(g, hx * C, hy * C + HERO_HEIGHT / 2, HERO_RADIUS * C);
       g.save(); g.strokeStyle = '#70ffe2'; g.lineWidth = 2;
-      g.beginPath(); g.ellipse(hx*C, hy*C, 15, 8, 0, 0, Math.PI*2); g.stroke(); g.restore();
+      g.beginPath(); g.ellipse(hx*C, hy*C + HERO_HEIGHT / 2, 13, 6, 0, 0, Math.PI*2); g.stroke(); g.restore();
       const outfit = ok(this.equippedHeroSprite) ? this.equippedHeroSprite : SPR[this.ability.build.id];
       if (ok(outfit)) {
         const bob = this.walking ? Math.sin(ts / 78) * 1.4 : 0;
         g.save(); view.upright(g, hx * C, hy * C);
         const flip = Math.cos(facing) < 0;
-        drawBattleSprite(g, outfit, 0, bob, 49, flip);
+        const frame = this.ability.build.id === 'atreus' && outfit === this.equippedHeroSprite
+          ? ATREUS_FRAMES[this.stats.weapon] : undefined;
+        const scale = HERO_HEIGHT / (frame?.[0] ?? outfit.naturalHeight);
+        const axis = frame?.[1] ?? outfit.naturalWidth / 2;
+        if (flip) g.scale(-1, 1);
+        g.drawImage(outfit, -axis * scale, bob + HERO_HEIGHT / 2 - outfit.naturalHeight * scale,
+          outfit.naturalWidth * scale, outfit.naturalHeight * scale);
         g.restore();
       } else {
         g.fillStyle = '#f2b544'; g.beginPath(); g.arc(hx * C, hy * C, 0.3 * C, 0, Math.PI * 2); g.fill();
@@ -3223,9 +3266,9 @@ export class Engine {
     const spr = SPR[e.type];
     const col = { salt: '#d9e2e6', moth: '#8a6fb0', watcher: '#7a8a96', root: '#6b8a4e', binder: '#c9a46a', bull: '#a8573f', mother: '#d8cfa8', copper: '#c87a48', bell: '#b08a4a' }[e.type];
     g.fillStyle = col;
-    drawBattleShadow(g, x, y, r);
+    drawBattleShadow(g, x, y + r * 1.35, r);
     g.save(); g.strokeStyle = isBoss(e.type) ? '#ffb055' : '#ff7785'; g.lineWidth = isBoss(e.type) ? 2 : 1.25;
-    g.beginPath(); g.ellipse(x, y, r+2, r*.58, 0, 0, Math.PI*2); g.stroke(); g.restore();
+    g.beginPath(); g.ellipse(x, y + r * 1.35, r+2, r*.58, 0, 0, Math.PI*2); g.stroke(); g.restore();
     // Кольца лежат у ног: спрайт закрывает дальнюю дугу, а преграды закрывают дальних врагов целиком.
     const ring = (radius: number, color: string, width: number, dash: number[] = [], start = 0, end = 2 * Math.PI) => {
       g.save(); g.strokeStyle = color; g.lineWidth = width; g.setLineDash(dash);
@@ -3264,7 +3307,7 @@ export class Engine {
       }
       if (e.type==='bell' && (e.windowUntil ?? 0) > this.roomClock) { g.rotate(-.16); g.scale(1.05,.84); }
       if(e.maneuver?.kind==='sprint' && e.maneuver.wait>0) g.scale(1.08,.78);
-      drawBattleSprite(g, spr, 0, e.type === 'moth' ? -7 : 0, sz, e.fx < 0);
+      drawBattleSprite(g, spr, 0, sz * .5 - 2, sz, e.fx < 0);
       g.restore();
       if ((e.flash ?? 0) > 0) { g.globalAlpha = 0.55; g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1; }
     } else if (e.type === 'moth') {

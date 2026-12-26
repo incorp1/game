@@ -131,6 +131,14 @@
 .fusion-option small { display: block; }
 .fusion-option .inv-fusion-uses { position: absolute; top: 3px; right: 3px; }
 .floor-loot { display: grid; gap: 4px; }
+.drop-catalog { background: #24292f; border-radius: 7px; padding: 0 8px; }
+.drop-catalog summary { cursor: pointer; line-height: 44px; color: #ece6da; font-size: 13px; font-weight: 600; }
+.drop-catalog summary span { float: right; height: 44px; display: flex; align-items: center; gap: 5px; }
+.drop-catalog > div { display: grid; grid-template-columns: 58px 1fr; align-items: center; border-top: 1px solid #41464c; padding: 4px 0; }
+.drop-catalog small { font-size: 11px; color: #cbd5dc; }
+.drop-catalog > div > div { display: flex; flex-wrap: wrap; gap: 3px; }
+.drop-catalog > div span { background: #171d23; padding: 1px; border-radius: 4px; }
+.inv .gear-new { position: absolute; top: 2px; left: 2px; z-index: 4; pointer-events: none; background: #ffcb66; color: #251906; padding: 0 4px; border-radius: 4px; font: bold 10px/14px Rubik, sans-serif; text-shadow: none; }
 .floor-loot-row { display: grid; grid-template-columns: 66px minmax(0, 1fr); align-items: center; gap: 5px; padding: 4px; background: #2b3036; border: 1px solid #44494f; border-radius: 7px; }
 .floor-loot-source { display: flex; width: 100%; flex-direction: column; align-items: center; font-size: 10px; }
 .floor-loot-source img { width: 29px; height: 29px; object-fit: contain; image-rendering: pixelated; }

@@ -18,9 +18,8 @@ type Act = (fn: () => string | null, ok?: string) => void;
 export default function RelicVault({ profile: p, act }: { profile: Profile; act: Act }) {
   const [onlyOwned, setOnlyOwned] = useState(false);
   const order = new Map(p.relicOrder?.map((id, index) => [id, index] as const));
-  const collected = RELICS.filter(item => relicProgress(p, item.id).level >= 0)
-    .sort((a, b) => (order.get(a.id) ?? RELICS.length) - (order.get(b.id) ?? RELICS.length) || b.tier - a.tier);
-  const owned = collected.length;
+  const owned = RELICS.filter(item => relicProgress(p, item.id).level >= 0).length;
+  const ready = new Set(RELICS.filter(relic => canUpgrade(p, relic)));
   const bonuses = Object.entries(relicBonuses(p)) as [Bonus, number][];
   return <section className="relic-vault">
     <header className="relic-header">
@@ -43,28 +42,32 @@ export default function RelicVault({ profile: p, act }: { profile: Profile; act:
     </details>
     <div className="relic-toolbar"><span>КОЛЛЕКЦИЯ</span><button type="button" aria-pressed={onlyOwned} onClick={() => setOnlyOwned(!onlyOwned)}>Только собранные</button></div>
     {onlyOwned && !owned && <p className="relic-empty">Осколки · с этажа 3</p>}
-    {owned > 0 && <section className="relic-group">
-      <h3>Собранные<span>{owned}</span></h3>
-      <div className="relic-grid">{collected.map(item => <RelicCard key={item.id} relic={item} profile={p} act={act} />)}</div>
-    </section>}
-    {!onlyOwned && groups.map(({ short, color, cards }) => {
-      const visible = cards.filter(item => relicProgress(p, item.id).level < 0);
+    {groups.map(({ short, color, cards }) => {
+      const acquired = cards.filter(item => relicProgress(p,item.id).level >= 0);
+      const recent = acquired.reduce((first,item) => Math.min(first, order.get(item.id) ?? Infinity), Infinity);
+      const priority = (item: Relic) => order.get(item.id) === recent ? 0 : ready.has(item) ? 1 : relicProgress(p,item.id).level >= 0 ? 2 : 3;
+      const visible = (onlyOwned ? acquired : [...cards]).sort((a,b) => priority(a) - priority(b) ||
+        (order.get(a.id) ?? RELICS.length) - (order.get(b.id) ?? RELICS.length));
       return visible.length > 0 && <section className="relic-group" key={short} style={{ borderTopColor: color }}>
-        <h3>{short}<span>Осталось: {visible.length}</span></h3>
-        <div className="relic-grid">{visible.map((item) => <RelicCard key={item.id} relic={item} profile={p} act={act} />)}</div>
+        <h3>{short}<span>{acquired.length} / {cards.length}</span></h3>
+        <div className="relic-grid">{visible.map((item) => <RelicCard key={item.id} relic={item} profile={p} act={act} ready={ready.has(item)} />)}</div>
       </section>;
     })}
   </section>;
 }
 
-function RelicCard({ relic, profile, act }: { relic: Relic; profile: Profile; act: Act }) {
+function canUpgrade(profile: Profile, relic: Relic) {
   const progress = relicProgress(profile, relic.id);
-  const rarity = RELIC_RARITIES[relic.tier];
-  const owned = progress.level >= 0;
-  const ready = (['level', 'star'] as const).some((track) => {
+  return (['level', 'star'] as const).some(track => {
     const cost = relicCost(relic, progress, track);
     return cost && cost.shards <= progress.shards && cost.coins <= profile.coins;
   });
+}
+
+function RelicCard({ relic, profile, act, ready }: { relic: Relic; profile: Profile; act: Act; ready: boolean }) {
+  const progress = relicProgress(profile, relic.id);
+  const rarity = RELIC_RARITIES[relic.tier];
+  const owned = progress.level >= 0;
   return <Dialog.Root>
     <Dialog.Trigger className="relic-card" data-owned={owned} aria-label={`${relic.name}: ${owned ? `уровень ${progress.level}, звёзд ${progress.stars}` : `${progress.shards} из ${rarity.unlock} осколков`}`}>
       <span className="relic-tile" style={{ borderColor: rarity.color }}>

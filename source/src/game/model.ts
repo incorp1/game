@@ -51,6 +51,7 @@ const BASE_BY_ID = new Map(BASES.map((base) => [base.id, base]));
 export const baseOf = (id: string) => BASE_BY_ID.get(id)!;
 
 export interface Item {
+  isNew?: boolean;
   id: string; base: string; q: number; props: PropKey[];
   cond?: boolean; named?: string; crafted?: boolean;
   /** Реликт: есть вторая надпись; ins — выбранная (0/1). */
@@ -660,8 +661,10 @@ function rollProps(slot: Slot, n: number, have: PropKey[] = []) {
   while (out.length < n && pool.length) out.push(pool.splice(Math.floor(rnd() * pool.length), 1)[0]);
   return out;
 }
+export const DROP_BASES = STANDARD_BASES.filter(base => !ASCENDED_BY_ID.has(base.id));
+const dropPools = new Map(SLOTS.map(slot => [slot, DROP_BASES.filter(base => base.slot === slot)] as const));
 export function genItem(p: Profile, row: keyof typeof QROWS, quality = rollQ(row)): Item {
-  const slot = pick(SLOTS); const base = pick(STANDARD_BASES.filter((b) => b.slot === slot && !ASCENDED_BY_ID.has(b.id)));
+  const slot = pick(SLOTS); const base = pick(dropPools.get(slot)!);
   return mkItem(p, base.id, quality, rollProps(slot, quality === 0 ? 0 : quality === 1 ? 1 : 2));
 }
 
@@ -673,7 +676,7 @@ export function redeemSAtForge(p: Profile, id: string): Err {
   if (target?.grade !== 'S') return 'Неизвестный предмет';
   if (forgeMarks(p) < S_REDEEM_COST) return 'Не хватает знаков';
   bindRng(p);
-  p.items.push(mkItem(p, id, 3, rollProps(target.slot, 2)));
+  p.items.push({ ...mkItem(p, id, 3, rollProps(target.slot, 2)), isNew: true });
   p.forgeMarks = forgeMarks(p) - S_REDEEM_COST;
   return null;
 }
@@ -691,6 +694,7 @@ export function openEquipmentChest(p: Profile, random?: () => number): { error: 
   const item = target ? mkItem(p, target.id, 3, rollProps(target.slot, 2)) : genItem(p, 'boss', q);
   const stones = roll() < STONE_CHANCE / 100 ? 3 : 0;
   p.coins -= EQUIPMENT_CHEST_PRICE;
+  item.isNew = true;
   p.items.push(item);
   p.equipmentMisses = target ? 0 : misses + 1;
   p.specialStones += stones;
@@ -717,6 +721,7 @@ export function forgeDivineGear(p: Profile, id: string, ids: readonly string[]):
   if (ids.length !== 2 || new Set(ids).size !== 2 || !ids.every((id) => eligible.has(id))) return 'Нужны два разных ненадетых мифических S-предмета этого слота';
   bindRng(p);
   const result = mkItem(p, id, 8, rollProps(baseOf(id).slot, 2));
+  result.isNew = true;
   p.items = [...p.items.filter((item) => !ids.includes(item.id)), result];
   p.forgeEssence = forgeEssence(p) - FORGE_ESSENCE;
   return null;
@@ -894,7 +899,7 @@ export function finishFloor(p: Profile, boss: Roll, kills: number, hero: HeroId,
       total.bargainReward = 'Смотритель · +120 монет в добыче';
     } else if (!p.keeperChest?.length) {
       bindRng(p);
-      const pool = STANDARD_BASES.filter(base => !ASCENDED_BY_ID.has(base.id));
+      const pool = [...DROP_BASES];
       const epic = run.bargain === 'collapse' ? Math.floor(rnd() * 3) : -1;
       p.keeperChest = Array.from({ length: 3 }, (_, i) => {
         const [base] = pool.splice(Math.floor(rnd() * pool.length), 1);
@@ -928,6 +933,7 @@ export function claimKeeperItem(p: Profile, id: string) {
   reason('claimKeeperItem');
   const item = p.keeperChest?.find(choice => choice.id === id);
   if (!item || p.items.some(owned => owned.id === id)) return;
+  item.isNew = true;
   p.items.push(item);
   delete p.keeperChest;
   return item;
@@ -949,6 +955,7 @@ export function commitRoom(p: Profile, roll: Roll, hero: HeroId, depth = p.horiz
   if (roll.kind === 'boss') p.stats.bossKills++;
   p.coins += r.coins;
   if (Array.isArray(r.relicDrops)) for (const drop of r.relicDrops) grantRelicDrop(p, drop);
+  for (const item of r.items) item.isNew = true;
   p.items.push(...r.items); addXp(p, r.xp);
   return r;
 }
@@ -1148,18 +1155,19 @@ export function fusionCopies(p: Profile, item: Item): Item[] {
 }
 
 /** Один проход по текущей сумке: ни цель, ни материал не используются дважды. */
-function planFusion(bag: readonly Item[], stones: number) {
+function planFusion(bag: readonly Item[], stones: number, equip?: Profile['equip']) {
+  const worn = new Set(Object.values(equip ?? {}));
   const steps: { item: Item; copies: Item[]; rule: FusionRule }[] = [];
   const sorted = [...bag].sort(compareGearByRarity);
   const byRank = new Map<number, Item[]>();
   for (const item of sorted) {
-    if (!canSpendFusionCopy(item)) continue;
+    if (worn.has(item.id) || !canSpendFusionCopy(item)) continue;
     const rank = weaponRank(item.q);
     const pool = byRank.get(rank) ?? [];
     pool.push(item); byRank.set(rank, pool);
   }
   const spent = new Set<string>();
-  const targets = sorted.sort((a, b) => itemQualityRank(b) - itemQualityRank(a) || Number(canSpendFusionCopy(a)) - Number(canSpendFusionCopy(b)) || compareGearByRarity(a, b));
+  const targets = sorted.sort((a, b) => Number(worn.has(b.id)) - Number(worn.has(a.id)) || itemQualityRank(b) - itemQualityRank(a) || Number(canSpendFusionCopy(a)) - Number(canSpendFusionCopy(b)) || compareGearByRarity(a, b));
   for (const item of targets) {
     if (spent.has(item.id)) continue;
     const rule = fusionRule(item);
@@ -1178,9 +1186,9 @@ function planFusion(bag: readonly Item[], stones: number) {
   return steps;
 }
 
-export function fusionRecipes(bag: readonly Item[], stones = 0) {
+export function fusionRecipes(bag: readonly Item[], stones = 0, equip?: Profile['equip']) {
   const groups = new Map<string, { key: string; item: Item; count: number; copies: number; stones: number }>();
-  for (const { item, rule } of planFusion(bag, stones)) {
+  for (const { item, rule } of planFusion(bag, stones, equip)) {
     const key = fusionKey(item);
     const group = groups.get(key) ?? { key, item, count: 0, copies: 0, stones: 0 };
     group.count++; group.copies += rule.count; group.stones += rule.stones;
@@ -1192,7 +1200,7 @@ export function fusionRecipes(bag: readonly Item[], stones = 0) {
 export function fuseItem(p: Profile, id: string, copyIds: readonly string[]): { error: string } | { item: Item } {
   reason('fuseItem');
   const item = findItem(p, id);
-  if (!item || isEquipped(p, id)) return { error: 'Выбери предмет из сумки' };
+  if (!item) return { error: 'Предмет не найден' };
   const rule = fusionRule(item);
   if (!rule) return { error: 'Уже максимальная редкость' };
   if (p.specialStones < rule.stones) return { error: `Нужно специальных камней: ${rule.stones}` };
@@ -1266,13 +1274,14 @@ export function previewFusion(p: Profile, item: Item) {
 
 function upgradeFusionItem(p: Profile, item: Item) {
   bindRng(p);
+  item.isNew = true;
   item.q = nextItemQuality(item)!;
   item.props = rollProps(baseOf(item.base).slot, fusionPropertyTarget(item.q), item.props);
   if (item.q === 5 && item.named) { item.alt = true; item.ins = 0; }
 }
 
 export function fuseAllItems(p: Profile): number {
-  const steps = planFusion(p.items.filter((item) => !isEquipped(p, item.id)), p.specialStones);
+  const steps = planFusion(p.items, p.specialStones, p.equip);
   const spent = new Set(steps.flatMap(({ copies }) => copies.map(({ id }) => id)));
   for (const { item, rule } of steps) {
     p.specialStones -= rule.stones;
