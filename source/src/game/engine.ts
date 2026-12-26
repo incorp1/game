@@ -164,7 +164,7 @@ export const PERK_RARITY = {
 type PerkRole = 'attack' | 'defense' | 'utility';
 type Perk = { id: string; name: string; desc: string; rarity: keyof typeof PERK_RARITY; role: PerkRole; icon: number; glyph?: string; tint?: string; art?: string };
 export const STYLE = {
-  dash: {name:'Наскок с разбега',desc:'Бег 3 клетки → первый залп +25%'},
+  dash: {name:'Наскок с разбега',desc:'Бег 3 с подряд → первый залп +25%'},
   focus: {name:'Твёрдая стойка',desc:'Стой 1 с → атака +24% до движения'},
   guard: {name:'Ответный щит',desc:'5-й залп: щит 6% HP на 3 с · Откат 5 с'},
 } as const;
@@ -187,7 +187,7 @@ export const PERKS: Perk[] = [
   { id: 'sole', name: 'Мягкая подошва', desc: 'После 2 клеток бега остановись: щит 8 на 1 с. Раз в 4 с.', rarity: 'rare', role: 'defense', icon: 9 },
   { id: 'split', name: 'Раздвоение', desc: '2 стрелы по 65% · Навык 1 раз', rarity: 'epic', role: 'attack', icon: 10 },
   { id: 'respite', name: 'Передышка', desc: 'После боя +5% макс. HP', rarity: 'epic', role: 'defense', icon: 12 },
-  { id: 'tempo', name: 'Ответный выстрел', desc: 'Бег 2 клетки → выстрел +30% · Раз в 3 с', rarity: 'rare', role: 'attack', icon: 14 },
+  { id: 'tempo', name: 'Ответный выстрел', desc: 'Бег 3 с подряд → первый выстрел +30%', rarity: 'rare', role: 'attack', icon: 14 },
   { id: 'finisher', name: 'Последняя стрела', desc: 'Враг ниже 30% HP: стрелы +40% (кроме боссов)', rarity: 'common', role: 'attack', icon: 15 },
   { id: 'multishot', name: 'Мультивыстрел', desc: 'Вторая стрела: 38% базового урона', rarity: 'epic', role: 'attack', icon: 10, glyph: 'multi' },
   { id: 'ricochetArrow', name: 'Рикошет', desc: 'Основная стрела: 1 рикошет в соседа · 55% урона', rarity: 'rare', role: 'attack', icon: 10, glyph: 'ricochet' },
@@ -356,6 +356,19 @@ export class Engine {
   private styleShots = 0;
   private styleReady = 0;
   private stopDistance = 0;
+  private runSeconds = 0;
+  private dashReady = false;
+
+  private trackRun(moved: boolean, dt: number) {
+    if (!moved) {
+      this.runSeconds = 0;
+      return;
+    }
+    this.runSeconds = Math.min(3, (this.runSeconds || 0) + dt);
+    if (this.runSeconds < 3 - 1e-8) return;
+    if (this.spec.style === 'dash') this.dashReady = true;
+    if (this.perks.has('tempo') && this.tempoCd <= 1e-8) this.tempoReady = true;
+  }
   private resonance?: PerkRole;
   private nextShooter = 0;
   private laneEntered = false;
@@ -588,7 +601,7 @@ export class Engine {
     this.comboTimes = {};
     this.hero.soleCd = this.hero.reloadCd = this.dodgeCd = this.meteorAt = this.goldUntil = 0;
     this.charged = this.walking = this.enraged = false;
-    this.tempoReady = false; this.tempoCd = 0;
+    this.tempoReady = this.dashReady = false; this.tempoCd = this.runSeconds = 0;
     Object.assign(this.arsenal, { heavySwings: 0, shots: 0, charge: 0, stacks: 0, stackUntil: 0, hasteUntil: 0, powerUntil: 0, hurtUntil: 0, guardUntil: 0, chain: 0, chainUntil: 0, shotStacks: 0, swordReady: false });
     this.styleShots = this.styleReady = this.stopDistance = this.hero.shotN = 0;
     this.resonance = spec.empowered && this.perks.has(spec.empowered) ? PERKS.find(p=>p.id===spec.empowered)?.role : undefined;
@@ -847,13 +860,14 @@ export class Engine {
       this.moveCircle(h, h.vx * dt, h.vy * dt, HERO_RADIUS, this.enemies.filter((e) => e.hp > 0 && e.st !== 'spawn' && !(e.passUntil && e.passUntil > this.roomClock)), this.perks.has('throughWall'));
       const walked = dist(ox, oy, h.x, h.y);
       if (walked > 1e-6) { h.target = -1; this.walking = this.walkedOnce = true; }
+      this.trackRun(walked > 1e-6, dt);
       this.ability.walk(walked);
       if (this.stats.weapon === 'crossbow' && walked > 1e-6) this.arsenal.charge = addCrossbowCharge(this.arsenal.charge, dt);
       this.stopDistance = 0; h.run += walked; h.still = 0; h.aim = Math.atan2(ty, tx);
     } else {
       if (h.still === 0 && h.run >= 2 && this.perks.has('sole') && h.soleCd <= 0) { const wing = this.perks.has('swift'); this.giveShield(wing ? 12 : 8, wing ? 2 : 1, 'sole');
         if (wing) this.nova.push({x:h.x,y:h.y,c:'#70efd9',t:.32}); h.soleCd = 4; }
-      if (h.still === 0 && h.run >= 2 && this.perks.has('tempo') && this.tempoCd <= 0) this.tempoReady = true;
+      this.runSeconds = 0;
       if (h.still === 0) { this.stopDistance = h.run; h.run = 0; }
       h.vx = h.vy = 0; h.still += dt; if (h.still > 0.2) h.run = 0;
     }
@@ -1050,7 +1064,9 @@ export class Engine {
     const base = this.attackPower() * this.defensiveVolley() * (melee ? 1 + this.gearBonus('closeHit') : 1) * rage * (warGod ? 1.20 : 1) * (doubleCrit ? (r >= 10 ? 1.8 : 1.5) : 1) * damageMul * (swordFinisher ? 1.25 : 1) * (bowStep && r >= 7 ? (r >= 13 ? 1.25 : 1.16) : 1) * (crit ? critPower : 1) * (this.charged ? 1.2 : 1); this.charged = false;
     this.stopDistance = h.run = 0;
     const style = this.spec?.style;
-    const dash = style === 'dash' && distanceRun >= 3;
+    const dash = style === 'dash' && this.dashReady;
+    this.dashReady = false;
+    this.runSeconds = 0;
     const focused = style === 'focus' && h.still >= 1;
     const amp = (this.tempoReady ? 1.3 : 1) * (dash ? 1.25 : focused ? 1.24 : 1);
     if (dash) this.addFx(h.x,h.y-1,'С разбега +25%','#ffce79');

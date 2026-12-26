@@ -2508,19 +2508,28 @@ test('Углы и узкие проходы: обвал откладываетс
   e.updateJunction(.3);assert.equal(e.hazards.length,1);
 });
 
-test('Стили боя: дистанция списывается один раз, стойка требует секунду, щит не дублируется',()=>{
+test('Стили боя: заряд бега списывается один раз, стойка требует секунду, щит не дублируется',()=>{
   const target={...enemy('salt',8,6),id:1,hp:100,max:100};
   const {eng}=arena(target,6,6);
   Object.assign(eng,{spec:{style:'dash'},stats:{weapon:'bow',weaponRank:0,dmg:30,crit:0,arrowSpeed:12},arrows:[],perks:new Set(),ability:{volley:()=>0},roomClock:2,addFx(){},styleShots:0,styleReady:0});
   Object.assign(eng.hero,{still:.15,run:2,hp:100,max:100,shield:0});
   eng.fire(target);
-  eng.hero.run=2.99; eng.fire(target);
+  eng.hero.run=12; eng.fire(target);
   assert.deepEqual(eng.arrows.map(a=>a.dmg),[30,30]);
-  eng.arrows=[]; eng.stopDistance=3;
+  eng.arrows=[];
+  const run = frames => { for(let i=0;i<frames;i++) eng.trackRun(true,1/30); };
+  run(89); assert.equal(!!eng.dashReady,false);
+  eng.trackRun(false,1/30);
+  run(89); assert.equal(!!eng.dashReady,false);
+  run(1); eng.trackRun(false,1/30);
   eng.fire(target);eng.fire(target);assert.deepEqual(eng.arrows.map(a=>a.dmg),[37.5,30]);
   eng.spec.style='focus';eng.fire(target);eng.hero.still=1;eng.fire(target);
   assert.equal(eng.arrows[2].dmg,30);assert.ok(Math.abs(eng.arrows[3].dmg-37.2)<1e-6);
   eng.spec.style='guard';for(let i=0;i<10;i++)eng.fire(target);assert.equal(eng.hero.shield,6);
+  eng.spec.style=null; eng.perks.add('tempo'); eng.tempoCd=0; eng.arrows=[];
+  run(89); assert.equal(!!eng.tempoReady,false);
+  run(1); eng.fire(target); eng.fire(target);
+  assert.deepEqual(eng.arrows.map(a=>a.dmg),[39,30]);
 });
 
 test('Отмена касания снимает управление даже при запоздалом движении',()=>{
